@@ -5,7 +5,7 @@
 _DECLARATIONS = [
     'module owner\n  fn start : () -> int note "returns one"\n',
     'module sibling\n  fn build : () -> int pure_call "utils.answer" note "reads the pure answer"\n',
-    'module utils\n  fn answer : () -> int note "returns one"\n',
+    'module utils\n  fn answer : () -> int note "returns one"\n  entry "import utils" -> answer\n',
 ]
 _PATHS = {
     "owner": "packages/owner/owner.hd",

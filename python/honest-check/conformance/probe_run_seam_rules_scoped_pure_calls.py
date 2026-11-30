@@ -5,7 +5,7 @@
 _DECLARATIONS = [
     'module caller\n  reader fn load : () -> int side_effect reads "store.missing"'
     ' pure_call "utils.answer" pure_call "world.read" note "loads an answer"\n',
-    'module utils\n  fn answer : () -> int note "returns one"\n',
+    'module utils\n  fn answer : () -> int note "returns one"\n  entry "import utils" -> answer\n',
     'module world\n  boundary_in fn read : () -> int side_effect reads "file:data" note "reads data"\n',
     'module store\n  boundary_in fn read : () -> int side_effect reads "file:data"'
     ' pure_call "absent.answer" note "reads data"\n',

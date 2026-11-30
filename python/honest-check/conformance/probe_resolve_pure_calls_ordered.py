@@ -9,6 +9,7 @@ _MODULE = {'name': 'consumer',
                 'pure_calls': ['utils.answer', 'utils.other', 'utils.answer']},
                {'name': 'answer', 'role': 'fn', 'side_effects': []}]}
 _DECLARATIONS = {'utils': {'name': 'utils',
+           'exports': ['answer', 'other'],
            'functions': [{'name': 'answer', 'role': 'fn', 'side_effects': []},
                          {'name': 'other', 'role': 'fn', 'side_effects': []}]}}
 _EXPECTED = [{'caller': 'load',
