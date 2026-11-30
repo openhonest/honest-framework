@@ -10,6 +10,8 @@ _UTILS_SOURCE = (
     "module utils\n"
     '  fn answer : () -> int note "returns one"\n'
     '  fn read_file : () -> bytes side_effect reads "file:data" note "reads a file"\n'
+    '  entry "import utils" -> answer\n'
+    '  entry "import read" -> read_file\n'
 )
 
 _CASES = [

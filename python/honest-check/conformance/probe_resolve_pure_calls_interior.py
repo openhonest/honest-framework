@@ -11,13 +11,15 @@ invalid_role, not resolved.
 
 The target module's `.hd` is real text parsed by honest-design's read_hd into the
 Declaration shape honest-check reads and never constructs, so the "interior and
-unpublished" fact is genuine data: utils is NOT boundaryless — it declares a
-`boundary_in` and an `entry` that reaches `answer` — so it has a real surface, yet
-`helper` is reached by no entry and named by no export. A boundaryless module (one
-with no boundary and no surface) would publish all its functions; utils is the
-other case, a module with a surface in which `helper` is genuinely interior. This
-mirrors probe_pure_target_is_callable_interior.py, which distinguishes published
-from interior by parsing real `.hd` text.
+unpublished" fact is genuine data: `helper` is reached by no entry and named by no
+export, and under the strict publication rule that is the whole reason it is
+interior and unpublished — a cross-module pure target is published and callable
+only when an explicit entry or export reaches it. utils does also declare a
+`boundary_in` and an `entry` that reaches `answer`, but that surface is incidental:
+it is not what makes `helper` interior. Even if utils had no boundary and no
+surface at all, `helper` would still be interior and unpublished, because no entry
+and no export names it. This mirrors probe_pure_target_is_callable_interior.py,
+which distinguishes published from interior by parsing real `.hd` text.
 """
 
 # caller declares one pure_call onto utils.helper.
@@ -27,10 +29,11 @@ _CALLER_SRC = (
     '    pure_call "utils.helper"\n'
 )
 
-# utils has a REAL surface, so it is not boundaryless: it declares a `boundary_in`
-# and an `entry` that reaches `answer`. `helper` is a plain, side-effect-free fn
-# reached by no entry and named by no export, so it is genuinely interior and
-# unpublished in a module that has a surface.
+# `helper` is a plain, side-effect-free fn reached by no entry and named by no
+# export, so under the strict publication rule it is interior and unpublished,
+# full stop. utils also declares a `boundary_in` and an `entry` that reaches
+# `answer`, but that surface is incidental to helper's interior status: no entry
+# and no export names `helper`, and that alone is what leaves it unpublished.
 _UTILS_INTERIOR_SRC = (
     "module utils\n\n"
     '  boundary_in fn enter : (x: str) -> str note "the input boundary, a real surface"\n'

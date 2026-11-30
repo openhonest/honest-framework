@@ -185,16 +185,14 @@ def pure_target_is_callable(target, declarations):
     exports = set(read_or(declaration or {}, "exports", None) or []) | set(
         read_or(declaration or {}, "__all__", None) or []
     )
-    # Published as a pure way in means named by the target module's own surface —
-    # an entry or export target (§HC-REF005, §HC-REF007) — or, when the module
-    # declares no boundary and no explicit surface, every one of its functions,
-    # because a boundaryless module with no declared surface restricts nothing.
+    # Published as a pure way in means named by the target module's own surface:
+    # an entry or export target, which is an entry target, an exports entry, or an
+    # __all__ entry (§HC-REF005, §HC-REF007). Publication is strict. A boundaryless
+    # library does not publish its whole surface, because it still holds interior
+    # helpers an outside module must not reach, so a function the surface does not
+    # name is interior and not callable.
     surface = entry_targets | exports
-    has_boundary = any(
-        function["role"] in ("boundary_in", "boundary_out")
-        for function in functions
-    )
-    published = target_name in surface or (len(surface) == 0 and not has_boundary)
+    published = target_name in surface
     return bool(
         callee is not None
         and callee["role"] == "fn"

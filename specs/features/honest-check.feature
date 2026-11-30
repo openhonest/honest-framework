@@ -375,7 +375,7 @@ Feature: honest-check — generated, one scenario per function (87 functions, 89
 
   # hd: python/honest-check/honest-check.hd::resolve_pure_calls
   Scenario: resolve_pure_calls preserves resolved occurrences in declaration order
-    Given module: Declaration has a reader declaring "utils.answer", "utils.other" and "utils.answer" in that order followed by a function without pure_calls, and declarations: dict<str, Declaration> includes the boundaryless utils module whose answer and other functions are plain fn with no side effects
+    Given module: Declaration has a reader declaring "utils.answer", "utils.other" and "utils.answer" in that order followed by a function without pure_calls, and declarations: dict<str, Declaration> includes the boundaryless utils module whose answer and other functions are plain fn with no side effects, each published as a pure way in through an explicit entry or export
     When resolve_pure_calls is called
     Then it returns the three occurrences in order with the reader as caller, utils as module, and status resolved
 
@@ -416,7 +416,7 @@ Feature: honest-check — generated, one scenario per function (87 functions, 89
 
   # hd: python/honest-check/honest-check.hd::check_seams
   Scenario: check_seams accepts a resolved pure call as manifest dependency evidence
-    Given declarations: dict<str, Declaration> includes a manifest owner and its sibling logical module with a resolved pure call to a boundaryless dependency outside the reporting scope, paths: dict<str, str> puts the owner and sibling in the same manifest directory, manifest_deps: dict<str, list<str>> lists the dependency for the owner, and in_scope: list<str> names only the owner
+    Given declarations: dict<str, Declaration> includes a manifest owner and its sibling logical module with a resolved pure call to a boundaryless dependency outside the reporting scope whose target the dependency publishes as a pure way in through an explicit entry or export, paths: dict<str, str> puts the owner and sibling in the same manifest directory, manifest_deps: dict<str, list<str>> lists the dependency for the owner, and in_scope: list<str> names only the owner
     When check_seams is called
     Then it reports no HC-REF012 diagnostic for that dependency even without an I/O seam to it
 
@@ -1142,6 +1142,12 @@ Feature: honest-check — generated, one scenario per function (87 functions, 89
     Given target: str is "utils.helper" and declarations: dict<str, Declaration> includes utils, which declares helper as a plain fn with no side effects but exposes it through no entry or export, so no entry reaches it
     When pure_target_is_callable is called
     Then it returns false, because a pure dependency onto an unexported interior function is the same reach into the core HC-REF007 refuses for a seam
+
+  # hd: python/honest-check/honest-check.hd::pure_target_is_callable
+  Scenario: pure_target_is_callable returns false for a boundaryless module function with no entry or export
+    Given target: str is "utils.helper" and declarations: dict<str, Declaration> includes utils, a module that declares no boundary and names helper as a plain fn with no side effects but reaches it through no entry and no export
+    When pure_target_is_callable is called
+    Then it returns false, because declaring no boundary does not publish a module's whole surface: a boundaryless library still holds interior helpers an outside module must not reach, so a plain pure fn in a boundaryless library is published and callable only when an explicit entry or export reaches it, and a boundaryless fn with no entry and no export is interior and refused here the same way HC-REF007 refuses a reach into the core
 
   # hd: python/honest-check/honest-check.hd::pure_target_is_callable
   Scenario: pure_target_is_callable returns false for a malformed target with no module half

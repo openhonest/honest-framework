@@ -10,6 +10,7 @@ _UTILS = (
     "module utils\n"
     '  edge fn edgefn : () -> int note "retired edge surface"\n'
     '  fn answer : () -> int note "returns one"\n'
+    '  entry "import utils" -> answer\n'
 )
 
 _CASES = [
