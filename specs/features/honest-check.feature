@@ -443,7 +443,7 @@ Feature: honest-check — generated, one scenario per function (87 functions, 89
   Scenario: diagnostic
     Given ctx: CheckContext and rule_id: str and severity: str and message: str and node: Node
     When diagnostic is called
-    Then it returns one Diagnostic assembled the one way every rule shares: it fills rule_id, severity and message from its arguments, derives source_location as file:line:col from node's byte span within ctx (the path from ctx, the line and column from the span over ctx's source bytes), quotes context verbatim from that line and leaves it the empty string when the finding has no single line to quote, and sets fixable from whether rule_id names a rule in honest-check's conservative auto-fix subset; it reads nothing and raises nothing, since a violation is data, not an exception
+    Then it returns one Diagnostic assembled the one way every rule shares: it fills rule_id, severity and message from its arguments, derives source_location as file:line:col from node's byte span within ctx (the path from ctx, the line and column from the span over ctx's source bytes), quotes context verbatim from that line and leaves it the empty string when the finding has no single line to quote, and reports fixable as False because no rule currently has a declared mechanical correction; it reads nothing and raises nothing, since a violation is data, not an exception
 
   Scenario: literal_string
     Given node: Node
