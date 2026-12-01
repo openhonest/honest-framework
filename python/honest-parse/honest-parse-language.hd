@@ -1,0 +1,45 @@
+# Architecture: ../../specs/02-code-quality/honest-parse-architecture.md
+
+module honest-parse-language
+
+  layer foundation
+
+  note "Select a grammar name from the immutable path suffix table. The honest_parse package directly re-exports language_of from this sibling and retains the private _LANGUAGE_BY_SUFFIX binding for the existing conformance law."
+
+  set grammars = { "python" : ".py",
+                   "javascript" : ".js, .mjs, .cjs",
+                   "ruby" : ".rb",
+                   "php" : ".php",
+                   "go" : ".go",
+                   "elixir" : ".ex, .exs",
+                   "html" : ".html, .htm",
+                   "jinja" : ".jinja, .j2",
+                   "css" : ".css",
+                   "hd" : ".hd" } note "Each grammar name lists all suffixes that select it."
+  vocabulary Language = { grammars }
+
+  set language_selection_codes = { "unplaceable_extension" }
+  set language_selection_categories = { "client" }
+
+  type LanguageSelectionDetail = {
+    path: str
+  } note "The original source path supplied to the chooser."
+
+  type LanguageSelectionFault = {
+    code: language_selection_codes
+    message: str
+    category: language_selection_categories
+    detail: LanguageSelectionDetail
+  } note "The unsupported suffix fault. Its message identifies the original path and lists the supported suffixes in sorted order. The chooser adapter formats the message with the literal lowercase word extension."
+
+  type LanguageSelectionFailure = {
+    err: LanguageSelectionFault
+  } note "The failure arm. The parser can pass the same fault through in its ParseFailure result."
+
+  type ChosenLanguage = {
+    ok: Language
+  } note "The success arm. The ok field names the grammar selected for the path."
+
+  fn language_of : (path: str) -> ChosenLanguage | LanguageSelectionFailure note "Given the source path as a string, match its ending against the closed suffix table, case-sensitively. Return the selected grammar name in the ok arm. A path with no matching ending, including an empty path, yields the unplaceable_extension client fault in the err arm. The chooser operates on the supplied text and its suffix table alone."
+
+  entry "export honest_parse" -> language_of

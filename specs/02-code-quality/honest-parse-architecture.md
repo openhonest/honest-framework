@@ -12,9 +12,11 @@ All three entry paths use the same grammar table and the same reader.
 
 **The grammar-directed door.** `parse(source, language)` hands the bytes and explicit grammar name to `read_by_language`. The orchestrator asks `grammar_for` to look up the name in the immutable grammar table. A recognized name supplies the handle to `read_tree`. An unsupported name returns the existing `unknown_grammar` server fault with the requested name and a sorted list of the supported names. The orchestrator returns that fault unchanged without calling the reader.
 
-**One chooser.** `language_of(path)` is pure and answers which grammar a path is read under, from a table of extensions written down in full. The table is closed: an extension absent from it is a named failure, not a fall-back to the commonest language. A fall-back would read a Ruby file under the Python grammar and report a clean parse, so the file would pass every rule that reads its tree while nothing had actually read the file.
+**One published chooser.** `language_of(path)` is a public pure function and answers which grammar a path is read under, from a table of extensions written down in full. The table is closed: an extension absent from it is a named failure, not a fall-back to the commonest language. A fall-back would read a Ruby file under the Python grammar and report a clean parse, so the file would pass every rule that reads its tree while nothing had actually read the file.
 
 This table belongs here because the pairing of an extension with a grammar is this module's own vocabulary. Any module that keeps its own copy has a second answer to one question, and the two drift.
+
+The pure chooser has its own boundaryless declaration and an explicit publication. The parser distribution keeps the chooser available to its existing callers. Grammar handles and parsing effects remain with the parser.
 
 **The path-directed door.** `parse_source(source, path)` hands off to `place_source`. That orchestrator finds the language through `language_of`, resolves its handle with `grammar_for`, and asks `read_tree` for the tree. It returns a lookup fault unchanged or passes the tree to `_checked_tree`. That helper wraps a clean tree or calls `_syntax_error` to report the path, grammar, and one-based location of the first ERROR or MISSING node.
 

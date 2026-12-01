@@ -13,14 +13,7 @@ module honest-parse
   inputs  = { "process:tree-sitter" : "the in-process parser library that owns every grammar" }
   outputs = { }
 
-  # Step 3. The dictionary for the one path. A grammar name is a closed set of words, so it is a
-  # vocabulary and never a str: the module carries ten grammars and no eleventh is sayable.
-  set grammars = { "python", "javascript", "ruby", "php", "go", "elixir",
-                   "html" : "the HTML and HTMX template grammar",
-                   "jinja" : "the Jinja template grammar tree-sitter-html reads as opaque text",
-                   "css" : "component stylesheets, for resolving a class to a rule",
-                   "hd" : "the architecture declarations themselves" }
-  vocabulary Language = { grammars }
+  # Step 3. The parser contracts. The suffix chooser owns its separate result contract.
 
   type GrammarHandle = foreign "tree-sitter" note "the resolved grammar object read from the immutable configured grammar table."
 
@@ -37,15 +30,11 @@ module honest-parse
 
   type ParseFailure = {
     err: Fault
-  } note "the fault arm returned by the grammar lookup and the path-directed syntax check."
+  } note "the fault arm returned by suffix selection, grammar lookup, or the path-directed syntax check."
 
   type CheckedTree = {
     ok: Tree
   } note "the path-directed parser's successful result, which wraps the checked tree."
-
-  type ChosenLanguage = {
-    ok: Language
-  } note "the language chooser's successful result, which wraps the selected grammar name."
 
   # Step 1, the cards. One per thing in the world, each a signature and a side effect and no more.
 
@@ -59,7 +48,7 @@ module honest-parse
 
   orchestrator fn read_by_language : (source: bytes, language: str) -> Tree | ParseFailure invokes grammar_for, read_tree note "resolve the grammar by name. Return its fault unchanged when the grammar is missing. Otherwise ask read_tree for the original parse tree, including recovery nodes."
 
-  orchestrator fn place_source : (source: bytes, path: str) -> CheckedTree | ParseFailure invokes language_of, _pick, grammar_for, read_tree, _checked_tree note "look up the grammar name by suffix and resolve its handle. Preserve a lookup fault unchanged. Otherwise hand the tree returned by read_tree to _checked_tree for the path-specific verdict."
+  orchestrator fn place_source : (source: bytes, path: str) -> CheckedTree | ParseFailure invokes _pick, grammar_for, read_tree, _checked_tree pure_call "honest-parse-language.language_of" note "look up the grammar name by suffix and resolve its handle. Preserve a lookup fault unchanged. Otherwise hand the tree returned by read_tree to _checked_tree for the path-specific verdict."
 
   orchestrator fn read_root_node : (source: bytes, language: str) -> Node | ParseFailure invokes grammar_for, read_tree, root_node_or_fault note "resolve the explicit grammar name. Give the grammar fault untouched or, when there is a resolved grammar, give the tree returned by read_tree to root_node_or_fault."
 
@@ -70,8 +59,6 @@ module honest-parse
   chain place = parse_source -> place_source
 
   # Step 5. The pure functions that one orchestrator reaches.
-
-  fn language_of : (path: str) -> ChosenLanguage | ParseFailure invokes _pick note "look up the grammar by path suffix or return the unplaceable_extension fault."
 
   fn _pick : (flag: any, when_true: Callable, when_false: Callable) -> any note "look up the selector for the truth value of flag. Invoke only the corresponding zero-argument thunk once and return its exact answer. Effects of a selected operation belong to the caller that supplies it."
 

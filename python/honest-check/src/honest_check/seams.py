@@ -63,6 +63,8 @@ def declared_seams(module):
     return out
 
 
+# inherits: hd=python/honest-check/honest-check.hd::_seam_diagnostic -> feature=specs/features/honest-check.feature::_seam_diagnostic preserves the supplied rule path and message -> test=python/honest-check/conformance/probe_seam_diagnostic.py::probe_seam_diagnostic
+# hd: _seam_diagnostic
 def _seam_diagnostic(rule_id, path, message):
     return {
         "rule_id": rule_id,
@@ -132,31 +134,42 @@ def check_hc_ref007(module, declarations, path):
     return out
 
 
-def _ref012_one(dependency, seam_modules, workspace, path):
-    skip = dependency not in workspace
+# inherits: hd=python/honest-check/honest-check.hd::_ref012_one -> feature=specs/features/honest-check.feature::_ref012_one returns no diagnostic for an external dependency -> test=python/honest-check/conformance/probe_ref012_external.py::probe_ref012_external
+# inherits: hd=python/honest-check/honest-check.hd::_ref012_one -> feature=specs/features/honest-check.feature::_ref012_one returns no diagnostic for a covered workspace dependency -> test=python/honest-check/conformance/probe_ref012_covered.py::probe_ref012_covered
+# inherits: hd=python/honest-check/honest-check.hd::_ref012_one -> feature=specs/features/honest-check.feature::_ref012_one emits one error with the supplied path and wording -> test=python/honest-check/conformance/probe_ref012_uncovered.py::probe_ref012_uncovered
+# hd: _ref012_one
+def _ref012_one(dependency, covered_names, workspace, path, missing_coverage_message):
     return pick(
-        skip,
+        dependency not in workspace or dependency in covered_names,
         lambda: [],
-        lambda: pick(
-            dependency in seam_modules,
-            lambda: [],
-            lambda: [
-                _seam_diagnostic(
-                    "HC-REF012", path,
-                    f"the manifest depends on workspace module {dependency}, which the declaration names no seam onto",
-                )
-            ],
-        ),
+        lambda: [
+            _seam_diagnostic(
+                "HC-REF012", path,
+                f"the manifest depends on workspace module {dependency}, {missing_coverage_message}",
+            )
+        ],
     )
 
 
+# inherits: hd=python/honest-check/honest-check.hd::check_ref012 -> feature=specs/features/honest-check.feature::check_ref012 requires explicit empty evidence despite a legacy local seam -> test=python/honest-check/conformance/probe_resolved_ref012_empty.py::probe_resolved_ref012_empty
+# inherits: hd=python/honest-check/honest-check.hd::check_ref012 -> feature=specs/features/honest-check.feature::check_ref012 uses only supplied resolved names in manifest order -> test=python/honest-check/conformance/probe_resolved_ref012_order.py::probe_resolved_ref012_order
+# inherits: hd=python/honest-check/honest-check.hd::check_ref012 -> feature=specs/features/honest-check.feature::check_ref012 -> test=python/honest-check/conformance/probe_check_ref012.py::probe_check_ref012
+# hd: check_ref012
 def check_ref012(module, manifest_deps, workspace_module_names, path):
-    """HC-REF012: a workspace module the manifest depends on but the declaration names
-    no cross-module seam onto is an undeclared coupling (§HC-REF012)."""
-    seam_modules = set(s["module"] for s in declared_seams(module))
+    """Check each manifest dependency using legacy declarations or explicit resolved evidence."""
+    match module:
+        case set():
+            covered_names = module
+            missing_coverage_message = "which has no resolved side-effect seam or resolved pure_call"
+        case _:
+            covered_names = {seam["module"] for seam in declared_seams(module)}
+            missing_coverage_message = "which the declaration names no seam onto"
+
     out = []
     for dependency in manifest_deps:
-        out.extend(_ref012_one(dependency, seam_modules, workspace_module_names, path))
+        out.extend(
+            _ref012_one(dependency, covered_names, workspace_module_names, path, missing_coverage_message)
+        )
     return out
 
 
@@ -247,26 +260,58 @@ def pure_call_findings(calls, path):
     return findings
 
 
-# inherits: hd=python/honest-check/honest-check.hd::distribution_pure_dependencies -> feature=specs/features/honest-check.feature::distribution_pure_dependencies includes only resolved calls from the caller distribution -> test=python/honest-check/conformance/probe_distribution_pure_dependencies_resolved.py::probe_distribution_pure_dependencies_resolved
-# hd: distribution_pure_dependencies
-def distribution_pure_dependencies(module_name, paths, calls_by_module):
-    """Collect resolved target modules from declarations in the owner's manifest directory."""
-    owner_path = read_or(paths, module_name, "")
-    directory = Path(owner_path).parent
-    members = filter(
-        lambda member: owner_path and member[1] and Path(member[1]).parent == directory,
-        paths.items(),
+# inherits: hd=python/honest-check/honest-check.hd::distribution_dependencies -> feature=specs/features/honest-check.feature::distribution_dependencies includes only resolved calls from the caller distribution -> test=python/honest-check/conformance/probe_distribution_pure_dependencies_resolved.py::probe_distribution_pure_dependencies_resolved
+# inherits: hd=python/honest-check/honest-check.hd::distribution_dependencies -> feature=specs/features/honest-check.feature::distribution_dependencies credits a caller in the exact registered parent folder -> test=python/honest-check/conformance/probe_dependency_caller_folder.py::probe_dependency_caller_folder
+# inherits: hd=python/honest-check/honest-check.hd::distribution_dependencies -> feature=specs/features/honest-check.feature::distribution_dependencies credits target names in the exact registered parent folder -> test=python/honest-check/conformance/probe_dependency_target_folder.py::probe_dependency_target_folder
+# inherits: hd=python/honest-check/honest-check.hd::distribution_dependencies -> feature=specs/features/honest-check.feature::distribution_dependencies excludes callers with unknown registered paths -> test=python/honest-check/conformance/probe_dependency_caller_no_path.py::probe_dependency_caller_no_path
+# inherits: hd=python/honest-check/honest-check.hd::distribution_dependencies -> feature=specs/features/honest-check.feature::distribution_dependencies excludes targets with unknown registered paths -> test=python/honest-check/conformance/probe_dependency_target_no_path.py::probe_dependency_target_no_path
+# inherits: hd=python/honest-check/honest-check.hd::distribution_dependencies -> feature=specs/features/honest-check.feature::distribution_dependencies excludes unloaded names from folder membership -> test=python/honest-check/conformance/probe_dependency_unloaded_names.py::probe_dependency_unloaded_names
+# inherits: hd=python/honest-check/honest-check.hd::distribution_dependencies -> feature=specs/features/honest-check.feature::distribution_dependencies resolves the exact authored seam target before crediting siblings -> test=python/honest-check/conformance/probe_dependency_exact_target.py::probe_dependency_exact_target
+# inherits: hd=python/honest-check/honest-check.hd::distribution_dependencies -> feature=specs/features/honest-check.feature::distribution_dependencies excludes resolved couplings within the caller folder -> test=python/honest-check/conformance/probe_dependency_own_folder.py::probe_dependency_own_folder
+# inherits: hd=python/honest-check/honest-check.hd::distribution_dependencies -> feature=specs/features/honest-check.feature::distribution_dependencies credits a target sibling through a published pure call -> test=python/honest-check/conformance/probe_dependency_pure_sibling.py::probe_dependency_pure_sibling
+# inherits: hd=python/honest-check/honest-check.hd::distribution_dependencies -> feature=specs/features/honest-check.feature::distribution_dependencies deduplicates repeated seams and pure calls -> test=python/honest-check/conformance/probe_dependency_deduplication.py::probe_dependency_deduplication
+# hd: distribution_dependencies
+def distribution_dependencies(module_name, declarations, paths, calls_by_module):
+    """Credit loaded distribution siblings after resolving the exact authored target."""
+    registered = filter(lambda item: item[1] and item[0] in declarations, paths.items())
+    directories = {name: Path(path).parent for name, path in registered}
+    owner_directory = read_or(directories, module_name, None)
+    callers = [
+        name for name, _ in filter(lambda item: item[1] == owner_directory, directories.items())
+    ]
+    seams = (
+        seam for caller in callers for seam in declared_seams(declarations[caller])
     )
-    return {
+    valid_seams = filter(
+        lambda seam: seam["door"] and seam["module"] in declarations and any(
+            function["name"] == seam["door"] and function["role"] == "boundary_in"
+            for function in declarations[seam["module"]]["functions"]
+        ),
+        seams,
+    )
+    seam_targets = {seam["module"] for seam in valid_seams}
+    pure_targets = {
         call["module"]
-        for name, _ in members
+        for caller in callers
         for call in filter(
-            lambda call: call["status"] == "resolved", read_or(calls_by_module, name, [])
+            lambda call: call["status"] == "resolved", read_or(calls_by_module, caller, [])
         )
+    }
+    registered_targets = (seam_targets | pure_targets) & directories.keys()
+    target_directories = {directories[target] for target in registered_targets} - {owner_directory}
+    return {
+        name for name, _ in filter(lambda item: item[1] in target_directories, directories.items())
     }
 
 
 # inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules checks scoped pure calls alongside I/O seams -> test=python/honest-check/conformance/probe_run_seam_rules_scoped_pure_calls.py::probe_run_seam_rules_scoped_pure_calls
+# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules uses an out-of-scope caller sibling and target sibling for coverage -> test=python/honest-check/conformance/probe_seam_rules_sibling_coverage.py::probe_seam_rules_sibling_coverage
+# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules reports missing coverage at the owner and invalid landings at their callers -> test=python/honest-check/conformance/probe_seam_rules_invalid_locations.py::probe_seam_rules_invalid_locations
+# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules passes empty evidence for invalid seams on the manifest owner -> test=python/honest-check/conformance/probe_seam_rules_empty_owner.py::probe_seam_rules_empty_owner
+# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules accepts a resolved pure call as dependency evidence -> test=python/honest-check/conformance/probe_check_ref012_pure_call_satisfies.py::probe_check_ref012_pure_call_satisfies
+# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules errors on a dependency with neither a seam nor a pure call -> test=python/honest-check/conformance/probe_check_ref012_neither.py::probe_check_ref012_neither
+# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules errors on a dependency whose only pure call is non-callable -> test=python/honest-check/conformance/probe_check_ref012_noncallable.py::probe_check_ref012_noncallable
+# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules needs no honest-parse deferral once honest-parse publishes its pure functions -> test=python/honest-check/conformance/probe_check_ref012_parse_deferral.py::probe_check_ref012_parse_deferral
 # hd: run_seam_rules
 def run_seam_rules(declarations, paths, manifest_deps, in_scope):
     """Resolve against the full workspace and report findings for the selected modules."""
@@ -280,14 +325,11 @@ def run_seam_rules(declarations, paths, manifest_deps, in_scope):
         module = declarations[name]
         path = read_or(paths, name, "")
         dependencies = read_or(manifest_deps, name, [])
-        pure_dependencies = distribution_pure_dependencies(name, paths, calls_by_module)
-        dependencies_without_pure_evidence = list(
-            filter(lambda dependency: dependency not in pure_dependencies, dependencies)
-        )
+        covered_names = distribution_dependencies(name, declarations, paths, calls_by_module)
         out.extend(check_hc_ref006(module, declarations, path))
         out.extend(check_hc_ref007(module, declarations, path))
         out.extend(pure_call_findings(calls_by_module[name], path))
-        out.extend(check_ref012(module, dependencies_without_pure_evidence, workspace, path))
+        out.extend(check_ref012(covered_names, dependencies, workspace, path))
     return out
 
 

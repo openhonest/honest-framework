@@ -12,9 +12,10 @@ from pathlib import Path
 from honest_parse import walk
 
 from ._util import choose, pick, read_or
-from .context import build_context
+from .context import advance_parse, assemble_context, grammar_for_path, read_parsed_tree
 from .decorators import decorator_target, decorators_of
 from .diagnostics import diagnostic
+from ._export_syntax import _exported_names, _read_all, export_inputs, normalize_exports, parsed_exception_names
 from .nodes import _field, _text, called_name
 
 _CROSSING_RULES = {"HC-R002", "HC-R003", "HC-R004", "HC-R005", "HC-REF005"}
@@ -61,10 +62,17 @@ def _own_body_nodes(node):
 # ---- the declaration-crossing core (§2.1) -----------------------------------
 
 
-def _code_functions(sources):
+# inherits: hd=python/honest-check/honest-check.hd::empty_rule_config -> feature=specs/features/honest-check.feature::empty_rule_config -> test=python/honest-check/conformance/probe_empty_rule_config.py::probe_empty_rule_config
+# hd: empty_rule_config
+def empty_rule_config() -> dict[str, dict[str, int]]:
+    return {}
+
+
+# inherits: hd=python/honest-check/honest-check.hd::_code_functions -> feature=specs/features/honest-check.feature::_code_functions -> test=python/honest-check/conformance/probe__code_functions.py::probe__code_functions
+# hd: _code_functions
+def _code_functions(contexts):
     out = {}
-    for source in sources:
-        ctx = build_context(source["text"], source["path"], {})
+    for ctx in contexts:
         for fdef in filter(lambda n: n.type == "function_definition", ctx["nodes"]):
             out[_function_name(fdef)] = {"fdef": fdef, "ctx": ctx}
     return out
@@ -178,92 +186,6 @@ def _r002_one(entry, inward):
     )
 
 
-# inherits: hd=python/honest-check/honest-check.hd::_exported_names -> feature=specs/features/honest-check.feature::_exported_names returns an empty set when export source is omitted -> test=python/honest-check/conformance/probe__exported_names_omitted.py::probe__exported_names_omitted
-# inherits: hd=python/honest-check/honest-check.hd::_exported_names -> feature=specs/features/honest-check.feature::_exported_names preserves the supplied initializer result -> test=python/honest-check/conformance/probe__exported_names_supplied.py::probe__exported_names_supplied
-# hd: _exported_names
-def _exported_names(export_source):
-    return pick(export_source == b"", set, lambda: _read_all(export_source))
-
-
-# inherits: hd=python/honest-check/honest-check.hd::_read_all -> feature=specs/features/honest-check.feature::_read_all reads literal export names including an empty list -> test=python/honest-check/conformance/probe__read_all_literal.py::probe__read_all_literal
-# inherits: hd=python/honest-check/honest-check.hd::_read_all -> feature=specs/features/honest-check.feature::_read_all returns NOTHING when no unique literal export list is present -> test=python/honest-check/conformance/probe__read_all_invalid.py::probe__read_all_invalid
-# inherits: hd=python/honest-check/honest-check.hd::_read_all -> feature=specs/features/honest-check.feature::_read_all distinguishes direct export list writes from ordinary reads -> test=python/honest-check/conformance/probe__read_all_direct_writes.py::probe__read_all_direct_writes
-# hd: _read_all
-def _read_all(export_source):
-    """Read an unambiguous literal export list from an initializer's syntax."""
-    # Python normalizes physical newlines before tokenizing, including inside strings.
-    source = export_source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-    root = build_context(source, "exports.py", {})["root"]
-    assignments = [
-        child
-        for statement in filter(lambda node: node.type == "expression_statement", root.named_children)
-        for child in filter(lambda node: node.type == "assignment", statement.named_children)
-    ]
-    all_assigns = list(filter(lambda node: _text(_field(node, "left")) == "__all__", assignments))
-    assigned = pick(len(all_assigns) == 1, lambda: _field(all_assigns[0], "right"), lambda: None)
-    binding_fields = {
-        "assignment": "left", "augmented_assignment": "left", "for_statement": "left",
-        "named_expression": "name", "as_pattern": "alias",
-        "class_definition": "name", "function_definition": "name",
-    }
-    scope_kinds = {"class_definition", "function_definition", "lambda"}
-    pattern_kinds = {"pattern_list", "list_pattern", "tuple_pattern", "list_splat_pattern", "expression_list"}
-    mutations = {
-        "__all__.append", "__all__.extend", "__all__.insert", "__all__.remove", "__all__.pop",
-        "__all__.clear", "__all__.sort", "__all__.reverse", "__all__.__setitem__", "__all__.__delitem__",
-    }
-    pending = list(root.named_children)
-    writes = 0
-    while pending:
-        node = pending.pop()
-        scope_body = pick(node.type in scope_kinds, lambda: _field(node, "body"), lambda: None)
-        pending.extend(filter(lambda child: child != scope_body, node.named_children))
-        field = read_or(binding_fields, node.type, "")
-        target = pick(node.type == "delete_statement", lambda: node, lambda: _field(node, field))
-        target_nodes = pick(target is None, tuple, lambda: walk(target))
-        names_on_target = filter(lambda child: child.type == "identifier" and child.text == b"__all__", target_nodes)
-        bound = any(
-            child == target or child.parent.type in pattern_kinds
-            or (child.parent.type in {"subscript", "attribute"} and child == child.parent.named_children[0])
-            or child.parent.type in {"as_pattern_target", "delete_statement"}
-            for child in names_on_target
-        )
-        imported = filter(
-            lambda child: node.type in {"import_statement", "import_from_statement"}
-            and child != _field(node, "module_name") and child.type != "comment",
-            node.named_children,
-        )
-        rebound = any(_text(_field(child, "alias") or child).split(".", 1)[0] == "__all__" for child in imported)
-        mutated = node.type == "call" and _text(_field(node, "function")) in mutations
-        writes += bool(bound or rebound or mutated)
-    literal = not root.has_error and assigned is not None and assigned.type == "list"
-    match literal and writes == 1:
-        case False:
-            return None
-
-    names = set()
-    valid = True
-    for entry in filter(lambda node: node.type != "comment", assigned.named_children):
-        valid = valid and entry.type in {"string", "concatenated_string"}
-        tokens = pick(entry.type == "concatenated_string", lambda: entry.named_children, lambda: (entry,))
-        parts = []
-        for token in filter(lambda node: node.type == "string", tokens):
-            opening, *_, closing = token.named_children
-            prefix = opening.text.lower().rstrip(b"\"'")
-            valid = valid and prefix in {b"", b"r", b"u"}
-            escapes = list(filter(lambda node: prefix != b"r" and node.type == "escape_sequence", walk(token)))
-            bounds = [opening.end_byte, *(point for escape in escapes for point in (escape.start_byte, escape.end_byte)), closing.start_byte]
-            raw = [source[start:end] for start, end in zip(bounds[::2], bounds[1::2], strict=True)]
-            decoded = [codecs.decode(escape.text, "unicode_escape", "ignore") for escape in escapes]
-            valid = valid and all(value or escape.text == b"\\\n" for escape, value in zip(escapes, decoded, strict=True))
-            valid = valid and (prefix == b"r" or not any(re.search(rb"\\[xuUN]", chunk) for chunk in raw))
-            literals = [chunk.decode("utf-8", "surrogateescape") for chunk in raw]
-            valid = valid and not any(0xDC80 <= ord(character) <= 0xDCFF for chunk in literals for character in chunk)
-            parts.append("".join(literal + value for literal, value in zip(literals, [*decoded, ""], strict=True)))
-        names.add("".join(parts))
-    return choose(valid, names, None)
-
-
 def _undeclared_diag(code_functions, anchor, name):
     entry = read_or(code_functions, name, None)
     return pick(
@@ -273,12 +195,10 @@ def _undeclared_diag(code_functions, anchor, name):
     )
 
 
-def _first_ctx(sources):
-    return pick(
-        len(sources) == 0,
-        lambda: None,
-        lambda: build_context(sources[0]["text"], sources[0]["path"], {}),
-    )
+# inherits: hd=python/honest-check/honest-check.hd::_first_ctx -> feature=specs/features/honest-check.feature::_first_ctx -> test=python/honest-check/conformance/probe__first_ctx.py::probe__first_ctx
+# hd: _first_ctx
+def _first_ctx(contexts):
+    return next(iter(contexts), None)
 
 
 def _ref005_diag(ctx, name):
@@ -301,101 +221,83 @@ def _ref005_diag(ctx, name):
 # hd: exported_exception_names
 def exported_exception_names(sources, export_source):
     """Verify direct exception bindings and a single same-package from-import."""
-    advertised = _exported_names(export_source)
-    python_sources = {
-        Path(source["path"]): source["text"]
-        for source in filter(lambda source: source["path"].endswith(".py"), sources)
-    }
-    origins = set(
-        Path(source["path"])
-        for source in filter(
-            lambda source: Path(source["path"]).name == "__init__.py" and source["text"] == export_source,
-            sources,
-        )
-    )
-    verified_origin = len(origins) == 1
-    initializer = pick(verified_origin, lambda: next(iter(origins)), lambda: Path("__init__.py"))
-    python_sources[initializer] = export_source or b""
-    package = initializer.parent
-    builtin_exceptions = {
-        name for name, _ in filter(lambda pair: inspect.isclass(pair[1]) and issubclass(pair[1], BaseException), vars(builtins).items())
-    }
-    package_bindings = {}
-    binding_nodes = {
-        "class_definition", "assignment", "augmented_assignment", "function_definition",
-        "decorated_definition", "import_statement", "import_from_statement",
-    }
-    for path, source in filter(lambda item: bool(advertised), python_sources.items()):
-        root = build_context(source, str(path), {})["root"]
-        bindings = {}
-        statements = map(
-            lambda statement: pick(
-                statement.type == "expression_statement",
-                lambda: next(iter(statement.named_children), statement),
-                lambda: statement,
-            ),
-            root.named_children,
-        )
-        for node in filter(lambda item: item.type in binding_nodes, statements):
-            candidates = {}
-            unshadowed_bases = builtin_exceptions - bindings.keys()
-            match node.type:
-                case "class_definition":
-                    name = _text(_field(node, "name"))
-                    bases = _field(node, "superclasses")
-                    base_nodes = pick(bases is None, tuple, lambda: bases.named_children)
-                    direct_exception = any(_text(base) in unshadowed_bases for base in base_nodes)
-                    candidates[name] = choose(direct_exception, "exception", None)
-                case "assignment" | "augmented_assignment":
-                    target = _field(node, "left")
-                    name = _text(target)
-                    value = _field(node, "right")
-                    direct = node.type == "assignment" and value is not None
-                    constructor = direct and value.type == "call" and "type" not in bindings
-                    constructor = constructor and _text(_field(value, "function")) == "type"
-                    args = pick(constructor, lambda: _field(value, "arguments").named_children, tuple)
-                    bases = pick(len(args) == 3 and args[1].type == "tuple", lambda: args[1].named_children, tuple)
-                    direct_exception = bool(bases) and all(_text(base) in unshadowed_bases for base in bases)
-                    candidates[name] = choose(direct_exception, "exception", None)
-                case "function_definition" | "decorated_definition":
-                    definition = pick(node.type == "decorated_definition", lambda: _field(node, "definition"), lambda: node)
-                    candidates[_text(_field(definition, "name"))] = None
-                case _:
-                    module_node = _field(node, "module_name")
-                    imports = filter(lambda child: child != module_node and child.type != "comment", node.named_children)
-                    for imported in imports:
-                        aliased = imported.type == "aliased_import"
-                        original = _text(pick(aliased, lambda: _field(imported, "name"), lambda: imported))
-                        public = pick(aliased, lambda: _text(_field(imported, "alias")), lambda: original.split(".")[0])
-                        origin = choose(
-                            verified_origin and path == initializer and module_node is not None,
-                            (_text(module_node), original),
-                            None,
-                        )
-                        candidates[public] = origin
-            for name, conclusion in candidates.items():
-                bindings[name] = choose(name in bindings, None, conclusion)
-        package_bindings[path] = bindings
+    return exported_exception_names_from_sources(sources, export_source)
 
-    verified = set()
-    initializer_bindings = read_or(package_bindings, initializer, {})
-    for public in advertised or ():
-        match initializer_bindings.get(public):
-            case "exception":
-                verified.add(public)
-            case (module, original):
-                parts = module.split(".")
-                within_package = parts[0] in {"", package.name} and all(parts[1:])
-                target = package.joinpath(*parts[1:])
-                candidates = [
-                    path for path in filter(
-                        lambda path: within_package and path != initializer and path in package_bindings,
-                        (target / "__init__.py", target.parent / f"{target.name}.py"),
+
+# inherits: hd=python/honest-check/honest-check.hd::exported_exception_names_from_sources -> feature=specs/features/honest-check.feature::exported_exception_names_from_sources returns only verified advertised exceptions -> test=python/honest-check/conformance/probe_exported_exception_names_from_sources.py::probe_exported_exception_names_from_sources
+# hd: exported_exception_names_from_sources
+def exported_exception_names_from_sources(sources, export_source):
+    rule_config = empty_rule_config()
+    contexts = []
+    python_sources = filter(lambda source: source["path"].endswith(".py"), sources)
+    agenda = (choose(bool(export_source), "normalized", "empty"),)
+    while agenda:
+        (stage,) = agenda
+        agenda = ()
+        match stage:
+            case "empty":
+                result = set()
+                continue
+            case "complete":
+                result = parsed_exception_names(contexts, export_inputs(original, normalized, None))
+                continue
+            case "normalized":
+                path, raw = "exports.py", normalize_exports(export_source)
+                grammar = normalized_grammar = grammar_for_path(path)
+                reused_root = None
+            case "original":
+                path, raw, grammar = original_path, export_source, original_grammar
+                reused_root = pick(
+                    raw == normalized["source"] and grammar == normalized_grammar,
+                    lambda: normalized["root"], lambda: None,
+                )
+            case _:
+                path, raw = binding["path"], binding["text"]
+                grammar = grammar_for_path(path)
+                reused_root = pick(
+                    Path(path) == Path(original_path) and raw == export_source and grammar == original_grammar,
+                    lambda: original["root"], lambda: None,
+                )
+
+        match reused_root:
+            case None:
+                parsed = read_parsed_tree(raw, grammar)
+                progress = advance_parse(parsed, raw, path, rule_config)
+                result = progress["value"]
+                ready = progress["ready"]
+            case _:
+                ready = (assemble_context(reused_root, raw, path, rule_config),)
+
+        for context in ready:
+            match stage:
+                case "normalized":
+                    normalized = context
+                    match bool(_exported_names(normalized)):
+                        case False:
+                            agenda = ("empty",)
+                            continue
+                    candidates = map(
+                        lambda source: Path(source["path"]),
+                        filter(
+                            lambda source: Path(source["path"]).name == "__init__.py"
+                            and source["text"] == export_source,
+                            sources,
+                        ),
                     )
-                ]
-                evidence = pick(len(candidates) == 1, lambda: package_bindings[candidates[0]].get(original), lambda: None)
-                verified.update(choose(evidence == "exception", (public,), ()))
-    return verified
+                    first = next(candidates, None)
+                    unique = first is not None and all(path == first for path in candidates)
+                    original_path = choose(unique, str(first), "__init__.py")
+                    original_grammar = grammar_for_path(original_path)
+                    agenda = ("original",)
+                case _:
+                    match stage:
+                        case "original":
+                            original = context
+                        case _:
+                            contexts.append(context)
+                    binding = next(python_sources, None)
+                    agenda = (choose(binding is None, "complete", "binding"),)
+    return result
 
 
 # inherits: hd=python/honest-check/honest-check.hd::cross_declaration -> feature=specs/features/honest-check.feature::cross_declaration -> test=python/honest-check/conformance/probe_cross_declaration.py::probe_cross_declaration
@@ -410,8 +312,99 @@ def exported_exception_names(sources, export_source):
 def cross_declaration(sources, declaration, export_source, rule_ids):
     """Cross one module's .hd against the whole package, running only the crossing
     rules named in rule_ids (all five when empty) (§2.1)."""
+    return cross_declaration_from_sources(sources, declaration, export_source, rule_ids)
+
+
+# inherits: hd=python/honest-check/honest-check.hd::cross_declaration_from_sources -> feature=specs/features/honest-check.feature::cross_declaration_from_sources preserves diagnostic source provenance on recovered Python -> test=python/honest-check/conformance/probe_cross_declaration_from_sources.py::probe_cross_declaration_from_sources
+# inherits: hd=python/honest-check/honest-check.hd::cross_declaration_from_sources -> feature=specs/features/honest-check.feature::cross_declaration_from_sources verifies a direct exception in a separate CRLF initializer -> test=python/honest-check/conformance/probe_cross_declaration_separate_crlf_initializer.py::probe_cross_declaration_separate_crlf_initializer
+# inherits: hd=python/honest-check/honest-check.hd::cross_declaration_from_sources -> feature=specs/features/honest-check.feature::cross_declaration_from_sources leaves a re-export unverified with two matching initializer paths -> test=python/honest-check/conformance/probe_cross_declaration_ambiguous_initializer.py::probe_cross_declaration_ambiguous_initializer
+# hd: cross_declaration_from_sources
+def cross_declaration_from_sources(sources, declaration, export_source, rule_ids):
+    rule_config = empty_rule_config()
+    contexts = []
+    ordinary_sources = iter(sources)
+    original = None
+    normalized = None
+    invalid_list_location = None
+    after_ordinary = choose(bool(export_source) and (not rule_ids or "HC-REF005" in rule_ids), "normalized", "complete")
+    source = next(ordinary_sources, None)
+    agenda = (choose(source is None, after_ordinary, "ordinary"),)
+    while agenda:
+        (stage,) = agenda
+        agenda = ()
+        match stage:
+            case "complete":
+                initializer = export_inputs(original, normalized, invalid_list_location)
+                result = cross_parsed_declaration(contexts, declaration, initializer, rule_ids)
+                continue
+            case "ordinary":
+                path, raw = source["path"], source["text"]
+                grammar = grammar_for_path(path)
+            case "normalized":
+                path, raw = "exports.py", normalize_exports(export_source)
+                grammar = grammar_for_path(path)
+            case _:
+                path, raw, grammar = original_path, export_source, original_grammar
+
+        parsed = read_parsed_tree(raw, grammar)
+        progress = advance_parse(parsed, raw, path, rule_config)
+        result = progress["value"]
+        for context in progress["ready"]:
+            match stage:
+                case "ordinary":
+                    contexts.append(context)
+                    source = next(ordinary_sources, None)
+                    agenda = (choose(source is None, after_ordinary, "ordinary"),)
+                case "normalized":
+                    normalized = context
+                    advertised = _exported_names(normalized)
+                    agenda = ("complete",)
+                    match advertised == set():
+                        case True:
+                            continue
+
+                    candidates = filter(
+                        lambda ctx: Path(ctx["path"]).name == "__init__.py" and ctx["source"] == export_source,
+                        contexts,
+                    )
+                    first = next(candidates, None)
+                    verified_origin = first is not None and all(
+                        Path(ctx["path"]) == Path(first["path"]) for ctx in candidates
+                    )
+                    original_path = pick(verified_origin, lambda: str(Path(first["path"])), lambda: "__init__.py")
+                    match advertised:
+                        case None:
+                            package_roots = pick(bool(contexts), lambda: Path(contexts[0]["path"]).parents, tuple)
+                            shared_roots = filter(
+                                lambda root: all(root in Path(ctx["path"]).parents for ctx in contexts),
+                                package_roots,
+                            )
+                            invalid_list_location = pick(
+                                verified_origin, lambda: original_path, lambda: str(next(shared_roots, "__init__.py")),
+                            )
+                        case _:
+                            original_grammar = grammar_for_path(original_path)
+                            match verified_origin and grammar_for_path(first["path"]) == original_grammar:
+                                case True:
+                                    original = first
+                                case _:
+                                    match raw == export_source and grammar == original_grammar:
+                                        case True:
+                                            original = assemble_context(normalized["root"], export_source, original_path, rule_config)
+                                        case _:
+                                            agenda = ("original",)
+                case _:
+                    original = context
+                    agenda = ("complete",)
+    return result
+
+
+# inherits: hd=python/honest-check/honest-check.hd::cross_parsed_declaration -> feature=specs/features/honest-check.feature::cross_parsed_declaration uses the defining file for package-wide diagnostics -> test=python/honest-check/conformance/probe_cross_parsed_declaration.py::probe_cross_parsed_declaration
+# inherits: hd=python/honest-check/honest-check.hd::cross_parsed_declaration -> feature=specs/features/honest-check.feature::cross_parsed_declaration reports an invalid list at its resolved location without an original context -> test=python/honest-check/conformance/probe_cross_parsed_declaration.py::probe_cross_parsed_declaration
+# hd: cross_parsed_declaration
+def cross_parsed_declaration(contexts, declaration, initializer, rule_ids):
     active = choose(len(rule_ids) == 0, _CROSSING_RULES, set(rule_ids))
-    code_functions = _code_functions(sources)
+    code_functions = _code_functions(contexts)
 
     findings = (
         pick("HC-R003" in active, lambda: _per_function_rule(_r003_one, declaration, code_functions), lambda: [])
@@ -424,26 +417,14 @@ def cross_declaration(sources, declaration, export_source, rule_ids):
             return findings
     declared = {function["name"]: function for function in declaration["functions"]}
     raised = {name for function in declared.values() for name in read_or(function, "raises", [])}
-    exports = _exported_names(export_source)
-    exceptions = pick(bool(exports), lambda: exported_exception_names(sources, export_source), set)
+    exports = _exported_names(initializer["normalized"])
+    exceptions = pick(bool(exports), lambda: parsed_exception_names(contexts, initializer), set)
     undeclared = (exports or set()) - exceptions - declared.keys()
     unraised = exceptions - raised
-    anchor = _first_ctx(sources)
+    anchor = _first_ctx(contexts)
     match exports:
         case None:
-            paths = [(Path(source["path"]), source["text"]) for source in sources]
-            origins = {path for path, _ in filter(lambda item: item[0].name == "__init__.py" and item[1] == export_source, paths)}
-            package_roots = pick(
-                anchor is None,
-                tuple,
-                lambda: Path(anchor["path"]).parents,
-            )
-            shared_roots = filter(lambda root: all(root in path.parents for path, _ in paths), package_roots)
-            location = pick(
-                len(origins) == 1,
-                lambda: str(next(iter(origins))),
-                lambda: str(next(shared_roots, "__init__.py")),
-            )
+            location = initializer["invalid_list_location"]
             findings.append(_reference_diagnostic(
                 "HC-REF005", {"path": location}, "the package initializer requires one literal export list in __all__",
             ))
@@ -538,19 +519,29 @@ def _dict_string(dict_node, key):
     return pick(value is not None and value.type == "string", lambda: value.text.decode("utf-8")[1:-1], lambda: None)
 
 
-def _route_map(code_sources):
+# inherits: hd=python/honest-check/honest-check.hd::_route_map -> feature=specs/features/honest-check.feature::_route_map arms on an intact definition and keeps complete recovered routes -> test=python/honest-check/conformance/probe__route_map.py::probe__route_map
+# hd: _route_map
+def _route_map(code_contexts):
     armed = False
     patterns = set()
-    for source in code_sources:
-        ctx = build_context(source["text"], source["path"], {})
-        route_fns = list(filter(
+    for ctx in code_contexts:
+        route_fns = filter(
             lambda n: n.type == "function_definition" and _text(_field(n, "name")) == "route_table",
             ctx["nodes"],
-        ))
-        armed = armed or len(route_fns) > 0
-        for fn in route_fns:
-            for route in filter(lambda n: n.type == "dictionary", walk(fn)):
-                patterns.add((_dict_string(route, "method"), _normalize_path(_dict_string(route, "path"))))
+        )
+        definitions = ((fn, _field(fn, "body")) for fn in route_fns)
+        # Header recovery disqualifies the definition. Body recovery is inspected per route.
+        intact = filter(
+            lambda pair: pair[1] is not None and pair[1].child_count
+            and not any(child.has_error for child in filter(lambda c: c != pair[1], pair[0].children)),
+            definitions,
+        )
+        for fn, _ in intact:
+            armed = True
+            routes = filter(lambda n: n.type == "dictionary", walk(fn))
+            pairs = ((_dict_string(route, "method"), _dict_string(route, "path")) for route in routes)
+            complete = filter(lambda pair: None not in pair, pairs)
+            patterns.update((method, _normalize_path(path)) for method, path in complete)
     return {"armed": armed, "patterns": patterns}
 
 
@@ -576,7 +567,43 @@ def _ref004(template, text, format_vocabulary):
     ]
 
 
+# inherits: hd=python/honest-check/honest-check.hd::check_references -> feature=specs/features/honest-check.feature::check_references -> test=python/honest-check/conformance/probe_check_references.py::probe_check_references
+# hd: check_references
 def check_references(sources, format_vocabulary):
+    return check_references_from_sources(sources, format_vocabulary)
+
+
+# inherits: hd=python/honest-check/honest-check.hd::check_references_from_sources -> feature=specs/features/honest-check.feature::check_references_from_sources uses recovered eligible routes and raw references -> test=python/honest-check/conformance/probe_check_references_from_sources.py::probe_check_references_from_sources
+# hd: check_references_from_sources
+def check_references_from_sources(sources, format_vocabulary):
+    rule_config = empty_rule_config()
+    contexts = []
+    eligible = filter(lambda source: source["path"].endswith(_CODE_SUFFIXES), sources)
+    agenda = (next(eligible, None),)
+    while agenda:
+        (source,) = agenda
+        agenda = ()
+        match source:
+            case None:
+                raw_references = list(filter(lambda source: source["path"].endswith((".html", ".htm", ".css")), sources))
+                result = check_parsed_references(raw_references, contexts, format_vocabulary)
+                continue
+
+        path, raw = source["path"], source["text"]
+        parsed = read_parsed_tree(raw, grammar_for_path(path))
+        progress = advance_parse(parsed, raw, path, rule_config)
+        result = progress["value"]
+        for context in progress["ready"]:
+            contexts.append(context)
+            agenda = (next(eligible, None),)
+    return result
+
+
+# inherits: hd=python/honest-check/honest-check.hd::check_parsed_references -> feature=specs/features/honest-check.feature::check_parsed_references resolves raw references using recovered route evidence -> test=python/honest-check/conformance/probe_check_parsed_references.py::probe_check_parsed_references
+# inherits: hd=python/honest-check/honest-check.hd::check_parsed_references -> feature=specs/features/honest-check.feature::check_parsed_references ignores HTML-like text outside templates -> test=python/honest-check/conformance/probe_check_parsed_references_ignores_html.py::probe_check_parsed_references_ignores_html
+# inherits: hd=python/honest-check/honest-check.hd::check_parsed_references -> feature=specs/features/honest-check.feature::check_parsed_references ignores CSS-like text outside stylesheets -> test=python/honest-check/conformance/probe_check_parsed_references_ignores_css.py::probe_check_parsed_references_ignores_css
+# hd: check_parsed_references
+def check_parsed_references(sources, contexts, format_vocabulary):
     """Resolve cross-file references over the whole discovered set: a template action
     against the route map the code's route_table() declares (§HC-REF001), an
     include/extends target against the template set (§HC-REF002), an emitted class
@@ -585,9 +612,8 @@ def check_references(sources, format_vocabulary):
     HC-REF001 down; a NOTHING format vocabulary stands HC-REF004 down."""
     templates = list(filter(lambda s: s["path"].endswith((".html", ".htm")), sources))
     stylesheets = filter(lambda s: s["path"].endswith(".css"), sources)
-    code = filter(lambda s: s["path"].endswith(_CODE_SUFFIXES), sources)
     template_names = set(Path(s["path"]).name for s in templates)
-    route_map = _route_map(list(code))
+    route_map = _route_map(contexts)
     defined_classes = set()
     for stylesheet in stylesheets:
         defined_classes.update(_CSS_CLASS_RE.findall(stylesheet["text"].decode("utf-8")))
@@ -608,10 +634,11 @@ def _has_role_decorator(ctx, fdef):
     return any(decorator_target(d) in _ROLE_DECORATORS for d in decorators_of(ctx, fdef))
 
 
-def _role_entries(sources):
+# inherits: hd=python/honest-check/honest-check.hd::_role_entries -> feature=specs/features/honest-check.feature::_role_entries retains ordered definitions and their owning contexts -> test=python/honest-check/conformance/probe__role_entries.py::probe__role_entries
+# hd: _role_entries
+def _role_entries(contexts):
     entries = []
-    for source in sources:
-        ctx = build_context(source["text"], source["path"], {})
+    for ctx in contexts:
         for fdef in _top_level_function_defs(ctx):
             entries.append({"name": _function_name(fdef), "fdef": fdef, "ctx": ctx})
     return entries
@@ -655,15 +682,23 @@ def _dict_function_values(dict_node, names):
     return set(v.text.decode("utf-8") for v in idents) & names
 
 
-def _dispatch_tables(sources, names):
+# inherits: hd=python/honest-check/honest-check.hd::role_names -> feature=specs/features/honest-check.feature::role_names supplies all known function names for dispatch analysis -> test=python/honest-check/conformance/probe_role_names.py::probe_role_names
+# hd: role_names
+def role_names(entries):
+    return {entry["name"] for entry in entries}
+
+
+# inherits: hd=python/honest-check/honest-check.hd::_dispatch_tables -> feature=specs/features/honest-check.feature::_dispatch_tables unions qualifying targets across colliding table names -> test=python/honest-check/conformance/probe__dispatch_tables.py::probe__dispatch_tables
+# inherits: hd=python/honest-check/honest-check.hd::_dispatch_tables -> feature=specs/features/honest-check.feature::_dispatch_tables omits a named dictionary with zero known targets -> test=python/honest-check/conformance/probe__dispatch_tables_omits_empty.py::probe__dispatch_tables_omits_empty
+# hd: _dispatch_tables
+def _dispatch_tables(contexts, names):
     # Each module-scope name bound to a dict literal, mapped to the subset of its
     # values that name known functions (§HC-R001, P16). The table is reached when a
     # reachable function references its name (see _call_graph); reaching it reaches
     # the function-name values it dispatches to. A dict nothing references never
     # becomes reachable, so its values stay orphans.
     tables = {}
-    for source in sources:
-        ctx = build_context(source["text"], source["path"], {})
+    for ctx in contexts:
         for assignment in _module_level_assignments(ctx):
             left = _field(assignment, "left")
             right = _field(assignment, "right")
@@ -681,8 +716,10 @@ def _dispatch_tables(sources, names):
     return tables
 
 
+# inherits: hd=python/honest-check/honest-check.hd::_call_graph -> feature=specs/features/honest-check.feature::_call_graph connects direct calls and referenced dispatch tables -> test=python/honest-check/conformance/probe__call_graph.py::probe__call_graph
+# hd: _call_graph
 def _call_graph(entries, tables):
-    names = set(e["name"] for e in entries)
+    names = role_names(entries)
     table_names = set(tables)
     graph = {}
     for entry in entries:
@@ -705,8 +742,10 @@ def _reachable(roots, graph):
     return seen
 
 
-def _emit_orphans(sources, entries, roled):
-    tables = _dispatch_tables(sources, set(e["name"] for e in entries))
+# inherits: hd=python/honest-check/honest-check.hd::_emit_orphans -> feature=specs/features/honest-check.feature::_emit_orphans follows cross-file dispatch and anchors the unreachable definition -> test=python/honest-check/conformance/probe__emit_orphans.py::probe__emit_orphans
+# hd: _emit_orphans
+def _emit_orphans(contexts, entries, roled):
+    tables = _dispatch_tables(contexts, role_names(entries))
     reachable = _reachable(roled, _call_graph(entries, tables))
     orphans = filter(lambda e: e["name"] not in reachable, entries)
     return [
@@ -715,16 +754,49 @@ def _emit_orphans(sources, entries, roled):
     ]
 
 
+# inherits: hd=python/honest-check/honest-check.hd::check_roles -> feature=specs/features/honest-check.feature::check_roles -> test=python/honest-check/conformance/probe_check_roles.py::probe_check_roles
+# hd: check_roles
 def check_roles(sources, declaration):
+    return check_roles_from_sources(sources, declaration)
+
+
+# inherits: hd=python/honest-check/honest-check.hd::check_roles_from_sources -> feature=specs/features/honest-check.feature::check_roles_from_sources reaches a recovered function through a cross-file dispatch table -> test=python/honest-check/conformance/probe_check_roles_from_sources.py::probe_check_roles_from_sources
+# hd: check_roles_from_sources
+def check_roles_from_sources(sources, declaration):
+    rule_config = empty_rule_config()
+    contexts = []
+    eligible = iter(sources)
+    agenda = (next(eligible, None),)
+    while agenda:
+        (source,) = agenda
+        agenda = ()
+        match source:
+            case None:
+                result = check_parsed_roles(contexts, declaration)
+                continue
+
+        path, raw = source["path"], source["text"]
+        parsed = read_parsed_tree(raw, grammar_for_path(path))
+        progress = advance_parse(parsed, raw, path, rule_config)
+        result = progress["value"]
+        for context in progress["ready"]:
+            contexts.append(context)
+            agenda = (next(eligible, None),)
+    return result
+
+
+# inherits: hd=python/honest-check/honest-check.hd::check_parsed_roles -> feature=specs/features/honest-check.feature::check_parsed_roles reaches a recovered function through a cross-file dispatch table -> test=python/honest-check/conformance/probe_check_parsed_roles.py::probe_check_parsed_roles
+# hd: check_parsed_roles
+def check_parsed_roles(contexts, declaration):
     """Run the whole-program orphan rule HC-R001: a top-level function neither roled
     nor reachable from the roled set is an orphan; with no roles adopted the rule
     stands down (§HC-R001). Reachability follows a dispatch table: a reachable
     function that references a module-scope dispatch dict by name reaches the
     function-name values that dict dispatches to, so a handler invoked only through
     the table is reached, not orphaned (§HC-R001, P16)."""
-    entries = _role_entries(sources)
+    entries = _role_entries(contexts)
     roled = _roled_names(entries, declaration)
-    return pick(len(roled) == 0, lambda: [], lambda: _emit_orphans(sources, entries, roled))
+    return pick(len(roled) == 0, lambda: [], lambda: _emit_orphans(contexts, entries, roled))
 
 
 # ---- the whole-program auth core (§HC-A001, §HC-A002) -----------------------
@@ -753,9 +825,13 @@ def _authorizing_links(ctx):
     return [{"name": _function_name(f), "fdef": f, "ctx": ctx} for f in links]
 
 
+# inherits: hd=python/honest-check/honest-check.hd::_references_actor -> feature=specs/features/honest-check.feature::_references_actor requires an actor identifier reference in the body -> test=python/honest-check/conformance/probe__references_actor.py::probe__references_actor
+# hd: _references_actor
 def _references_actor(entry):
-    identifiers = filter(lambda n: n.type == "identifier", walk(entry["fdef"]))
-    return any(n.text.decode("utf-8") == "actor" for n in identifiers)
+    body = _field(entry["fdef"], "body")
+    return body is not None and any(
+        node.type == "identifier" and node.text == b"actor" for node in walk(body)
+    )
 
 
 def _auth_diagnostic(rule_id, severity, entry, message):
@@ -778,15 +854,47 @@ def _a002(links):
     ]
 
 
+# inherits: hd=python/honest-check/honest-check.hd::check_auth -> feature=specs/features/honest-check.feature::check_auth -> test=python/honest-check/conformance/probe_check_auth.py::probe_check_auth
+# hd: check_auth
 def check_auth(sources):
+    return check_auth_from_sources(sources)
+
+
+# inherits: hd=python/honest-check/honest-check.hd::check_auth_from_sources -> feature=specs/features/honest-check.feature::check_auth_from_sources uses recovered provider and actor body evidence -> test=python/honest-check/conformance/probe_check_auth_from_sources.py::probe_check_auth_from_sources
+# hd: check_auth_from_sources
+def check_auth_from_sources(sources):
+    rule_config = empty_rule_config()
+    contexts = []
+    eligible = filter(lambda source: source["path"].endswith(_CODE_SUFFIXES), sources)
+    agenda = (next(eligible, None),)
+    while agenda:
+        (source,) = agenda
+        agenda = ()
+        match source:
+            case None:
+                result = check_parsed_auth(contexts)
+                continue
+
+        path, raw = source["path"], source["text"]
+        parsed = read_parsed_tree(raw, grammar_for_path(path))
+        progress = advance_parse(parsed, raw, path, rule_config)
+        result = progress["value"]
+        for context in progress["ready"]:
+            contexts.append(context)
+            agenda = (next(eligible, None),)
+    return result
+
+
+# inherits: hd=python/honest-check/honest-check.hd::check_parsed_auth -> feature=specs/features/honest-check.feature::check_parsed_auth uses recovered provider and actor body evidence -> test=python/honest-check/conformance/probe_check_parsed_auth.py::probe_check_parsed_auth
+# hd: check_parsed_auth
+def check_parsed_auth(contexts):
     """Run the two identity rules over the project's code as one set: HC-A001 warns
     when no provider is registered yet an authorizing link exists; HC-A002 errors on
     an authorizing link that never names the boundary-resolved actor (§HC-A001,
     §HC-A002)."""
     links = []
     registered = False
-    for source in filter(lambda s: s["path"].endswith(_CODE_SUFFIXES), sources):
-        ctx = build_context(source["text"], source["path"], {})
+    for ctx in contexts:
         registered = registered or _has_provider(ctx)
         links.extend(_authorizing_links(ctx))
     return pick(registered, lambda: _a002(links), lambda: _a001(links))

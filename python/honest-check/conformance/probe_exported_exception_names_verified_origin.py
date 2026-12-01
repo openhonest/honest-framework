@@ -28,6 +28,17 @@ def probe_exported_exception_names_verified_origin():
     for label, origins, expected in cases:
         sources = [{"path": path, "text": source} for path, source in origins + targets]
         actual = exported_exception_names(sources, export_source)
-        if actual != expected:
-            failures.append(f"{label}: expected {expected!r}, got {actual!r}")
+        match actual != expected:
+            case True:
+                failures.append(f"{label}: expected {expected!r}, got {actual!r}")
+
+    suffix_cases = [
+        ("non-Python target only", [(first[0], export_source), ("src/first/errors.js", exception_source)], set()),
+    ]
+    for label, files, expected in suffix_cases:
+        sources = [{"path": path, "text": source} for path, source in files]
+        actual = exported_exception_names(sources, export_source)
+        match actual != expected:
+            case True:
+                failures.append(f"{label}: expected {expected!r}, got {actual!r}")
     return failures

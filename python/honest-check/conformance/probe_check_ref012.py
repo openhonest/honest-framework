@@ -1,3 +1,5 @@
+# scenario: check_ref012
+# inherits: hd=python/honest-check/honest-check.hd::check_ref012 -> feature=specs/features/honest-check.feature::check_ref012
 """Honest probe for honest-check's check_ref012 (feature Scenario: check_ref012).
 
 check_ref012 runs HC-REF012 over one module's packaging dependencies. It invokes
@@ -26,7 +28,7 @@ _SRC_MODULE = (
 )
 
 # Each case: the manifest dependency list, the workspace module names, and the
-# ordered (rule_id, severity) pairs check_ref012 must return.
+# ordered (rule_id, severity, message) triples check_ref012 must return.
 _CASES = [
     # The one dependency is already a declared seam: nothing to force onto the record.
     {
@@ -38,7 +40,14 @@ _CASES = [
     {
         "manifest_deps": ["honest-parse", "honest-type"],
         "workspace": ["honest-parse", "honest-type"],
-        "expect": [("HC-REF012", "error")],
+        "expect": [
+            (
+                "HC-REF012",
+                "error",
+                "the manifest depends on workspace module honest-type, "
+                "which the declaration names no seam onto",
+            ),
+        ],
     },
     # Absence: tree-sitter is an external package, no door to hold it to, skipped.
     {
@@ -70,11 +79,11 @@ def probe_check_ref012():
             workspace_module_names=case["workspace"],
             path="demo/demo.hd",
         )
-        pairs = [(d["rule_id"], d["severity"]) for d in got]
-        if pairs != case["expect"]:
+        diagnostics = [(d["rule_id"], d["severity"], d["message"]) for d in got]
+        if diagnostics != case["expect"]:
             bad.append(
                 f"check_ref012(manifest_deps={case['manifest_deps']!r}, "
-                f"workspace={case['workspace']!r}) -> {pairs!r}, "
+                f"workspace={case['workspace']!r}) -> {diagnostics!r}, "
                 f"expected {case['expect']!r}"
             )
     return bad

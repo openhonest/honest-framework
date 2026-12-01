@@ -1,0 +1,66 @@
+# scenario: check_source
+# inherits: hd=python/honest-check/honest-check.hd::check_source -> feature=specs/features/honest-check.feature::check_source
+"""Exercise legacy rule boundaries with real parsed inputs."""
+
+from honest_check import build_context, check_source
+from honest_check.rules import (
+    _annotation_identifiers, _at, _dict_pairs, _language, _string_value, _subscript_string_key, _tuple_strings,
+)
+from honest_parse import parse
+
+
+def probe_rule_mutation_boundaries():
+    """Check exact diagnostic explanations and empty syntax selections."""
+    outcomes = []
+    cases = (
+        (
+            b"v = vocabulary({'format_name': {'currency'}}, composed_types=[composed("
+            b"'money', requires={'unknown': 'currency'}, captures='integer')])",
+            [
+                ("HC006", "Composed type 'money' requires unknown base type 'unknown'"),
+                ("HC006", "Composed type 'money' captures unknown base type 'integer'"),
+            ],
+        ),
+        (
+            b"class Box(\n    # no bases\n):\n    pass",
+            [("HC-P003", "implicit object inheritance: no declared base")],
+        ),
+        (
+            b"v = vocabulary({'db': {'main'}})\nb = binding({'missing': 'db_id'})\nclassify('x', v, bind=b)",
+            [
+                ("HC004", "vocabulary type defined but never bound or composed"),
+                ("HC005", "binding references undefined vocabulary type 'missing'"),
+            ],
+        ),
+        (
+            b"class Box(BaseException):\n    pass",
+            [("HC-P003", "class declaration (inheritance or bare class)")],
+        ),
+    )
+    for source, expected in cases:
+        findings = check_source(build_context(source, "fixture.py", {}), None)
+        actual = [(item["rule_id"], item["message"]) for item in findings]
+        outcomes.append((source, actual, expected))
+
+    integer = parse(b"7", "python").root_node.named_children[0].named_children[0]
+    dynamic_key = parse(b"manifest[key]", "python").root_node.named_children[0].named_children[0]
+    function = parse(b"def f() -> list[Response]: pass", "python").root_node.named_children[0]
+    annotation = function.child_by_field_name("return_type")
+    bare_annotation = parse(b"Response", "python").root_node.named_children[0].named_children[0]
+    outcomes.extend((
+        ("bare annotation", _annotation_identifiers(bare_annotation), {"Response"}),
+        ("compound annotation", _annotation_identifiers(annotation), {"list", "Response"}),
+        ("unresolved manifest key", _subscript_string_key(dynamic_key), None),
+        ("missing dictionary", _dict_pairs(None), []),
+        ("non-dictionary", _dict_pairs(integer), []),
+        ("missing tuple", _tuple_strings(None), []),
+        ("non-tuple", _tuple_strings(integer), []),
+        ("missing string", _string_value(None), None),
+        ("non-string", _string_value(integer), None),
+        ("index equal to length", _at(["present"], 1), None),
+        ("extensionless source", _language(build_context(b"pass", "fixture", {})), "python"),
+    ))
+    return [
+        f"{label!r}: got {actual!r}, expected {expected!r}"
+        for label, actual, expected in filter(lambda row: row[1] != row[2], outcomes)
+    ]

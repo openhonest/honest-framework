@@ -19,12 +19,16 @@ The conformance directory is outside the honest-check gate, so this file is free
 malformed bytes and unknown languages on purpose.
 """
 
+from pathlib import Path
+
 from honest_parse import (
     first_error_node,
     line_col,
     parse,
     walk,
 )
+from probe_language_of import probe_language_of
+from probe_language_of_split_publication import probe_language_of_split_publication
 from probe_parse_root_node_explicit_grammar import probe_parse_root_node_explicit_grammar
 from probe_parse_root_node_recovery import probe_parse_root_node_recovery
 from probe_parse_root_node_unknown_grammar import probe_parse_root_node_unknown_grammar
@@ -324,46 +328,10 @@ def _law_utf8_decoding():
 
 
 def _law_language_of_and_parse_source():
-    """The one chooser and the one orchestrator (architecture: the three roles, one of each).
-
-    `language_of` answers which grammar a path is read under, from a table written out in full. An
-    extension the table does not carry is a named failure and never a fall-back to the commonest
-    grammar: reading a Ruby file under the Python grammar reports a clean parse, so the file passes
-    every rule that reads its tree while nothing has actually read the file.
-
-    `parse_source` is the only function here that calls another. It reads the extension through
-    `language_of`, hands the language to `parse`, and carries up whichever failure it meets.
-    """
-    from honest_parse import language_of, parse_source, place_source
+    """The source door delegates to the orchestrator and preserves its result."""
+    from honest_parse import parse_source, place_source
 
     bad = []
-    expected = {
-        "app.py": "python", "a/b/mod.py": "python",
-        "x.js": "javascript", "x.mjs": "javascript", "x.cjs": "javascript",
-        "x.rb": "ruby", "x.php": "php", "x.go": "go", "x.ex": "elixir", "x.exs": "elixir",
-        "x.html": "html", "x.htm": "html", "x.jinja": "jinja", "x.j2": "jinja",
-        "x.css": "css", "x.hd": "hd",
-    }
-    for path, language in expected.items():
-        answer = language_of(path)
-        if answer.get("ok") != language:
-            bad.append(f"language_of({path!r}) must answer {language!r}: {answer}")
-
-    # Every grammar the module carries must be reachable by extension, or a file of that language
-    # can never be read through the orchestrator.
-    from honest_parse import _LANGUAGES
-    reachable = {language_of(p)["ok"] for p in expected if "ok" in language_of(p)}
-    unreachable = sorted(set(_LANGUAGES) - reachable)
-    if unreachable:
-        bad.append(f"every grammar must be reachable by some extension; these are not: {unreachable}")
-
-    for path in ("x.rs", "x", "x.", "x.PY.txt", ""):
-        answer = language_of(path)
-        if "err" not in answer:
-            bad.append(f"an extension the table does not carry must be a named failure: {path!r} -> {answer}")
-        elif "extension" not in answer["err"]["message"]:
-            bad.append(f"the failure must say what it could not place: {answer['err']['message']}")
-
     tree = parse_source(b"x = 1\n", "app.py")
     if "ok" not in tree:
         bad.append(f"parse_source must answer a tree for source it can place: {tree}")
@@ -420,7 +388,8 @@ def _law_language_vocabulary_is_single_source():
     from honest_parse import _LANGUAGES
 
     bad = []
-    module = read_hd(open("honest-parse/honest-parse.hd").read())["ok"]["modules"][0]
+    declaration = Path(__file__).resolve().parents[1] / "honest-parse-language.hd"
+    module = read_hd(declaration.read_text(encoding="utf-8"))["ok"]["modules"][0]
     sets = {s["name"]: [x["value"] for x in s["members"]] for s in module["sets"]}
     language = next(v for v in module["vocabularies"] if v["name"] == "Language")
     declared = {member for set_name in language["sets"] for member in sets[set_name]}
@@ -493,6 +462,8 @@ def _law_fault_details_and_surface():
 
 
 _LAWS = {
+    "language_of": probe_language_of,
+    "language_of_split_publication": probe_language_of_split_publication,
     "read_by_language_recovered": probe_read_by_language_recovered,
     "read_by_language_unsupported": probe_read_by_language_unsupported,
     "grammar_for_known": probe_grammar_for_known,

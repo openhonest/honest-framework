@@ -120,6 +120,20 @@ def write_report(text):
     return True
 
 
+# inherits: hd=python/honest-check/honest-check.hd::write_startup_error -> feature=specs/features/honest-check.feature::write_startup_error writes a rendered payload and newline -> test=python/honest-check/conformance/probe_write_startup_error.py::probe_write_startup_error
+# hd: write_startup_error
+def write_startup_error(text):
+    print(text, file=sys.stderr)
+    return True
+
+
+# inherits: hd=python/honest-check/honest-check-command.hd::write_cli_error -> feature=specs/features/honest-check.feature::write_cli_error writes one prepared message and one newline -> test=python/honest-check/conformance/probe_write_cli_error.py::probe_write_cli_error
+# hd: write_cli_error
+def write_cli_error(text):
+    print(text, file=sys.stderr)
+    return True
+
+
 def pair_source(path, text):
     """Join a discovered path with its already-read bytes into a SourceFile, deciding
     nothing (§2.1)."""
@@ -168,15 +182,54 @@ def _nearest_declaration_path(path):
     return pick(found is None, lambda: None, lambda: found / f"{found.name}.hd")
 
 
+# inherits: hd=python/honest-check/honest-check-command.hd::discover_declaration -> feature=specs/features/honest-check.feature::discover_declaration keeps split package inputs for definition resolution -> test=python/honest-check/conformance/probe_discover_declaration.py::probe_discover_declaration
+# inherits: hd=python/honest-check/honest-check-command.hd::discover_declaration -> feature=specs/features/honest-check.feature::discover_declaration -> test=python/honest-check/conformance/probe_discover_declaration_nearest.py::probe_discover_declaration_nearest
+# hd: discover_declaration
 def discover_declaration(path):
-    """The module Declaration governing one source file in base mode: its nearest
-    enclosing honest-*/honest-*.hd read through read_declaration, or NOTHING when no
-    module .hd governs it (§2.1 base-mode discovery, bead honest-framework-n64). A
-    governing .hd that will not parse resolves to NOTHING too, so the door is not
-    marked and its boundary finding stands rather than being dropped on a bad read."""
-    hd_path = _nearest_declaration_path(path)
-    parsed = pick(hd_path is None, lambda: None, lambda: read_declaration(str(hd_path)))
-    return choose(hasattr(parsed, "keys"), parsed, None)
+    """Read the nearest package's legacy declaration or its split-role evidence."""
+    source = Path(path).resolve()
+    nearest = _nearest_declaration_path(source)
+    for hd_path in choose(nearest is None, (), (nearest,)):
+        root = hd_path.parent
+        siblings = sorted(
+            filter(lambda candidate: candidate != hd_path, root.glob("honest-*.hd"))
+        )
+        for legacy_path in choose(bool(siblings), (), (hd_path,)):
+            parsed = read_declaration(str(legacy_path))
+            return choose(hasattr(parsed, "keys"), parsed, None)
+
+        declarations = {}
+        for candidate in (hd_path, *siblings):
+            try:
+                parsed = pick(
+                    not candidate.is_symlink() and candidate.is_file(),
+                    lambda: read_hd(candidate.read_text(encoding="utf-8")),
+                    dict,
+                )
+            except (OSError, UnicodeDecodeError):
+                continue
+            modules = pick("ok" in parsed, lambda: parsed["ok"]["modules"], tuple)
+            single_module = choose(len(modules) == 1, modules, ())
+            for module in filter(lambda module: module["name"] == candidate.stem, single_module):
+                declarations[candidate.name] = module
+
+        metadata_path = root / "pyproject.toml"
+        try:
+            metadata = pick(
+                not metadata_path.is_symlink() and metadata_path.is_file(),
+                lambda: tomllib.loads(metadata_path.read_bytes().decode("utf-8")),
+                dict,
+            )
+        except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
+            metadata = {}
+
+        return {
+            "source_path": source.relative_to(root).as_posix(),
+            "primary": declarations.pop(hd_path.name, None),
+            "siblings": declarations,
+            "metadata": metadata,
+        }
+    return None
 
 
 def _load_json(path):

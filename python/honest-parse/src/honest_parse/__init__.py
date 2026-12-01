@@ -21,6 +21,8 @@ import tree_sitter_python as ts_python
 import tree_sitter_ruby as ts_ruby
 from tree_sitter import Language, Parser, Tree
 
+from ._language import _LANGUAGE_BY_SUFFIX as _LANGUAGE_BY_SUFFIX, language_of as language_of
+
 # Compiled grammars are immutable. They are exposed only through a read-only mapping
 # (MappingProxyType), so there is no module-level mutable container here at all. A tree-sitter
 # Parser carries internal state, so one is built per call rather than held as a shared
@@ -154,50 +156,6 @@ def first_error_node(root):
     for node in filter(lambda node: node.is_error or node.is_missing, walk(root)):
         return node
     return None
-
-# Section: the one chooser. The extension table is this module's own vocabulary, written out in
-# full, and it is closed. An extension absent from it is a named failure, never a fall-back to the
-# commonest grammar: reading a Ruby file under the Python grammar reports a clean parse, so the file
-# passes every rule that reads its tree while nothing has actually read the file. Every grammar in
-# _LANGUAGES is reachable through some row here, or a file of that language can never be read.
-_LANGUAGE_BY_SUFFIX = types.MappingProxyType(
-    {
-        ".py": "python",
-        ".js": "javascript",
-        ".mjs": "javascript",
-        ".cjs": "javascript",
-        ".rb": "ruby",
-        ".php": "php",
-        ".go": "go",
-        ".ex": "elixir",
-        ".exs": "elixir",
-        ".html": "html",
-        ".htm": "html",
-        ".jinja": "jinja",
-        ".j2": "jinja",
-        ".css": "css",
-        ".hd": "hd",
-    }
-)
-
-
-def language_of(path: str):
-    """The grammar a path is read under, from the closed suffix table. ok(language), or err for a
-    suffix the table does not carry. Pure."""
-    match = next(filter(lambda item: path.endswith(item[0]), _LANGUAGE_BY_SUFFIX.items()), None)
-    return _pick(
-        match is None,
-        lambda: {
-            "err": {
-                "code": "unplaceable_extension",
-                "message": f"no grammar is declared for the extension of {path!r}; the table carries "
-                           f"{', '.join(sorted(_LANGUAGE_BY_SUFFIX))}",
-                "category": "client",
-                "detail": {"path": path},
-            }
-        },
-        lambda: {"ok": match[1]},
-    )
 
 
 # inherits: hd=python/honest-parse/honest-parse.hd::_syntax_error -> feature=specs/features/honest-parse.feature::_syntax_error reports the first recovery node location -> test=python/honest-parse/conformance/probe__syntax_error_first_recovery.py::probe__syntax_error_first_recovery

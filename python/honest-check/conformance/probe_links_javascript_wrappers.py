@@ -7,6 +7,8 @@ from honest_check.rules import _links
 
 def probe_links_javascript_wrappers():
     source = b"""const first = link({}, () => Math.random());
+let mutable = link({}, () => NotSelected.mutable);
+const uninitialized;
 const second = link({accepts: V}, function () { return process.env; });
 function ordinary() { return process.env; }
 const qualified = lib.link({}, () => process.env);

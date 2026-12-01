@@ -953,23 +953,24 @@ def _roles_from(declaration):
     return {fn["name"]: fn["role"] for fn in declaration["functions"]}
 
 
-def _with_roles(context, declaration):
-    roles = pick(declaration is None, lambda: context["roles"], lambda: _roles_from(declaration))
-    return {**context, "roles": roles}
-
-
-def _run_rules(context, declaration):
-    ctx = _with_roles(context, declaration)
-    combined = check_construction(ctx) + check_per_file(ctx)
-    return apply_suppression(ctx, combined)
-
-
+# inherits: hd=python/honest-check/honest-check.hd::check_source -> feature=specs/features/honest-check.feature::check_source runs per-file rules with exact definition roles -> test=python/honest-check/conformance/probe_check_source_definition_roles.py::probe_check_source_definition_roles
+# hd: check_source
 def check_source(context, declaration):
     """The pure rule-running core (§3.4): the HC-SYN parse gate first, then the two
     rule sub-cores and the suppression pass. A violation returns as a Diagnostic,
     never an exception."""
-    return pick(
-        context["root"].has_error,
-        lambda: [file_diagnostic(context["path"], "HC-SYN", "error", "source does not parse")],
-        lambda: _run_rules(context, declaration),
-    )
+    match context["root"].has_error:
+        case True:
+            return [file_diagnostic(context["path"], "HC-SYN", "error", "source does not parse")]
+
+    match declaration:
+        case None:
+            roles = context["roles"]
+        case {"functions": _}:
+            roles = _roles_from(declaration)
+        case exact_roles:
+            roles = exact_roles
+
+    ctx = {**context, "roles": roles}
+    combined = check_construction(ctx) + check_per_file(ctx)
+    return apply_suppression(ctx, combined)

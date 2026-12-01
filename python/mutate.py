@@ -161,8 +161,14 @@ def _snapshot_stdlib():
 
 def _restore_stdlib(snapshot):
     for module, saved in snapshot:
-        module.__dict__.clear()
-        module.__dict__.update(saved)
+        namespace = module.__dict__
+        # The interpreter and the worker can still be using this module. Keep
+        # its unchanged bindings live while restoring the suite's edits.
+        for name in namespace.keys() - saved.keys():
+            del namespace[name]
+        for name, value in saved.items():
+            if name not in namespace or namespace[name] is not value:
+                namespace[name] = value
 
 
 def _suite_verdict(fqmn, path, source):
