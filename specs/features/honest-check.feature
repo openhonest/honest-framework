@@ -1190,3 +1190,10 @@ Feature: honest-check — generated, one scenario per function (87 functions, 89
     Given module: Declaration is honest-check, which imports honest-parse's pure functions and couples to honest-parse only through resolved pure_call annotations onto them, honest-parse now publishes each of those pure functions as a valid way in through an entry or export, manifest_deps: list<str> is the dependencies left after the orchestrator subtracts every dependency a resolved pure dependency evidences, workspace_module_names: list<str> includes honest-parse, and path: str is honest-check's .hd path
     When check_ref012 is called
     Then it emits no HC-REF012 error for the honest-parse dependency, because honest-check's resolved pure_call onto honest-parse's published pure functions satisfies the manifest dependency, so the honest-check to honest-parse HC-REF012 coupling needs no hardcoded per-module deferral or exemption
+
+  # hd: python/honest-check/honest-check.hd::run_seam_rules
+  Scenario: run_seam_rules confines a pure internal entry to its named sibling
+    Given a pure target grants an internal entry to one named declaration
+    When the checker resolves calls from that sibling, another sibling, and another distribution
+    Then only the named sibling can call the target
+    And the grant is refused if the caller's ownership is unknown

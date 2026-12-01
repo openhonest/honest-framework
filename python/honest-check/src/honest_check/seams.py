@@ -166,7 +166,7 @@ _PURE_CALL_TARGET = re.compile(rf"{_HD_IDENTIFIER}\.{_HD_IDENTIFIER}")
 
 # inherits: hd=python/honest-check/honest-check.hd::pure_target_is_callable -> feature=specs/features/honest-check.feature::pure_target_is_callable -> test=python/honest-check/conformance/probe_pure_target_is_callable.py::probe_pure_target_is_callable
 # hd: pure_target_is_callable
-def pure_target_is_callable(target, declarations):
+def pure_target_is_callable(target, declarations, caller="", paths=None):
     """Whether a resolved pure_call names a function another module publishes as a
     pure way in (§HC-REF012): the module half is in view, declares a function of
     the target name whose role is the plain `fn`, that function declares no side
@@ -179,9 +179,17 @@ def pure_target_is_callable(target, declarations):
         lambda: [],
     )
     callee = next(filter(lambda function: function["name"] == target_name, functions), None)
-    entry_targets = set(
-        entry["target"] for entry in read_or(declaration or {}, "entries", [])
-    )
+    caller_path = read_or(paths or {}, caller, "")
+    callee_path = read_or(paths or {}, target_module, "")
+    siblings = caller_path and callee_path and Path(caller_path).parent == Path(callee_path).parent
+    entry_targets = {
+        entry["target"]
+        for entry in filter(
+            lambda entry: not read_or(entry, "callsite", "").startswith("internal ")
+            or (siblings and entry["callsite"] == f"internal {caller}"),
+            read_or(declaration or {}, "entries", []),
+        )
+    }
     exports = set(read_or(declaration or {}, "exports", None) or []) | set(
         read_or(declaration or {}, "__all__", None) or []
     )
@@ -206,7 +214,7 @@ def pure_target_is_callable(target, declarations):
 # inherits: hd=python/honest-check/honest-check.hd::resolve_pure_calls -> feature=specs/features/honest-check.feature::resolve_pure_calls returns unresolved for missing targets -> test=python/honest-check/conformance/probe_resolve_pure_calls_missing.py::probe_resolve_pure_calls_missing
 # inherits: hd=python/honest-check/honest-check.hd::resolve_pure_calls -> feature=specs/features/honest-check.feature::resolve_pure_calls preserves resolved occurrences in declaration order -> test=python/honest-check/conformance/probe_resolve_pure_calls_ordered.py::probe_resolve_pure_calls_ordered
 # hd: resolve_pure_calls
-def resolve_pure_calls(module, declarations):
+def resolve_pure_calls(module, declarations, paths=None):
     """Resolve each authored pure call without introducing an I/O seam."""
     resolutions = []
     for caller in module["functions"]:
@@ -221,7 +229,7 @@ def resolve_pure_calls(module, declarations):
                 lambda: [],
             )
             callee = next(filter(lambda function: function["name"] == target_name, functions), None)
-            callable_target = callee is not None and pure_target_is_callable(target, declarations)
+            callable_target = callee is not None and pure_target_is_callable(target, declarations, module["name"], paths)
             status = choose(callee is None, "unresolved", choose(callable_target, "resolved", "invalid_role"))
             resolutions.append({
                 "caller": caller["name"],
@@ -267,13 +275,14 @@ def distribution_pure_dependencies(module_name, paths, calls_by_module):
 
 
 # inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules checks scoped pure calls alongside I/O seams -> test=python/honest-check/conformance/probe_run_seam_rules_scoped_pure_calls.py::probe_run_seam_rules_scoped_pure_calls
+# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules confines a pure internal entry to its named sibling -> test=python/honest-check/conformance/probe_run_seam_rules_internal_entry.py::probe_run_seam_rules_internal_entry
 # hd: run_seam_rules
 def run_seam_rules(declarations, paths, manifest_deps, in_scope):
     """Resolve against the full workspace and report findings for the selected modules."""
     scope = choose(len(in_scope) == 0, list(declarations.keys()), in_scope)
     workspace = list(declarations.keys())
     calls_by_module = {
-        name: resolve_pure_calls(module, declarations) for name, module in declarations.items()
+        name: resolve_pure_calls(module, declarations, paths) for name, module in declarations.items()
     }
     out = []
     for name in scope:
