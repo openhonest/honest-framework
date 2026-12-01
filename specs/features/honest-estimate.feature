@@ -56,3 +56,27 @@ Feature: honest-estimate — deductive SIZE from the .hd contract boundary
     When estimate composes the dimensions
     Then it returns the size, cost, duration, quality, jones, integrity, and assumptions, wrapped in a result
     And every un-supplied input is recorded as uncalibrated, and a malformed source returns the size fault
+
+  # hd: python/honest-estimate/honest-estimate.hd::read_document
+  Scenario: read_document returns the declaration reader outcome unchanged
+    Given valid and malformed declaration text
+    When read_document reads either input
+    Then it returns the same outcome as the declaration reader for that text
+
+  # hd: python/honest-estimate/honest-estimate.hd::size_document
+  Scenario: size_document measures parsed declaration data and carries a parse fault unchanged
+    Given a parsed declaration and a parse refusal
+    When size_document receives each outcome
+    Then it returns the size for the declaration and the original fault for the refusal
+
+  # hd: python/honest-estimate/honest-estimate.hd::run_size
+  Scenario: run_size reports size or a parse refusal for supplied text
+    Given declaration text
+    When run_size runs
+    Then it returns the size measurement or the parse refusal
+
+  # hd: python/honest-estimate/honest-estimate.hd::run_estimate
+  Scenario: run_estimate produces the full assessment or passes through the parse fault
+    Given valid and malformed text and the assessment inputs
+    When run_estimate runs for each
+    Then it reports the assessment for valid text and the parse refusal for malformed text

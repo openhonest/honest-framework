@@ -1,0 +1,59 @@
+# honest-estimate declared in .hd — deductive SIZE from the .hd contract boundary. The three size
+# readings of §6.1 (COSMIC CFP, VFP breadth, and bits of case-distinction) are read off the declaration,
+# before code exists. Pure over the IR; read_hd is the one (pure) boundary.
+
+module honest-estimate-pure
+
+  layer tooling
+  note "The public pure measurement functions accept declaration data and calibration inputs."
+
+  type Vfp = {
+    total: int
+    ifpug_countable: int
+    beyond_ifpug_internal: int
+    internal_share_ratio: float
+    under_declared: bool
+  }
+
+  type OpenFlag = {
+    process: str
+    param: str
+    type: str
+  }
+
+  type Depth = {
+    bits: float
+    cases: int
+    open_flags: list<OpenFlag>
+  }
+
+  set work_classes = { "assembly", "port", "specified", "exploratory" }
+
+  vocabulary WorkClass = { work_classes }
+
+  fn elementary_processes : (module: dict<str, any>) -> list<str> note "Returns the sorted names of the elementary processes identified by the module's declared boundary roles."
+
+  fn vfp : (module: dict<str, any>) -> Vfp note "Counts elementary processes and splits the total into routed and internal processes."
+
+  fn cfp : (module: dict<str, any>) -> int note "Sums the declared data movements over the module's elementary processes using the Honest mapping."
+
+  fn depth : (module: dict<str, any>) -> Depth note "Measures bits and cases across the closed declarations reached by each elementary process and reports open-vocabulary flags."
+
+
+  fn quality : (mutants_total: int, mutants_equivalent: int, escaped_defects: int, process_count: int) -> dict<str, any> note "Derives the build-time quality proxies from the mutant counts, escaped defects and process count."
+
+  fn cost : (cosmic_cfp: int, case_count: int, work_class: WorkClass, rate_model: dict<str, any>) -> dict<str, any> note "Projects the cost band from breadth, case count, work class and the supplied rate model."
+
+  fn duration : (cosmic_cfp: int, rate_model: dict<str, any>) -> dict<str, any> note "Projects the duration band from the function-point count and supplied throughput model."
+
+  fn jones : (native: dict<str, any>, jones_constants: dict<str, any>) -> dict<str, any> note "Compares the native readings with the supplied Jones benchmark constants."
+
+
+  entry "export honest_estimate" -> elementary_processes
+  entry "export honest_estimate" -> vfp
+  entry "export honest_estimate" -> cfp
+  entry "export honest_estimate" -> depth
+  entry "export honest_estimate" -> quality
+  entry "export honest_estimate" -> cost
+  entry "export honest_estimate" -> duration
+  entry "export honest_estimate" -> jones

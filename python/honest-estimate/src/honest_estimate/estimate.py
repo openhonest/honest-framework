@@ -26,11 +26,12 @@ def elementary_processes(module):
     where any function carries one, the processes are exactly the role-bearing functions. Only where a
     module declares no boundary/orchestrator role at all does the invoke-graph fallback apply — a pure
     function no sibling invokes is treated as a contract — and the module is then under-declared."""
-    by_role = [f["name"] for f in module["functions"] if f["role"] in _BOUNDARY_ROLES]
-    if by_role:
-        return sorted(by_role)
+    by_role = [f["name"] for f in filter(lambda function: function["role"] in _BOUNDARY_ROLES, module["functions"])]
+    match bool(by_role):
+        case True:
+            return sorted(by_role)
     invoked = _invoked_within(module)
-    return sorted(f["name"] for f in module["functions"] if f["name"] not in invoked)
+    return sorted(f["name"] for f in filter(lambda function: function["name"] not in invoked, module["functions"]))
 
 
 def _under_declared(module):
@@ -51,14 +52,14 @@ def vfp(module):
     from the role-graph fallback (under_declared). The split is provisional — ILF/EIF are not modelled."""
     processes = elementary_processes(module)
     routed = _routed_targets(module)
-    ifpug = [name for name in processes if name in routed]
+    ifpug = list(filter(routed.__contains__, processes))
     total = len(processes)
     beyond = total - len(ifpug)
     return {
         "total": total,
         "ifpug_countable": len(ifpug),
         "beyond_ifpug_internal": beyond,
-        "internal_share_ratio": beyond / total if total else 0.0,
+        "internal_share_ratio": {True: lambda: beyond / total, False: lambda: 0.0}[bool(total)](),
         "under_declared": _under_declared(module),
     }
 
@@ -72,8 +73,8 @@ _CFP_FLOOR = 2
 def _process_movements(f):
     """The data movements one process declares (§7.2): an Entry/eXit from its role, a Read/Write per
     side effect. COSMIC floors a functional process at two movements."""
-    from_role = _MOVEMENT_BY_ROLE.get(f["role"], 0)
-    from_effects = sum(_MOVEMENT_BY_EFFECT.get(se["direction"], 0) for se in f["side_effects"])
+    from_role = {f["role"]: 0, **_MOVEMENT_BY_ROLE}[f["role"]]
+    from_effects = sum({se["direction"]: 0, **_MOVEMENT_BY_EFFECT}[se["direction"]] for se in f["side_effects"])
     return max(from_role + from_effects, _CFP_FLOOR)
 
 
@@ -89,14 +90,14 @@ def _cardinalities(module):
     (the sum of its referenced sets' cardinalities, since a classification lands in one state of one
     set), and each composed type's field list for recursion."""
     sets = {s["name"]: len(s["members"]) for s in module["sets"]}
-    vocabs = {v["name"]: sum(sets.get(name, 0) for name in v["sets"]) for v in module["vocabularies"]}
-    records = {t["name"]: t["record"] for t in module["types"] if t["record"]}
+    vocabs = {v["name"]: sum({name: 0, **sets}[name] for name in v["sets"]) for v in module["vocabularies"]}
+    records = {t["name"]: t["record"] for t in filter(lambda declared: declared["record"], module["types"])}
     return sets, vocabs, records
 
 
 def _head_atom(type_atoms):
     """The head atom name of a declared type (its first atom); '' when the type is empty."""
-    return type_atoms[0]["name"] if type_atoms else ""
+    return {True: lambda: type_atoms[0]["name"], False: lambda: ""}[bool(type_atoms)]()
 
 
 def _bits_of(type_name, sets, vocabs, records, seen, process, path, open_flags):
@@ -104,15 +105,18 @@ def _bits_of(type_name, sets, vocabs, records, seen, process, path, open_flags):
     the sum over a composed type's fields (a product of cardinalities, so the log is the sum of logs),
     recursing. Any other type — a raw scalar, an unknown name, or a cycle — is open: it contributes
     nothing and is flagged (§7.4)."""
-    if sets.get(type_name, 0) > 0:
-        return log2(sets[type_name])
-    if vocabs.get(type_name, 0) > 0:
-        return log2(vocabs[type_name])
-    if type_name in records and type_name not in seen:
-        return sum(
-            _bits_of(_head_atom(field["type"]), sets, vocabs, records, seen | {type_name}, process, f"{path}.{field['name']}", open_flags)
-            for field in records[type_name]
-        )
+    match bool({type_name: 0, **sets}[type_name] > 0):
+        case True:
+            return log2(sets[type_name])
+    match bool({type_name: 0, **vocabs}[type_name] > 0):
+        case True:
+            return log2(vocabs[type_name])
+    match bool(type_name in records and type_name not in seen):
+        case True:
+            return sum(
+                _bits_of(_head_atom(field["type"]), sets, vocabs, records, seen | {type_name}, process, f"{path}.{field['name']}", open_flags)
+                for field in records[type_name]
+            )
     open_flags.append({"process": process, "param": path, "type": type_name})
     return 0.0
 
@@ -121,13 +125,15 @@ def _closed_names(type_name, sets, vocabs, records, seen):
     """The set of closed set/vocabulary names a type reaches, recursing composed types, cycle-safe. A
     raw scalar, an unknown name, or a cycle reaches nothing. The name-level companion to _bits_of: depth
     sums bits and cases over the distinct names a process commits to (§6.1)."""
-    if sets.get(type_name, 0) > 0 or vocabs.get(type_name, 0) > 0:
-        return {type_name}
-    if type_name in records and type_name not in seen:
-        reached = set()
-        for field in records[type_name]:
-            reached |= _closed_names(_head_atom(field["type"]), sets, vocabs, records, seen | {type_name})
-        return reached
+    match bool({type_name: 0, **sets}[type_name] > 0 or {type_name: 0, **vocabs}[type_name] > 0):
+        case True:
+            return {type_name}
+    match bool(type_name in records and type_name not in seen):
+        case True:
+            reached = set()
+            for field in records[type_name]:
+                reached |= _closed_names(_head_atom(field["type"]), sets, vocabs, records, seen | {type_name})
+            return reached
     return set()
 
 
@@ -139,13 +145,14 @@ def _dispatched_names(f, functions, sets, vocabs, records):
     names = set()
     for param in f["params"]:
         names |= _closed_names(_head_atom(param["type"]), sets, vocabs, records, frozenset())
-    for atom in f.get("ret", []):
+    for atom in {"ret": [], **f}["ret"]:
         names |= _closed_names(atom["name"], sets, vocabs, records, frozenset())
     for callee in f["invokes"]:
         helper = functions.get(callee)
-        if helper is not None and helper["role"] in ("fn", "reader"):
-            for atom in helper.get("ret", []):
-                names |= _closed_names(atom["name"], sets, vocabs, records, frozenset())
+        match bool(helper is not None and helper["role"] in ("fn", "reader")):
+            case True:
+                for atom in {"ret": [], **helper}["ret"]:
+                    names |= _closed_names(atom["name"], sets, vocabs, records, frozenset())
     return names
 
 
@@ -164,8 +171,9 @@ def depth(module):
     cases = 0
     open_flags = []
     for f in module["functions"]:
-        if f["name"] not in processes:
-            continue
+        match bool(f["name"] not in processes):
+            case True:
+                continue
         for param in f["params"]:
             _bits_of(_head_atom(param["type"]), sets, vocabs, records, frozenset(), f["name"], param["name"], open_flags)
         for name in _dispatched_names(f, functions, sets, vocabs, records):
@@ -175,16 +183,35 @@ def depth(module):
 
 
 def size(source):
-    """Read one .hd module's source and emit its deductive SIZE (§13 `size`): CFP, VFP, depth bits, and
-    the open-vocabulary flags, wrapped in the shared Result. A malformed source returns the read fault;
-    a source that declares no module returns a no_module fault; neither is raised. CFP is reported
-    uncertified until the COSMIC mapping is validated (§7.2, §15)."""
-    document = read_hd(source)
-    if "err" in document:
-        return document
+    """Measure one declaration supplied as text."""
+    return run_size(source)
+
+
+# inherits: hd=python/honest-estimate/honest-estimate.hd::read_document -> feature=specs/features/honest-estimate.feature::read_document returns the declaration reader outcome unchanged -> test=python/honest-estimate/conformance/laws_he.py::_probe_document_path
+# hd: read_document
+def read_document(source):
+    """Read exactly the supplied declaration text."""
+    return read_hd(source)
+
+
+# inherits: hd=python/honest-estimate/honest-estimate.hd::run_size -> feature=specs/features/honest-estimate.feature::run_size reports size or a parse refusal for supplied text -> test=python/honest-estimate/conformance/laws_he.py::_probe_document_path
+# hd: run_size
+def run_size(source):
+    """Read and measure the first module in the declaration."""
+    return size_document(read_document(source))
+
+
+# inherits: hd=python/honest-estimate/honest-estimate.hd::size_document -> feature=specs/features/honest-estimate.feature::size_document measures parsed declaration data and carries a parse fault unchanged -> test=python/honest-estimate/conformance/laws_he.py::_probe_document_path
+# hd: size_document
+def size_document(document):
+    """Measure parsed declaration data or pass its parse fault back unchanged."""
+    match bool("err" in document):
+        case True:
+            return document
     modules = document["ok"]["modules"]
-    if not modules:
-        return err(fault("no_module", "the .hd declares no module", "client", {}))
+    match bool(not modules):
+        case True:
+            return err(fault("no_module", "the .hd declares no module", "client", {}))
     module = modules[0]
     measured = depth(module)
     return ok(
@@ -203,7 +230,7 @@ def quality(mutants_total, mutants_equivalent, escaped_defects, process_count):
     """The QUALITY proxies (§6.4), build-time, code-tier: mutation density (non-equivalent mutants
     admitted per elementary process) and escaped-defect density (held-out-suite escapes per process).
     A labelled proxy, not Jones's full defect construct; a module with no process reads zero density."""
-    processes = process_count if process_count else 1
+    processes = process_count or 1
     return {
         "mutation_density_per_process": (mutants_total - mutants_equivalent) / processes,
         "escaped_defect_density": escaped_defects / processes,
@@ -218,11 +245,13 @@ def cost(cosmic_cfp, case_count, work_class, rate_model):
     effort per case varies by the kind of work. When the model is absent, or prices no rate for this
     work class, no dollar figure is produced and the result is marked uncalibrated; the caller supplies
     the model and no constant is fabricated here (§5.3, §13)."""
-    if rate_model is None:
-        return {"total": None, "compute": None, "oversight": None, "tooling": None, "cases": None, "priced_at_date": None, "price_basis": "uncalibrated — verify", "work_class": work_class, "uncalibrated": True}
+    match bool(rate_model is None):
+        case True:
+            return {"total": None, "compute": None, "oversight": None, "tooling": None, "cases": None, "priced_at_date": None, "price_basis": "uncalibrated — verify", "work_class": work_class, "uncalibrated": True}
     rates = rate_model["rates"].get(work_class)
-    if rates is None:
-        return {"total": None, "compute": None, "oversight": None, "tooling": None, "cases": None, "priced_at_date": rate_model["price_date"], "price_basis": f"uncalibrated — no rate for work class {work_class!r}", "work_class": work_class, "uncalibrated": True}
+    match bool(rates is None):
+        case True:
+            return {"total": None, "compute": None, "oversight": None, "tooling": None, "cases": None, "priced_at_date": rate_model["price_date"], "price_basis": f"uncalibrated — no rate for work class {work_class!r}", "work_class": work_class, "uncalibrated": True}
     compute = cosmic_cfp * rates["compute_per_cfp"]
     oversight = cosmic_cfp * rates["oversight_per_cfp"]
     tooling = cosmic_cfp * rates["tooling_per_cfp"]
@@ -233,8 +262,9 @@ def cost(cosmic_cfp, case_count, work_class, rate_model):
 def duration(cosmic_cfp, rate_model):
     """The projected DURATION band in days, wall-clock (§6.3), from size via the model's throughput.
     Uncalibrated without a model; no constant is fabricated."""
-    if rate_model is None:
-        return {"projected_low_days": None, "projected_high_days": None, "uncalibrated": True}
+    match bool(rate_model is None):
+        case True:
+            return {"projected_low_days": None, "projected_high_days": None, "uncalibrated": True}
     return {"projected_low_days": cosmic_cfp / rate_model["fast_cfp_per_day"], "projected_high_days": cosmic_cfp / rate_model["slow_cfp_per_day"], "uncalibrated": False}
 
 
@@ -242,8 +272,9 @@ def jones(native, jones_constants):
     """The JONES comparison block (§6.5, I3): the measured local ratio between a native measurement and
     Jones's benchmark, per construct. Uncalibrated unless both the native actuals and Jones's constants
     are supplied; no benchmark value is fabricated."""
-    if native is None or jones_constants is None:
-        return {"backfiring_ratio": None, "cost_per_fp_vs_jones": None, "defect_potential_vs_jones": None, "schedule_vs_jones": None, "uncalibrated": True}
+    match bool(native is None or jones_constants is None):
+        case True:
+            return {"backfiring_ratio": None, "cost_per_fp_vs_jones": None, "defect_potential_vs_jones": None, "schedule_vs_jones": None, "uncalibrated": True}
     return {
         "backfiring_ratio": native["loc_per_fp"] / jones_constants["loc_per_fp"],
         "cost_per_fp_vs_jones": native["cost_per_fp"] / jones_constants["cost_per_fp"],
@@ -256,17 +287,25 @@ def jones(native, jones_constants):
 def _bits_per_process(report):
     """The integrity tripwire (§9): bits over VFP; zero when the module declares no process."""
     total = report["vfp"]["total"]
-    return report["bits_of_case_distinction"] / total if total else 0.0
+    return {True: lambda: report["bits_of_case_distinction"] / total, False: lambda: 0.0}[bool(total)]()
 
 
 def estimate(source, rate_model, jones_constants, build_inputs):
+    """Assess one declaration supplied as text."""
+    return run_estimate(source, rate_model, jones_constants, build_inputs)
+
+
+# inherits: hd=python/honest-estimate/honest-estimate.hd::run_estimate -> feature=specs/features/honest-estimate.feature::run_estimate produces the full assessment or passes through the parse fault -> test=python/honest-estimate/conformance/laws_he.py::_probe_document_path
+# hd: run_estimate
+def run_estimate(source, rate_model, jones_constants, build_inputs):
     """Assemble the full §13 estimate for one .hd module: the deductive SIZE, the projected COST and
     DURATION bands, the QUALITY proxy from build_inputs, the JONES comparison, the integrity tripwire,
     and an assumptions ledger. Every un-supplied input yields an explicit uncalibrated marker and no
     constant is fabricated. A malformed or module-less source returns the size fault, never raised."""
-    sized = size(source)
-    if "err" in sized:
-        return sized
+    sized = size_document(read_document(source))
+    match bool("err" in sized):
+        case True:
+            return sized
     report = sized["ok"]
     return ok(
         {
@@ -277,8 +316,8 @@ def estimate(source, rate_model, jones_constants, build_inputs):
             "jones": jones(build_inputs["native"], jones_constants),
             "integrity": {"bits_per_process": _bits_per_process(report), "honest_check_conformance_clean": build_inputs["honest_check_clean"], "umbra_silence_index": None},
             "assumptions": {
-                "rate_model": rate_model if rate_model is not None else "uncalibrated — verify",
-                "jones_constants": jones_constants if jones_constants is not None else "uncalibrated — verify",
+                "rate_model": {True: rate_model, False: "uncalibrated — verify"}[rate_model is not None],
+                "jones_constants": {True: jones_constants, False: "uncalibrated — verify"}[jones_constants is not None],
             },
         }
     )

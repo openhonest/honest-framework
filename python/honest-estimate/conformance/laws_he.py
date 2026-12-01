@@ -207,6 +207,8 @@ def _probe_process_movements():
         (_fn("d", role="fn", side_effects=[_se("writes"), _se("writes"), _se("writes")]), 3),  # role 0 + 3 writes
         (_fn("e", role="boundary_in", side_effects=[_se("reads_writes")]), 3),  # role 1 + 2
         (_fn("f", role="boundary_in"), 2),  # role 1, floored to 2 (pins the floor both ways)
+        (_fn("g", role="reader", side_effects=[_se("reads_writes")]), 2),
+        (_fn("h", role="boundary_in", side_effects=[_se("reads_writes"), _se("unknown")]), 3),
     ]
     for fn, want in cases:
         got = _process_movements(fn)
@@ -377,6 +379,20 @@ def _probe_depth_edges():
     got = depth(edge_mod)
     if not math.isclose(got["bits"], 1.0) or got["cases"] != 2:
         bad.append(f"depth should not count a non-fn invoke or an undeclared invoke through the caller: {got}")
+    single = _module(
+        functions=[
+            _fn("o", role="orchestrator", invokes=["pull", "empty"], params=[_param("fixed", "ONLY")]),
+            _fn("pull", role="reader", ret=["Choice"]),
+            _fn("empty", role="reader"),
+        ],
+        sets=[_set("ONLY", 1), _set("CHOICE_SET", 1)],
+        vocabularies=[{"name": "Choice", "sets": ["CHOICE_SET"]}],
+    )
+    single["functions"][0].pop("ret")
+    single["functions"][2].pop("ret")
+    measured = depth(single)
+    if measured != {"bits": 0.0, "cases": 2, "open_flags": []}:
+        bad.append(f"depth should count singleton inputs and reader replies with zero bits: {measured}")
     return bad
 
 
@@ -406,7 +422,11 @@ def _probe_cost():
     if no_model != {"total": None, "compute": None, "oversight": None, "tooling": None, "cases": None, "priced_at_date": None, "price_basis": "uncalibrated — verify", "work_class": "specified", "uncalibrated": True}:
         bad.append(f"cost uncalibrated with no model: {no_model}")
     no_rate = cost(10, 4, "exploratory", _RATE)
-    if no_rate["uncalibrated"] is not True or no_rate["total"] is not None or "exploratory" not in no_rate["price_basis"] or no_rate["work_class"] != "exploratory":
+    if no_rate != {
+        "total": None, "compute": None, "oversight": None, "tooling": None, "cases": None,
+        "priced_at_date": "2026-07-27", "price_basis": "uncalibrated — no rate for work class 'exploratory'",
+        "work_class": "exploratory", "uncalibrated": True,
+    }:
         bad.append(f"cost uncalibrated when the work class is unpriced: {no_rate}")
     return bad
 
@@ -474,7 +494,43 @@ def _probe_estimate():
     return bad
 
 
+# inherits: hd=python/honest-estimate/honest-estimate.hd::read_document -> feature=specs/features/honest-estimate.feature::read_document returns the declaration reader outcome unchanged
+# inherits: hd=python/honest-estimate/honest-estimate.hd::size_document -> feature=specs/features/honest-estimate.feature::size_document measures parsed declaration data and carries a parse fault unchanged
+# inherits: hd=python/honest-estimate/honest-estimate.hd::run_size -> feature=specs/features/honest-estimate.feature::run_size reports size or a parse refusal for supplied text
+# inherits: hd=python/honest-estimate/honest-estimate.hd::run_estimate -> feature=specs/features/honest-estimate.feature::run_estimate produces the full assessment or passes through the parse fault
+def _probe_document_path():
+    from honest_design import read_hd
+    from honest_estimate.estimate import read_document, run_estimate, run_size, size_document
+
+    invalid = "module broken\n  fn unterminated : ("
+    refused = read_hd(invalid)
+    parsed = read_hd(_HD_B)
+    build = {"mutants_total": 10, "mutants_equivalent": 2, "escaped_defects": 1, "native": _NATIVE,
+             "honest_check_clean": True, "work_class": "specified"}
+    failures = []
+    for label, received, expected in (
+        ("read valid text", read_document(_HD_B), parsed),
+        ("read malformed text", read_document(invalid), refused),
+        ("size passed parse fault", size_document(refused), refused),
+        ("size orchestrator passed parse fault", run_size(invalid), refused),
+        ("estimate orchestrator passed parse fault", run_estimate(invalid, _RATE, _JONES, build), refused),
+    ):
+        if received != expected:
+            failures.append(f"{label}: {received!r} != {expected!r}")
+    for label, received in (
+        ("size parsed document", size_document(parsed)),
+        ("size orchestrator", run_size(_HD_B)),
+        ("estimate orchestrator", run_estimate(_HD_B, _RATE, _JONES, build)),
+    ):
+        result = received.get("ok", {})
+        measured = result.get("size", result)
+        if measured.get("cosmic_cfp") != 2 or measured.get("case_count") != 2:
+            failures.append(f"{label}: expected two CFP and two cases, got {received!r}")
+    return failures
+
+
 _PROBES = (
+    _probe_document_path,
     _probe_exports,
     _probe_quality,
     _probe_cost,

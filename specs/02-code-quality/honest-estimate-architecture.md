@@ -195,3 +195,7 @@ The estimator's claims are tested by a separate empirical registration and its c
 ## 16. Placement and relationship to other specs
 
 honest-estimate is dev/authoring tooling, like honest-check and honest-design; it is never a runtime dependency of an adopter's app. It reads honest-design's `.hd` IR (§5.1) and, at build time, honest-test's mutation output (§6.4). It sits downstream of honest-design in the dependency order — it cannot read a surface that does not yet exist — and, like honest-check's conformance tier, it consumes the `.hd` IR rather than the tree-sitter grammar directly.
+
+### Text entry points and measurements
+
+The size and full-estimate entry points accept declaration text and preserve their existing result contracts. Both obtain the parsed document through the same reader. A parse failure travels back unchanged. A successful parse is handed to the same pure size calculation. The pure measurements also remain available as published functions for callers who already hold declaration data.
