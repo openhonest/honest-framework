@@ -55,7 +55,7 @@
     },
     {
       "function": "new_message_id",
-      "reason": "A reader that pulls from a side of the world; a JSON value case cannot carry the clock, the random source, honest-persist or honest-observe. Driven by a stand-in in laws_ha.py."
+      "reason": "A reader of live time and entropy. laws_new_message_id.py checks the returned timestamp and entropy parts at the world boundary."
     },
     {
       "function": "new_resume_token",

@@ -1,72 +1,42 @@
 # scenario: new_message_id
-"""Check freshness and the wall-clock timestamp of real UUID v7 IDs."""
+# inherits: hd=python/honest-alerts/honest-alerts.hd::new_message_id -> feature=specs/features/honest-alerts.feature::new_message_id
+"""Check the parts returned by the live message ID reader."""
+
 import time
-import uuid
 
 from honest_alerts import new_message_id
 
-# Each case: a claim the scenario fixes, and a predicate over the observed answer(s).
-# "two_calls" carries two independent reads so the distinctness claim is checked on real reads.
-_CASES = [
-    {
-        "claim": "returns a non-empty string",
-        "check": lambda a, b: isinstance(a, str) and a != "",
-    },
-    {
-        "claim": "the id is a UUID version 7",
-        "check": lambda a, b: uuid.UUID(a).version == 7,
-    },
-    {
-        "claim": "two calls return different ids (reads random, not a constant)",
-        "check": lambda a, b: a != b,
-    },
-    {
-        "claim": "UUIDs sort in the order in which they were created",
-        "check": lambda a, b: uuid.UUID(a).int < uuid.UUID(b).int,
-    },
-]
-
 
 def probe_new_message_id():
-    """Check that fresh v7 IDs encode the clock and sort by creation."""
-    bad = []
+    """The reader returns UTC milliseconds and two independently sampled unsigned values."""
     before = time.time_ns() // 1_000_000
-    first = new_message_id()
-    # The declared timestamp has millisecond resolution. Compare IDs from different ticks.
-    time.sleep(0.004)
-    second = new_message_id()
+    parts = [new_message_id() for _ in range(128)]
     after = time.time_ns() // 1_000_000
-    for case in _CASES:
-        try:
-            ok = case["check"](first, second)
-        except (ValueError, AttributeError, TypeError) as exc:
-            bad.append(
-                f"new_message_id() -> ({first!r}, {second!r}), claim {case['claim']!r} "
-                f"could not be evaluated: {exc!r}"
-            )
-            continue
-        if not ok:
-            bad.append(
-                f"new_message_id() -> ({first!r}, {second!r}), expected: {case['claim']}"
-            )
-    try:
-        timestamps = [uuid.UUID(value).int >> 80 for value in (first, second)]
-    except (ValueError, AttributeError, TypeError) as exc:
-        bad.append(f"could not read UUID v7 timestamps: {exc!r}")
-        return bad
-    for timestamp in timestamps:
-        if not before <= timestamp <= after:
-            bad.append(f"UUID v7 timestamp {timestamp} is outside the call interval [{before}, {after}]")
-    return bad
+    failures = []
+    for sample in parts:
+        if not isinstance(sample, dict) or set(sample) != {"unix_ms", "random_a", "random_b"}:
+            return [f"expected a MessageIdParts record, got {sample!r}"]
+        if type(sample["unix_ms"]) is not int or not before <= sample["unix_ms"] <= after:
+            failures.append(f"expected UTC milliseconds in [{before}, {after}], got {sample['unix_ms']!r}")
+        for field, width in (("random_a", 16), ("random_b", 64)):
+            value = sample[field]
+            if type(value) is not int or not 0 <= value < 2**width:
+                failures.append(f"expected an unsigned {width}-bit {field}, got {value!r}")
+
+    if failures:
+        return failures
+    for field, width in (("random_a", 16), ("random_b", 64)):
+        values = {sample[field] for sample in parts}
+        if len(values) < 2:
+            failures.append(f"expected independently sampled {field} values")
+        # A sample of full-width values has a 2**-128 chance of missing the high bit.
+        if max(values) < 2**(width - 1):
+            failures.append(f"expected {field} values to exercise all {width} bits")
+    return failures
 
 
 if __name__ == "__main__":
-    import sys
-
     failures = probe_new_message_id()
-    if failures:
-        print("RED: probe_new_message_id found failures:")
-        for f in failures:
-            print("  -", f)
-        sys.exit(1)
-    print("GREEN: probe_new_message_id passed")
+    for failure in failures:
+        print(failure)
+    raise SystemExit(bool(failures))

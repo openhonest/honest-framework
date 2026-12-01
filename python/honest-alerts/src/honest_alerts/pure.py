@@ -446,7 +446,7 @@ def event_at_or_after(timestamp, sent_at):
     )
 
 
-# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::uuid7_from_parts -> feature=specs/features/honest-alerts.feature::uuid7_from_parts preserves the timestamp and entropy fields in canonical text -> test=python/honest-alerts/conformance/laws_uuid7_from_parts.py::probe_uuid7_from_parts
+# inherits: hd=python/honest-alerts/honest-alerts.hd::uuid7_from_parts -> feature=specs/features/honest-alerts.feature::uuid7_from_parts preserves the timestamp and entropy fields in canonical text -> test=python/honest-alerts/conformance/laws_uuid7_from_parts.py::probe_uuid7_from_parts
 # hd: uuid7_from_parts
 def uuid7_from_parts(unix_ms, random_a, random_b):
     """Pack the supplied timestamp and entropy into a canonical UUID v7."""
