@@ -8,13 +8,14 @@ module honest-persist-pure
 
   # The shared Persist Fault return arm has its single record declaration in honest-persist.
   type Reference = foreign "honest-persist.Reference"
-  type Field = foreign "honest-persist.Field"
+  type Field = { renamed_from: str | NOTHING
+                 references: Reference | NOTHING } note "the two facts about one column that its annotation cannot carry, said beside the column rather than at the top of the class, because a rename written anywhere else names that column a second time and two namings drift"
   type Value = foreign "honest-persist.Value"
   type Query = foreign "honest-persist.Query"
-  type QueryJoin = foreign "honest-persist.QueryJoin"
+  type QueryJoin = foreign "caller" note "A join supplied by the query caller (spec 7.3). The table key names the joined table and on carries the caller-written SQL predicate."
   type Schema = foreign "honest-persist.Schema"
-  type Attempt = foreign "honest-persist.Attempt"
-  type Disposition = foreign "honest-persist.Disposition"
+  type Attempt = foreign "honest-utilities.Attempt"
+  type Disposition = foreign "honest-utilities.Disposition"
 
   fn field : (renamed_from: str | NOTHING, references: Reference | NOTHING) -> Field note "what a host says about one column that its annotation cannot: what it was renamed from, and where it points." note "a host writes it as the column's assignment, so the answer has to be something the model system accepts there: it carries the pair in the field's extra and schema_read_declared reads it back, which is the only way Column.renamed_from and Column.references are ever anything but the named absence. Without it a rename reads as a drop and an add, name_what_is_ambiguous stops the open, and nothing the host can write resolves it. Neither argument has a default, because a column that forgot to say where it points and a column that points nowhere are different facts and only the host knows which"
 
@@ -46,6 +47,8 @@ module honest-persist-pure
 
   fn budget_spent : (attempts: int, budget: int) -> bool note "answers whether the retry budget is gone: true when the attempts made have reached the budget allowed, so a budget of three is spent at the third attempt"
 
+  entry "internal honest-persist" -> worth_retrying
+  entry "internal honest-persist" -> budget_spent
   entry "export honest_persist" -> field
   entry "export honest_persist" -> select
   entry "export honest_persist" -> insert
