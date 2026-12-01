@@ -11,10 +11,14 @@ module honest-check_cli
   # The surface, closed: the shell calls in, the checker reads the declaration and the sources, and
   # it writes the diagnostics to the console.
   inputs = {
-    "command line" : "the shell invokes the checker with the declaration, the rules, and the source paths",
-    "filesystem" : "the .hd declaration and the source files it is crossed against"
+    "argv" : "the shell invokes the checker with the declaration, the rules, and the source paths",
+    "file" : "the .hd declaration and the source files it is crossed against",
+    "honest-design" : "the reader for the declaration document",
+    "honest-parse" : "the reader for source syntax trees"
   }
-  outputs = { "console" : "the diagnostics the checker prints" }
+  outputs = { "stdout" : "the diagnostics the checker prints" }
+
+  type Document = foreign "honest-design"
 
   type Diagnostic = {
     rule_id: str
@@ -41,26 +45,26 @@ module honest-check_cli
   fn check_hc_r003 : (root: any, source: bytes, path: str, awaited: dict<str, bool>) -> list<Diagnostic> note "the HC-R003 rule: an async def the declaration does not mark awaited, or the word over a plain def, read against the declaration's awaited set"
 
   # Pure readers of the declaration text: parse the .hd string already in hand, no world access.
-  fn declared_roles : (declaration: str) -> dict<str, str> | Fault note "each function's declared role from the .hd text, or a fault when the declaration does not parse"
-  fn declared_awaited : (declaration: str) -> dict<str, bool> | Fault note "which declared functions are awaited, or a fault when the declaration does not parse"
+  fn declared_roles : (declaration: Document) -> dict<str, str> note "reads each function's declared role from the parsed declaration document"
+  fn declared_awaited : (declaration: Document) -> dict<str, bool> note "reads which declared functions are awaited from the parsed declaration document"
   fn undeclared_members : (members: set<str>, with_declaration: set<str>) -> list<str> note "the exported names no declaration mentions: a plain set difference"
 
   # Pure: the command line in hand, split into what the run needs.
   fn read_invocation : (argv: list<str>) -> Invocation note "splits the command line into the declaration path, the source paths, and the members to account for"
 
   # What the orchestrator pulls from the world.
-  reader fn read_declaration : (path: str) -> str side_effect reads "filesystem" note "pulls the .hd declaration text from disk"
-  reader fn read_tree : (path: str) -> any side_effect reads "filesystem" note "reads a source file and parses it into a tree for the rules to read"
-  reader fn read_bytes : (path: str) -> bytes side_effect reads "filesystem" note "pulls a source file's raw bytes, which the rules read beside the tree"
+  reader fn read_declaration : (path: str) -> Document | Fault side_effect reads "file" side_effect reads "honest-design.read_hd" note "pulls the .hd declaration text from disk and returns the document or the parse fault from honest-design"
+  reader fn read_tree : (path: str) -> any side_effect reads "file" side_effect reads "honest-parse.parse_source" note "reads a source file and asks honest-parse for its syntax tree using the source path"
+  reader fn read_bytes : (path: str) -> bytes side_effect reads "file" note "pulls a source file's raw bytes, which the rules read beside the tree"
 
   # The sink: the folded diagnostics to the console.
-  boundary_out fn print_report : (diagnostics: list<Diagnostic>) -> NOTHING side_effect writes "console" note "writes the folded diagnostics to the console for the shell to show"
+  boundary_out fn print_report : (diagnostics: list<Diagnostic>) -> NOTHING side_effect writes "stdout" note "writes the folded diagnostics to the console for the shell to show"
 
   # The orchestrator the door hands to: crosses one declaration against its sources.
   orchestrator fn cross : (argv: list<str>) -> list<Diagnostic> | Fault invokes read_invocation, read_declaration, declared_roles, declared_awaited, read_tree, read_bytes, check_hc_r002, check_hc_r003, undeclared_members, print_report note "reads the declaration and each source, derives the declared roles and awaited set, runs the crossing rules over every source, names the members that owe a declaration, prints the folded diagnostics and answers them back; a declaration that will not parse returns the fault instead"
 
   # The door: the shell invokes it with the whole command line.
-  boundary_in fn run : (argv: list<str>) -> int raises CliError side_effect reads "command line" invokes cross note "the command-line entry; hands the command line to the orchestrator and returns the exit code the shell reads, raising when the declaration itself cannot be read"
+  boundary_in fn run : (argv: list<str>) -> int raises CliError side_effect reads "argv" invokes cross note "the command-line entry; hands the command line to the orchestrator and returns the exit code the shell reads, raising when the declaration itself cannot be read"
 
   # run is the door the shell reaches. A call-form entry, so the entry-check reports it UNCHECKED
   # rather than confirming it.
