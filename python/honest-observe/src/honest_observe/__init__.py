@@ -7,44 +7,25 @@ extractors, build_event, matches) are importable module attributes the laws and 
 but are not part of the public surface, so they are left out of __all__.
 """
 
-from honest_observe.types import NOTHING, Event, Fault, Metric, Projection, observe_fault
+from honest_observe.types import Event, Fault, Projection, WriteOutcome, observe_fault
 from honest_observe.events import build_event, extract_auth, extract_meta
 from honest_observe.emit import (
     append_event,
+    append_in_transaction,
     emit,
     event_timestamp,
+    insert_in_transaction,
     new_event_id,
     next_sequence,
+    run_append_in_transaction,
     run_emit,
 )
 from honest_observe.schema import event_log_schema
-from honest_observe.canonical import request_canonical
-from honest_observe.projections import (
-    apply_projection,
-    build_snapshot,
-    declare_projection,
-    matches,
-    resume_from_snapshot,
-)
-from honest_observe.otel import otel_signal
-from honest_observe.thresholds import compute_metric, evaluate_threshold, threshold_projection
-from honest_observe.hlc import hlc_receive, hlc_send
-from honest_observe.identity import fold_identity_claims, resolve_identity
+from honest_observe.projections import apply_projection, matches
 
 __all__ = [
     "emit",
-    "request_canonical",
+    "append_in_transaction",
     "apply_projection",
-    "declare_projection",
-    "build_snapshot",
-    "resume_from_snapshot",
-    "otel_signal",
-    "compute_metric",
-    "threshold_projection",
-    "evaluate_threshold",
-    "hlc_send",
-    "hlc_receive",
-    "fold_identity_claims",
-    "resolve_identity",
     "event_log_schema",
 ]

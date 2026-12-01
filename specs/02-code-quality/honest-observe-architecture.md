@@ -54,6 +54,16 @@ This opens doors that are closed without event sourcing:
 - Log retention policy — operator concern, not framework concern
 - Security of the event log — honest-auth concern
 
+### 1.3 Implementation status: deferred units, the studio read path, and the schema path
+
+This spec keeps every API commitment below. Some of the functions it declares are deferred implementation units: the API stays on the record as a commitment, and the implementation is built once a real production path reaches the function. A test that calls a function is not a production path, so a function reached only by its conformance tests stays deferred until a production caller, a door, an entry, or an orchestrator that invokes it is declared.
+
+The deferred units are: `request_canonical` (section 4.6), `declare_projection`, `build_snapshot`, `resume_from_snapshot` (section 6), `otel_signal` (section 7), `compute_metric`, `threshold_projection`, `evaluate_threshold` (section 8), `hlc_send`, `hlc_receive`, `fold_identity_claims`, `resolve_identity` (section 8c). Their sections below remain the API this module commits to; the declaration carries each one again when its production path is declared.
+
+`apply_projection` and its internal helper `matches` are not deferred. They stay built, because they are reached by the studio-telemetry read path, a persisted projection read declared separately: `read_projection` to `run_read_projection` to `apply_projection` to `matches`. That new `read_projection` entry and its honest-persist read are taken through the harness in a separate checkout, so `apply_projection` and `matches` have a production path even though the entry that heads it is declared elsewhere.
+
+`event_log_schema` stays a pure function and is not deferred. The orchestrators call it and hand its answer to the write boundaries rather than letting the boundaries read it: `run_emit` calls `event_log_schema` and passes the schema data into `append_event`, and `run_append_in_transaction` calls `event_log_schema` and passes the schema data into `insert_in_transaction`. Each write boundary takes the schema as a parameter and consumes the supplied table and columns, so `event_log_schema` has one production path that runs through both write paths and the boundaries stay thin.
+
 ---
 
 ## 2. The Event Envelope
@@ -266,6 +276,57 @@ async def record_order_placed(manifest):
 Sequence numbers are per-aggregate and always increasing. They fix the order within an aggregate without needing global locks. Two events with the same `aggregate_id` will have different sequence numbers. Two events with different `aggregate_ids` may have identical sequence numbers.
 
 Sequence numbers are supplied through the runtime's `sequence(aggregate_id)` — a per-aggregate counter the runtime owns (typically persist-backed). The implementation is language-idiomatic; the contract is that sequence numbers are unique and increasing within an aggregate. `emit` only calls it; it never owns the counter.
+
+### 3.3 Appending Inside the Caller's Transaction
+
+`emit()` owns its write. It hands the event to `runtime.append`, which commits on honest-observe's own path, so the event lands whether or not any caller transaction commits. That is exactly right for telemetry, and `emit` stays frozen for it: honest-persist calls `emit_internal` from inside `execute`, `apply`, and pool management, and those events must be recorded independently of any caller's work.
+
+Some callers need the opposite guarantee. When a caller writes its own rows and an event that must share their fate, the event has to land in the same transaction as the rows, so that both commit together or neither does. honest-alerts is the first such caller: its `run_send` writes delivery rows and an `alert.sent` event that is the read-path source of truth for the mailbox, and a committed event beside rolled-back rows (or the reverse) is a split state the mailbox cannot recover from.
+
+For that case honest-observe exposes a second writer. It appends one event on a connection the caller already holds, inside the transaction the caller already opened, and it does not commit. Commit and rollback stay with the caller.
+
+**Proposed name:** `append_in_transaction`. QUESTION FOR SHAWNA: confirm this name or choose an alternative. It is a peer of `emit`, not a replacement, and the name must not read as a variant of `emit` that quietly commits. Candidates: `append_in_transaction`, `append_on_conn`, `enlist_event`, `append_enlisted`.
+
+```
+append_in_transaction(event_type, aggregate_type, aggregate_id, payload, context, conn, runtime) → the appended Event, or a Fault
+```
+
+**Parameters:** the same `event_type`, `aggregate_type`, `aggregate_id`, `payload`, and `context` as `emit`, plus:
+
+| Parameter | Type | Description |
+|---|---|---|
+| `conn` | Connection | The caller's DB-API connection, already inside an open transaction. The event is inserted on this connection and left uncommitted. |
+| `runtime` | Runtime | Supplies the same impure values and config `emit` uses: `event_id()`, `timestamp()`, `sequence(aggregate_id)`, `version(event_type)`, `auth_fields`, `meta_fields`. It does not supply the log writer here: the write goes to `conn`, not to `runtime.append`. |
+
+**Return:** the appended `Event` on success, or a `Fault` as data (`code: "append_failed"`) if the insert reports or raises a failure, or the envelope's own validation fault if a required field is empty. It never commits and never rolls back. A returned `Fault` leaves the caller's transaction open and untouched for the caller to roll back. A returned `Event` sits in the caller's transaction, uncommitted, for the caller to commit together with its own rows.
+
+**Algorithm:**
+
+```
+FUNCTION append_in_transaction(event_type, aggregate_type, aggregate_id, payload, context, conn, runtime):   -- async
+    built ← build_event(                                  -- the SAME pure assembly and validation as emit (section 2)
+        event_type, runtime.version(event_type),
+        aggregate_type, aggregate_id, payload,
+        runtime.event_id(), runtime.timestamp(), runtime.sequence(aggregate_id),
+        auth = extract_auth(context, runtime.auth_fields),
+        meta = extract_meta(context, runtime.meta_fields),
+    )
+    IF "err" IN built: RETURN built                       -- an empty required field; nothing is written
+
+    event ← built["ok"]
+    outcome ← await (one parameterized INSERT of event into the event log, on conn, with NO commit)
+    IF the insert reported or raised a failure:
+        RETURN Fault({ code: "append_failed",
+                       message: "Failed to append the event in the caller's transaction",
+                       detail: outcome })
+    RETURN event
+```
+
+It builds the exact same envelope as `emit`, through the same `build_event`, so an event written this way is indistinguishable in the log from one `emit` wrote. The only difference is who owns the commit.
+
+**One database.** This atomicity holds only when the event log and the caller's own tables live in the same database, reached through the one `conn`. An event log in a separate database cannot share a transaction with the caller's rows, and the guarantee above would be a false promise. The caller is responsible for giving a `conn` whose transaction spans both, and states that requirement in its own spec (honest-alerts requires its event log and alerts tables to share one database).
+
+**emit() is unchanged.** `emit` keeps its frozen contract for persist's telemetry: it owns its write through `runtime.append` and commits on observe's own path. `append_in_transaction` is a second, additive boundary, never a change to `emit`.
 
 ---
 

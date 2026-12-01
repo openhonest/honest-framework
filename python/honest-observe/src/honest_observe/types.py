@@ -1,21 +1,14 @@
-"""honest-observe data dictionary: the event-log envelope, the projection and metric handles, the
-absence sentinel, and the single place a fault is built (honest-observe.hd types; sections 2, 3, 6,
-8b, 8c).
+"""honest-observe data dictionary: the event-log envelope, the projection handle, the write outcome,
+and the single place a fault is built (honest-observe.hd types; sections 2, 3, 6).
 
-honest-observe owns five record shapes -- Event, Projection, Metric, ThresholdProjection, Fault -- and
-no class: each is a TypedDict, data with no behaviour attached. A Fault is a bare union arm (value | Fault), recognized by
-honest-type's is_fault off the reserved is_err tag, never raised and never wrapped in an ok/err
+honest-observe owns four record shapes -- Event, Projection, Fault, WriteOutcome -- and no class: each
+is a TypedDict, data with no behaviour attached. A Fault is a bare union arm (value | Fault), recognized
+by honest-type's is_fault off the reserved is_err tag, never raised and never wrapped in an ok/err
 envelope (honest-errors-architecture.md section 2, 3). observe_fault is the one constructor that
 assembles one, so is_err is set in exactly one place.
 """
 
 from typing import Any, TypedDict
-
-# The empty tuple is the bounded absence resolve_identity yields when an external id binds to no
-# canonical id (section 8c.3). It carries no is_err tag, so honest-type's is_fault never recognizes
-# it, keeping the absence disjoint from a Fault; and it is immutable, so a shared NOTHING can never be
-# mutated into something else. resolve_identity returns str | NOTHING, never a Fault.
-NOTHING = ()
 
 
 class Event(TypedDict):
@@ -45,34 +38,6 @@ class Projection(TypedDict):
 
     projection_id: str
     event_types: list[str]
-
-
-class Metric(TypedDict):
-    """A built-in or custom metric handle: its name and the event types it is computed from (section
-    8b.3, 8b.5). It names no fold, value or group function: those are callables passed to
-    compute_metric, not stored in the flat handle."""
-
-    name: str
-    event_types: list[str]
-
-
-class ThresholdProjection(TypedDict):
-    """A threshold projection: a projection that watches a metric and fires an alert when a declared
-    condition is crossed (section 8b.1, 8b.2). Richer than Projection, which is why threshold_projection
-    returns this and not that: projection_id is its unique id; metric is the NAME of the watched metric
-    (the live Metric handle is passed to evaluate_threshold separately, so the threshold stores only the
-    name); condition is the comparison that fires it ({operator: bound}); window is the time window the
-    metric is computed over; cooldown is the minimum time between firings; alert is the message,
-    recipient and surface to send; enabled lets an operator toggle it without redeployment. It is a
-    honest-persist record, so it is flat and serializable."""
-
-    projection_id: str
-    metric: str
-    condition: Any
-    window: str
-    cooldown: str
-    alert: Any
-    enabled: bool
 
 
 class Fault(TypedDict):

@@ -1,6 +1,6 @@
-Feature: honest-observe - generated, one scenario per function (24 total)
+Feature: honest-observe - generated, one scenario per function (16 total)
   The function-point measure for honest-observe: exactly one scenario per declared
-  function, the scenario subject being the function name. 24 functions, 24 scenarios.
+  function, the scenario subject being the function name. 16 functions, 16 scenarios.
 
   Scenario: new_event_id
     Given no parameters
@@ -26,12 +26,12 @@ Feature: honest-observe - generated, one scenario per function (24 total)
     But conn is never read by any pure function, only held and passed to the boundary
 
   Scenario: append_event
-    Given event: Event and conn: any
+    Given event: Event and schema: any and conn: any
     When append_event is called
     Then it appends the one built envelope to the append-only event log through the injected connection conn and returns a WriteOutcome
+    And schema is the event-log table manifest (the table and columns to write) that run_emit computed with event_log_schema and handed in, so this boundary consumes the supplied schema rather than reading it itself and stays a thin write
     And on a clean write the WriteOutcome is ok true with empty detail, and on a failed write it is ok false carrying the error detail
-    And the map columns payload, auth and meta are stored as JSON through json.dumps, not str(), so each lands as valid JSON that round-trips to its map
-    And it does only the write and builds no Fault, because a boundary is a terminus and leaves fault construction to the orchestrator
+    And it does only the write and builds no Fault, because a boundary is a terminus and leaves fault construction to the orchestrator, run_emit reading this outcome and building the emit_failed Fault via observe_fault
     And it is awaited because the append is I/O, and it never raises
     And it issues no update or delete, the log being append-only
 
@@ -42,7 +42,8 @@ Feature: honest-observe - generated, one scenario per function (24 total)
     And it invokes extract_auth and extract_meta to pull the auth and meta partitions from context
     And it hands all parts to build_event, which assembles and validates one immutable envelope, and applies each return into the one value without any pure function mutating
     And on a build_event Fault (an empty required field) it returns the Fault without writing
-    And otherwise it appends through append_event, reads the WriteOutcome, and returns the event on a clean write or builds the emit_failed Fault via observe_fault on a failed one
+    And otherwise it invokes event_log_schema for the event-log table manifest (the table and columns to write) and passes that schema data into append_event along with the built event, so the write boundary consumes the schema rather than reading it itself
+    And it appends through append_event, reads the WriteOutcome, and returns the event on a clean write or builds the emit_failed Fault via observe_fault on a failed one
     And it is awaited because next_sequence and append_event are I/O
     But it returns Event | Fault so the fault bubbles to the door by return, never a swallowed log line
 
@@ -85,13 +86,6 @@ Feature: honest-observe - generated, one scenario per function (24 total)
     And build_event invokes it for an empty required field and run_emit invokes it for a failed append
     But it is pure, reading no world
 
-  Scenario: request_canonical
-    Given request_id: str and http_method: str and http_path: str and http_status: int and caller_id: str and session_id: str and chain_name: str and link_count: int and link_sequence: list and token_count: int and rejection_count: int and query_count: int and query_duration_ns: int and result: str and fault_code: str and fault_category: str and duration_ns: int
-    When request_canonical is called
-    Then it assembles the one dense canonical request Event emitted last for every request, colocating all request telemetry in one record so an operational question needs no join
-    And it folds the facts already gathered for the request into one Event keyed by request_id, the join key with the browser events
-    But it is pure, folding facts in hand, reading no world and returning no fault
-
   Scenario: matches
     Given event: Event and event_types: list
     When matches is called
@@ -108,94 +102,52 @@ Feature: honest-observe - generated, one scenario per function (24 total)
     And it returns the folded state as any, the only read path over the raw log, reached by import
     But it is pure, no I/O and no mutation, so a projection cannot drift from the log
 
-  Scenario: declare_projection
-    Given projection_id: str and event_types: list and fold: Callable and initial_state: any
-    When declare_projection is called
-    Then it declares a named projection, returning the flat Projection handle registered under projection_id over the given event_types
-    And fold and initial_state are named here and passed to apply_projection at run time, so they are not stored in the serializable handle
-    But it is pure, building a record, reading no world and returning no fault, reached by import
-
-  Scenario: build_snapshot
-    Given projection_id: str and snapshot_at: str and state: any
-    When build_snapshot is called
-    Then it builds a projection snapshot, packaging projection_id, the log position snapshot_at it covers, and the folded state at that position into a snapshot record
-    And it returns that snapshot as any, so a projection over millions of events need not replay from the beginning every time
-    But it is pure, reading no world and returning no fault, reached by import
-
-  Scenario: resume_from_snapshot
-    Given projection: Projection and snapshot: any and events: list and fold: Callable
-    When resume_from_snapshot is called
-    Then it reads the projection handle's event_types and invokes matches to keep only the filtered events in the log tail, folding them onto the snapshot's prior state with the same pure accumulator fold
-    And it returns the resumed state as any, equal to a full replay, so a snapshot cannot change the answer
-    But it is pure, no I/O and no mutation, reached by import
-
-  Scenario: otel_signal
-    Given event: Event
-    When otel_signal is called
-    Then it projects one event to its OpenTelemetry signal (a trace span, child span, span event or metric) as pure data carrying the standard and hf.* semantic-convention attributes
-    And the signal kind follows the event type as a mapping read from the event, not a branch ladder
-    And it returns the signal value as any, reached by import
-    But it emits no signal itself, shipping being boundary I/O through an injected exporter, so observe never imports the OTel SDK
-    And it is pure, an Event in and a signal value out, no world and no fault
-
-  Scenario: compute_metric
-    Given metric: Metric and events: list
-    When compute_metric is called
-    Then it computes the metric's value by folding its source events, the metric's own fold, value and group functions passed in with it
-    And for a plain metric it returns one number and for a grouped metric it returns a mapping of group key to value, so a per-group threshold can test each group
-    And it returns the value as any, reached by import and invoked by evaluate_threshold
-    But it is pure, events in and value out, no world and no fault
-
-  Scenario: threshold_projection
-    Given projection_id: str and metric: str and condition: any and window: str and cooldown: str and alert: any and enabled: bool
-    When threshold_projection is called
-    Then it declares a threshold projection that watches the named metric and fires alert when condition is crossed over window, with cooldown the minimum time between firings and enabled the operator toggle
-    And it returns a ThresholdProjection record carrying projection_id, metric, condition, window, cooldown, alert and enabled
-    And the return is a ThresholdProjection, not a Projection, whose two fields cannot carry a firing decision's terms
-    But it is pure, building a record, reading no world and returning no fault, reached by import
-
-  Scenario: evaluate_threshold
-    Given threshold: ThresholdProjection and metric: Metric and events: list
-    When evaluate_threshold is called
-    Then it reads the ThresholdProjection's condition, invokes compute_metric on the Metric handle to get the value, and tests the condition
-    And for a plain metric the decision is whether the one value crossed, and for a grouped metric it returns { fired, firings } where fired is true when any group crossed and firings carries one { group, fired, value } record per group
-    And it returns the decision as any, the send to honest-alerts being a separate boundary the caller runs, reached by import
-    But it is pure, events in and decision out, no world and no fault
-
-  Scenario: hlc_send
-    Given local: dict and physical_now: int
-    When hlc_send is called
-    Then it advances a hybrid logical clock for a send, giving a total order across sources that respects causality without a synchronized wall clock
-    And it sets physical to the max of physical_now and local's physical, and increments the logical counter when physical did not advance so same-millisecond events still order
-    And it returns the new HLC as a dict
-    But it is pure, two values in and the new HLC out, no world (physical_now is passed, not read) and no fault
-
-  Scenario: hlc_receive
-    Given local: dict and incoming: dict and physical_now: int
-    When hlc_receive is called
-    Then it advances a hybrid logical clock on receiving an event from another source, so one source keeps its order and events across sources interleave by physical time
-    And it advances physical to the max of the three physicals and sets the logical counter so causality is preserved, breaking ties by source id
-    And it returns the new HLC as a dict
-    But it is pure, three values in and the new HLC out, no world and no fault
-
-  Scenario: fold_identity_claims
-    Given events: list
-    When fold_identity_claims is called
-    Then it folds the identity.claimed events into the identity binding table, a projection mapping (external_system, external_id) to a canonical id
-    And it reduces each append-only claim into a lookup and returns the bindings as a dict
-    And a conflict, two claims mapping one external id to different canonical ids, is surfaced in the result for human adjudication, not silently resolved
-    But it is pure, events in and bindings out, no world and no fault, reading the log slice it is handed, reached by import
-
-  Scenario: resolve_identity
-    Given external_id: str and source: str and bindings: dict
-    When resolve_identity is called
-    Then it resolves one external_id in a source to its canonical id by looking it up in the bindings table that fold_identity_claims produced, returning the canonical id as a str
-    But an unresolvable id is a bounded absence, not a failure: it returns NOTHING, which carries no is_err tag and is never recognized by is_fault, keeping it disjoint from a Fault
-    And it is pure, a table lookup with no world, reached by import
-
   Scenario: event_log_schema
     Given no parameters
     When event_log_schema is called
     Then it returns the honest_event_log table manifest as data, the append-only event-log schema honest-persist enforces, with update and delete rejected against the table
     And it names the columns of the envelope and the indexes the common projection filters need: by event type, by aggregate, by timestamp, and by aggregate-and-sequence
-    But it is pure, taking no argument because the schema is fixed, reading no world and returning no fault, reached by import so honest-persist's migration can create the table from one declared shape
+    And run_emit and run_append_in_transaction invoke it for this pure schema manifest (the table and columns to write) and pass it into their write boundaries, so the boundary consumes the schema rather than reading it itself
+    But it is pure, taking no argument because the schema is fixed, reading no world and returning no fault, also reached by import so honest-persist's migration can create the table from one declared shape
+
+  Scenario: append_in_transaction appends an event inside the caller's own open transaction without committing
+    Given event_type: str and aggregate_type: str and aggregate_id: str and payload: dict and context: dict and event_version: str and conn: any
+    When append_in_transaction is called
+    Then it is the second event-writer door, a peer of emit and never a change to it, the one the world calls in here and nothing inside the module calls
+    And it hands its input to run_append_in_transaction and returns what it returns
+    And event_type, aggregate_type, aggregate_id and payload are the event, context is the current manifest from which the auth and meta partitions are extracted, and event_version is the schema version the caller states
+    And conn is the caller's own DB-API connection, already inside an open transaction, on which the event is inserted and left uncommitted, the one database guarantee being that the event log and the caller's tables share one database reached through this conn
+    And it builds the exact same envelope as emit through the same build_event, so an event written this way is indistinguishable in the log from one emit wrote, the only difference being who owns the commit
+    And it returns the appended Event on success, sitting uncommitted in the caller's transaction so that when the caller commits the event is in the log together with the caller's own rows, and when the caller rolls back the event is gone from the log, commit and rollback belonging to the caller
+    And it returns a Fault as data with code append_failed and category server when the insert reports or raises a failure, leaving the caller's transaction open and untouched to roll back
+    And it returns build_event's own validation fault without writing when a required field is empty
+    And it is awaited because run_append_in_transaction is
+    But it never raises to the caller and never commits or rolls back
+
+  Scenario: run_append_in_transaction runs the transactional-append path and returns the append_failed fault as data
+    Given event_type: str and aggregate_type: str and aggregate_id: str and payload: dict and context: dict and event_version: str and conn: any
+    When run_append_in_transaction is called
+    Then it runs the transactional-append path, a peer of run_emit that threads the same pure core, leaving run_emit unchanged
+    And it is the single mutator of the event value, pulling the three impure parts new_event_id, event_timestamp and next_sequence, with next_sequence read on the caller's conn that the one-database guarantee lets it share with the caller's rows
+    And it invokes extract_auth and extract_meta to pull the auth and meta partitions from context
+    And it hands all parts to build_event, which assembles and validates one immutable envelope, applying each return into the one value without any pure function mutating
+    And on a build_event Fault for an empty required field it returns the Fault without writing, leaving the caller's transaction untouched
+    And otherwise it invokes event_log_schema for the event-log table manifest (the table and columns to write) and passes that schema data into insert_in_transaction along with the built event, so the write boundary consumes the schema rather than reading it itself
+    And it writes through insert_in_transaction without committing, reads the WriteOutcome, and returns the event on a clean insert
+    And it builds the append_failed Fault via observe_fault with code append_failed and category server when the insert reports or raises a failure, owning that fault construction because insert_in_transaction is a boundary terminus that may not call the pure constructor
+    And it builds the SAME envelope as run_emit through the SAME build_event, so an event written this way is indistinguishable in the log from one emit wrote, the only difference being who owns the commit
+    And a returned Event sits uncommitted in the caller's transaction so it is there in the log with the caller's rows when the caller commits and gone when the caller rolls back, and a returned Fault leaves the caller's transaction open and untouched for the caller to roll back
+    And it is awaited because next_sequence and insert_in_transaction are I/O
+    But it never commits and never rolls back, and it returns Event | Fault as data rather than raising
+
+  Scenario: insert_in_transaction inserts one envelope on the caller's connection and does not commit
+    Given event: Event and schema: any and conn: any
+    When insert_in_transaction is called
+    Then it inserts one built envelope into the event log on the caller's connection, inside the transaction the caller already opened, and does not commit, the second non-committing write boundary and a peer of append_event that never changes it
+    And schema is the event-log table manifest (the table and columns to write) that run_append_in_transaction computed with event_log_schema and handed in, so this boundary consumes the supplied schema rather than reading it itself and stays a thin write
+    And conn is the caller's own DB-API connection already inside an open transaction, on which it issues one parameterized INSERT into the event log and returns, leaving the row uncommitted
+    And its side is a write to database:caller, not database:given, because observe writes into a connection it does not own, the one database guarantee holding only when the event log and the caller's tables share one database reached through this conn
+    And like append_event it does only the write and returns a WriteOutcome, ok true on a clean insert and ok false with the error detail when the insert reports or raises a failure, so when the caller rolls back the inserted row is gone and when the caller commits it is present with the caller's rows
+    And it constructs no Fault, leaving run_append_in_transaction to read the outcome and build the append_failed Fault via observe_fault, because a boundary terminus may not call the pure fault constructor
+    And it is awaited because the insert is I/O
+    But it does not commit and does not roll back, commit and rollback staying with the caller, and it does not raise
