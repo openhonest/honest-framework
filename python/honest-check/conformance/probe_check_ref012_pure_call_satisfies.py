@@ -94,6 +94,7 @@ def probe_check_ref012_pure_call_satisfies():
         declarations=declarations,
         paths=_PATHS,
         manifest_deps=_MANIFEST_DEPS,
+        dist_roots={"packages/caller", "packages/bare", "packages/utils"},
         in_scope=["caller"],
     )
     resolved_utils = _ref012_for_utils(resolved)
@@ -108,6 +109,7 @@ def probe_check_ref012_pure_call_satisfies():
         declarations=declarations,
         paths=_PATHS,
         manifest_deps=_MANIFEST_DEPS,
+        dist_roots={"packages/caller", "packages/bare", "packages/utils"},
         in_scope=["bare"],
     )
     bare_utils = _ref012_for_utils(bare)

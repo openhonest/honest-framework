@@ -76,6 +76,7 @@ def probe_check_seams():
             declarations=declarations,
             paths=paths,
             manifest_deps={},
+            dist_roots={"caller", "target"},
             in_scope=case["in_scope"],
         )
         pairs = [(d["rule_id"], d["severity"]) for d in got]

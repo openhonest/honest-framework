@@ -24,6 +24,7 @@ def probe_check_seams_pure_dependency_resolved():
         declarations={module["name"]: module for module in modules},
         paths=_PATHS,
         manifest_deps={"owner": ["utils"]},
+        dist_roots={"packages/owner", "packages/utils"},
         in_scope=["owner"],
     )
     findings = [finding for finding in got if finding["rule_id"] == "HC-REF012"]

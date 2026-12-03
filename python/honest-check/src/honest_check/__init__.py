@@ -94,6 +94,7 @@ from .boundary import (
 )
 from .orchestrate import check_paths, main, run_check, startup_check
 from .crossing import check_auth, check_references, check_roles, cross_declaration
+from .integration_rules import read_pyproject_dirs
 from .seams import (
     check_hc_ref006,
     check_hc_ref007,
