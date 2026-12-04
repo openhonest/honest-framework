@@ -65,6 +65,7 @@ def probe_check_ref012_noncallable():
         declarations={module["name"]: module for module in modules},
         paths=_PATHS,
         manifest_deps={"caller": ["utils"]},
+        dist_roots={"packages/caller", "packages/utils"},
         in_scope=["caller"],
     )
     got = sorted(

@@ -164,13 +164,65 @@ _HD_IDENTIFIER = r"[a-zA-Z_][a-zA-Z0-9_]*(?:-[a-zA-Z0-9_]+)*"
 _PURE_CALL_TARGET = re.compile(rf"{_HD_IDENTIFIER}\.{_HD_IDENTIFIER}")
 
 
+def _same_distribution(caller, target_module, paths, dist_roots):
+    """Whether the caller and the target module are siblings in one distribution:
+    both .hd paths are known in paths, they share one parent directory, AND that
+    shared parent directory is a real distribution root (it holds a pyproject.toml,
+    so it is a member of dist_roots). The pyproject presence was read by
+    read_pyproject_dirs at the boundary and arrives in dist_roots as data; no
+    filesystem read happens here (§HC-REF012, P03, P14)."""
+    caller_path = read_or(paths, caller, "")
+    callee_path = read_or(paths, target_module, "")
+    shared_parent = pick(
+        bool(caller_path) and bool(callee_path) and Path(caller_path).parent == Path(callee_path).parent,
+        lambda: str(Path(caller_path).parent),
+        lambda: "",
+    )
+    return bool(shared_parent) and shared_parent in dist_roots
+
+
+def _published_strict(declaration, target_name):
+    """Whether the target module publishes target_name as a pure way in across a
+    distribution boundary (§HC-REF005, §HC-REF007): the function is named by the
+    module's own surface: a non-internal entry target, an exports entry, or an
+    __all__ entry. Publication is strict. An internal entry (its callsite begins
+    "internal ") names a sibling inside the same distribution, so it does not
+    publish the target to an outside cross-distribution caller and never counts
+    here. A boundaryless library does not publish its whole surface, because it
+    still holds interior helpers an outside module must not reach, so a function
+    the surface does not name is interior and not callable."""
+    entry_targets = {
+        entry["target"]
+        for entry in filter(
+            lambda entry: not read_or(entry, "callsite", "").startswith("internal "),
+            read_or(declaration or {}, "entries", []),
+        )
+    }
+    exports = set(read_or(declaration or {}, "exports", None) or []) | set(
+        read_or(declaration or {}, "__all__", None) or []
+    )
+    return target_name in (entry_targets | exports)
+
+
 # inherits: hd=python/honest-check/honest-check.hd::pure_target_is_callable -> feature=specs/features/honest-check.feature::pure_target_is_callable -> test=python/honest-check/conformance/probe_pure_target_is_callable.py::probe_pure_target_is_callable
+# inherits: hd=python/honest-check/honest-check.hd::pure_target_is_callable -> feature=specs/features/honest-check.feature::pure_target_is_callable returns true for a same-distribution sibling unpublished pure fn -> test=python/honest-check/conformance/probe_pure_target_is_callable_sibling_distribution.py::probe_pure_target_is_callable_sibling_distribution
+# inherits: hd=python/honest-check/honest-check.hd::pure_target_is_callable -> feature=specs/features/honest-check.feature::pure_target_is_callable rejects a cross-distribution target published only by an internal entry -> test=python/honest-check/conformance/probe_pure_target_is_callable_internal_entry.py::probe_pure_target_is_callable_internal_entry
 # hd: pure_target_is_callable
-def pure_target_is_callable(target, declarations, caller="", paths=None):
-    """Whether a resolved pure_call names a function another module publishes as a
-    pure way in (§HC-REF012): the module half is in view, declares a function of
-    the target name whose role is the plain `fn`, that function declares no side
-    effect, and the module publishes it through a valid entry or export."""
+def pure_target_is_callable(target, declarations, caller="", paths=None, dist_roots=frozenset()):
+    """Whether a resolved pure_call names a callable cross-module pure target
+    (§HC-REF012; Adam 2026-12-03). Four conditions always hold: the target module
+    is in view, it declares a function of the target name, that function is the
+    plain pure `fn` role (not boundary_in/out, orchestrator or reader, never the
+    retired `edge`), and it declares no side effect. Then publication splits on
+    distribution: when the caller and target are same-distribution siblings (their
+    .hd paths share one parent directory AND that directory is in dist_roots) the
+    pure_call itself is the declared coupling, so the target is callable on the four
+    conditions alone, with no entry or export. Otherwise (different parent dirs, an
+    unknown path, or a shared parent dir not in dist_roots) the strict publication
+    requirement is unchanged: the target must be published through a valid entry or
+    export, boundaryless libraries included. It reads dist_roots as data and touches
+    no world."""
+    path_map = choose(paths is None, {}, paths)
     target_module, dot, target_name = target.partition(".")
     declaration = read_or(declarations, target_module, None)
     functions = pick(
@@ -179,34 +231,17 @@ def pure_target_is_callable(target, declarations, caller="", paths=None):
         lambda: [],
     )
     callee = next(filter(lambda function: function["name"] == target_name, functions), None)
-    caller_path = read_or(paths or {}, caller, "")
-    callee_path = read_or(paths or {}, target_module, "")
-    siblings = caller_path and callee_path and Path(caller_path).parent == Path(callee_path).parent
-    entry_targets = {
-        entry["target"]
-        for entry in filter(
-            lambda entry: not read_or(entry, "callsite", "").startswith("internal ")
-            or (siblings and entry["callsite"] == f"internal {caller}"),
-            read_or(declaration or {}, "entries", []),
-        )
-    }
-    exports = set(read_or(declaration or {}, "exports", None) or []) | set(
-        read_or(declaration or {}, "__all__", None) or []
-    )
-    # Published as a pure way in means named by the target module's own surface:
-    # an entry or export target, which is an entry target, an exports entry, or an
-    # __all__ entry (§HC-REF005, §HC-REF007). Publication is strict. A boundaryless
-    # library does not publish its whole surface, because it still holds interior
-    # helpers an outside module must not reach, so a function the surface does not
-    # name is interior and not callable.
-    surface = entry_targets | exports
-    published = target_name in surface
-    return bool(
+    always = (
         callee is not None
         and callee["role"] == "fn"
         and not read_or(callee, "side_effects", [])
-        and published
     )
+    published = pick(
+        _same_distribution(caller, target_module, path_map, dist_roots),
+        lambda: True,
+        lambda: _published_strict(declaration, target_name),
+    )
+    return bool(always and published)
 
 
 # inherits: hd=python/honest-check/honest-check.hd::resolve_pure_calls -> feature=specs/features/honest-check.feature::resolve_pure_calls returns invalid_role for impure targets -> test=python/honest-check/conformance/probe_resolve_pure_calls_impure.py::probe_resolve_pure_calls_impure
@@ -214,8 +249,11 @@ def pure_target_is_callable(target, declarations, caller="", paths=None):
 # inherits: hd=python/honest-check/honest-check.hd::resolve_pure_calls -> feature=specs/features/honest-check.feature::resolve_pure_calls returns unresolved for missing targets -> test=python/honest-check/conformance/probe_resolve_pure_calls_missing.py::probe_resolve_pure_calls_missing
 # inherits: hd=python/honest-check/honest-check.hd::resolve_pure_calls -> feature=specs/features/honest-check.feature::resolve_pure_calls preserves resolved occurrences in declaration order -> test=python/honest-check/conformance/probe_resolve_pure_calls_ordered.py::probe_resolve_pure_calls_ordered
 # hd: resolve_pure_calls
-def resolve_pure_calls(module, declarations, paths=None):
-    """Resolve each authored pure call without introducing an I/O seam."""
+def resolve_pure_calls(module, declarations, paths=None, dist_roots=frozenset()):
+    """Resolve each authored pure call without introducing an I/O seam. Passes the
+    caller name, the declaration paths and dist_roots through to the predicate so it
+    can decide whether the target is a same-distribution sibling, which now requires
+    the shared parent directory to hold a pyproject.toml (§HC-REF012)."""
     resolutions = []
     for caller in module["functions"]:
         for target in read_or(caller, "pure_calls", []):
@@ -229,7 +267,9 @@ def resolve_pure_calls(module, declarations, paths=None):
                 lambda: [],
             )
             callee = next(filter(lambda function: function["name"] == target_name, functions), None)
-            callable_target = callee is not None and pure_target_is_callable(target, declarations, module["name"], paths)
+            callable_target = callee is not None and pure_target_is_callable(
+                target, declarations, module["name"], paths, dist_roots
+            )
             status = choose(callee is None, "unresolved", choose(callable_target, "resolved", "invalid_role"))
             resolutions.append({
                 "caller": caller["name"],
@@ -257,12 +297,19 @@ def pure_call_findings(calls, path):
 
 # inherits: hd=python/honest-check/honest-check.hd::distribution_pure_dependencies -> feature=specs/features/honest-check.feature::distribution_pure_dependencies includes only resolved calls from the caller distribution -> test=python/honest-check/conformance/probe_distribution_pure_dependencies_resolved.py::probe_distribution_pure_dependencies_resolved
 # hd: distribution_pure_dependencies
-def distribution_pure_dependencies(module_name, paths, calls_by_module):
-    """Collect resolved target modules from declarations in the owner's manifest directory."""
+def distribution_pure_dependencies(module_name, paths, calls_by_module, dist_roots=frozenset()):
+    """Collect resolved target modules from the logical modules the caller
+    distribution owns. The caller distribution identity is the shared parent
+    directory of the manifest-owning module's declaration AND that directory being a
+    real distribution root, proven by its membership in dist_roots (it holds a
+    pyproject.toml). A caller whose path is absent, or whose parent directory is not
+    in dist_roots, supplies no distribution identity and contributes no evidence
+    (§HC-REF012)."""
     owner_path = read_or(paths, module_name, "")
-    directory = Path(owner_path).parent
+    directory = pick(bool(owner_path), lambda: str(Path(owner_path).parent), lambda: "")
+    owns_distribution = bool(directory) and directory in dist_roots
     members = filter(
-        lambda member: owner_path and member[1] and Path(member[1]).parent == directory,
+        lambda member: owns_distribution and member[1] and str(Path(member[1]).parent) == directory,
         paths.items(),
     )
     return {
@@ -275,21 +322,26 @@ def distribution_pure_dependencies(module_name, paths, calls_by_module):
 
 
 # inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules checks scoped pure calls alongside I/O seams -> test=python/honest-check/conformance/probe_run_seam_rules_scoped_pure_calls.py::probe_run_seam_rules_scoped_pure_calls
-# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules confines a pure internal entry to its named sibling -> test=python/honest-check/conformance/probe_run_seam_rules_internal_entry.py::probe_run_seam_rules_internal_entry
+# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules -> test=python/honest-check/conformance/probe_run_seam_rules.py::probe_run_seam_rules
 # hd: run_seam_rules
-def run_seam_rules(declarations, paths, manifest_deps, in_scope):
-    """Resolve against the full workspace and report findings for the selected modules."""
+def run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope):
+    """Resolve against the full workspace and report findings for the selected
+    modules. Threads dist_roots — the distribution-root directories read at the
+    boundary by read_pyproject_dirs — to resolve_pure_calls and
+    distribution_pure_dependencies, so each same-distribution judgement requires
+    both a shared parent directory and a pyproject.toml in it (§HC-REF012)."""
     scope = choose(len(in_scope) == 0, list(declarations.keys()), in_scope)
     workspace = list(declarations.keys())
     calls_by_module = {
-        name: resolve_pure_calls(module, declarations, paths) for name, module in declarations.items()
+        name: resolve_pure_calls(module, declarations, paths, dist_roots)
+        for name, module in declarations.items()
     }
     out = []
     for name in scope:
         module = declarations[name]
         path = read_or(paths, name, "")
         dependencies = read_or(manifest_deps, name, [])
-        pure_dependencies = distribution_pure_dependencies(name, paths, calls_by_module)
+        pure_dependencies = distribution_pure_dependencies(name, paths, calls_by_module, dist_roots)
         dependencies_without_pure_evidence = list(
             filter(lambda dependency: dependency not in pure_dependencies, dependencies)
         )
@@ -300,7 +352,12 @@ def run_seam_rules(declarations, paths, manifest_deps, in_scope):
     return out
 
 
-def check_seams(declarations, paths, manifest_deps, in_scope):
-    """The door the honest-pre-commit gate reaches (§8): hand the inputs to
-    run_seam_rules and return the combined diagnostics, holding no logic itself."""
-    return run_seam_rules(declarations, paths, manifest_deps, in_scope)
+# hd: check_seams
+def check_seams(declarations, paths, manifest_deps, dist_roots, in_scope):
+    """The door the honest-pre-commit gate reaches (§8): hand the five inputs to
+    run_seam_rules and return the combined diagnostics, holding no logic itself.
+    dist_roots is the set of distribution-root directories the gate's declared
+    reader read_pyproject_dirs read at the boundary and handed in as data, threaded
+    unchanged so a sibling pure_call needs no entry or export only when the shared
+    parent directory is a real distribution root (§HC-REF012)."""
+    return run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope)

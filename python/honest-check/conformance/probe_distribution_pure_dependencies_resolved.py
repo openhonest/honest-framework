@@ -39,10 +39,17 @@ def probe_distribution_pure_dependencies_resolved():
         ],
         "unplaced": [{"caller": "probe", "target": "stray.answer", "module": "stray", "status": "resolved"}],
     }
-    cases = (("nested distribution", _PATHS, _CALLS), ("root distribution", root_paths, root_calls))
+    cases = (
+        ("nested distribution", _PATHS, _CALLS, {"packages/owner", "packages/other"}, _EXPECTED),
+        ("root distribution", root_paths, root_calls, {".", "other"}, _EXPECTED),
+        # owner lives in "packages/owner" but that directory is NOT a distribution
+        # root (not in dist_roots: no pyproject.toml), so the caller owns no
+        # distribution and contributes no evidence — the resolved calls must not leak.
+        ("directory not a dist root", _PATHS, _CALLS, {"packages/other"}, set()),
+    )
     failures = []
-    for description, paths, calls in cases:
-        got = distribution_pure_dependencies("owner", paths, calls)
-        if got != _EXPECTED:
-            failures.append(f"{description}: distribution_pure_dependencies returned {got!r}, expected {_EXPECTED!r}")
+    for description, paths, calls, dist_roots, expected in cases:
+        got = distribution_pure_dependencies("owner", paths, calls, dist_roots)
+        if got != expected:
+            failures.append(f"{description}: distribution_pure_dependencies returned {got!r}, expected {expected!r}")
     return failures

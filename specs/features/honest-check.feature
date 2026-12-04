@@ -359,15 +359,15 @@ Feature: honest-check — generated, one scenario per function (87 functions, 89
     Then it invokes declared_seams and applies the same two skips as HC-REF006 (door the empty string, named module not in declarations); for a seam whose named module declares a function of the door name but whose role is not boundary_in it emits one HC-REF007 error naming the caller, the module, the door and the role the module gave that door; path stamps each diagnostic's source_location; it reads nothing, returns one Diagnostic per such seam at error severity, and raises nothing
 
   Scenario: run_seam_rules
-    Given declarations: dict<str, Declaration> and paths: dict<str, str> and manifest_deps: dict<str, list<str>> and in_scope: list<str>
+    Given declarations: dict<str, Declaration> and paths: dict<str, str> and manifest_deps: dict<str, list<str>> and dist_roots: set<str> and in_scope: list<str>
     When run_seam_rules is called
-    Then for each module named in in_scope (or every loaded module when in_scope is empty) it runs check_hc_ref006, check_hc_ref007 and check_ref012 over that module's declaration, the whole declarations map and the module's .hd path, handing check_ref012 the module's manifest_deps entry (the empty list when absent) and the workspace module names, concatenating their diagnostics in that order across every in-scope module; it resolves each in-scope module's seams against the complete declarations map, not the in-scope subset, so the gate's verdict on a module is the same whether a commit staged one module or swept the framework; it reads nothing, opens no file, returns the flat combined list<Diagnostic>, and raises nothing
+    Then for each module named in in_scope (or every loaded module when in_scope is empty) it runs check_hc_ref006, check_hc_ref007 and check_ref012 over that module's declaration, the whole declarations map and the module's .hd path, handing check_ref012 the module's manifest_deps entry (the empty list when absent) and the workspace module names, concatenating their diagnostics in that order across every in-scope module; it resolves each in-scope module's seams against the complete declarations map, not the in-scope subset, so the gate's verdict on a module is the same whether a commit staged one module or swept the framework; it resolves pure calls against the complete workspace, passing paths and dist_roots through to resolve_pure_calls and distribution_pure_dependencies so each same-distribution judgement requires both a shared parent directory and a pyproject.toml in it, and before invoking check_ref012 removes dependencies already evidenced by resolved pure calls from the caller distribution; it reads nothing, opens no file, returns the flat combined list<Diagnostic>, and raises nothing
 
   # hd: python/honest-check/honest-check.hd::run_seam_rules
   Scenario: run_seam_rules checks scoped pure calls alongside I/O seams
     Given declarations: dict<str, Declaration> includes an in-scope caller with one pure call to a valid target, one pure call to a known target that fails the pure-role requirement, and an I/O seam to a missing door
     And all target modules are outside the reporting scope and present in declarations
-    And paths: dict<str, str> gives the declaration paths, manifest_deps: dict<str, list<str>> names both pure-call targets' modules as dependencies of the caller, and in_scope: list<str> names only the caller
+    And paths: dict<str, str> gives the declaration paths, manifest_deps: dict<str, list<str>> names both pure-call targets' modules as dependencies of the caller, dist_roots: set<str> is threaded through to the pure-dependency rules, and in_scope: list<str> names only the caller
     When run_seam_rules is called
     Then it reports HC-REF007 for the invalid pure target and HC-REF012 for that dependency
     And it reports no HC-REF012 for the dependency with a resolved pure call
@@ -375,25 +375,25 @@ Feature: honest-check — generated, one scenario per function (87 functions, 89
 
   # hd: python/honest-check/honest-check.hd::resolve_pure_calls
   Scenario: resolve_pure_calls preserves resolved occurrences in declaration order
-    Given module: Declaration has a reader declaring "utils.answer", "utils.other" and "utils.answer" in that order followed by a function without pure_calls, and declarations: dict<str, Declaration> includes the boundaryless utils module whose answer and other functions are plain fn with no side effects, each published as a pure way in through an explicit entry or export
+    Given module: Declaration has a reader declaring "utils.answer", "utils.other" and "utils.answer" in that order followed by a function without pure_calls, declarations: dict<str, Declaration> includes the boundaryless utils module whose answer and other functions are plain fn with no side effects, each published as a pure way in through an explicit entry or export, and paths: dict<str, str> and dist_roots: set<str> are threaded through to the predicate so each same-distribution judgement requires both a shared parent directory and a pyproject.toml in it
     When resolve_pure_calls is called
     Then it returns the three occurrences in order with the reader as caller, utils as module, and status resolved
 
   # hd: python/honest-check/honest-check.hd::resolve_pure_calls
   Scenario: resolve_pure_calls returns unresolved for malformed targets
-    Given module: Declaration contains a function declaring the unqualified pure_call target "answer", and declarations: dict<str, Declaration> holds the loaded declarations
+    Given module: Declaration contains a function declaring the unqualified pure_call target "answer", declarations: dict<str, Declaration> holds the loaded declarations, and paths: dict<str, str> and dist_roots: set<str> are supplied
     When resolve_pure_calls is called
     Then it returns one resolution with the authored target "answer", an empty module name and status unresolved
 
   # hd: python/honest-check/honest-check.hd::resolve_pure_calls
   Scenario: resolve_pure_calls returns unresolved for missing targets
-    Given module: Declaration named consumer contains a function declaring "absent.answer", "utils.unknown" and "consumer.answer", and declarations: dict<str, Declaration> contains utils with no function named unknown and consumer with answer but no module named absent
+    Given module: Declaration named consumer contains a function declaring "absent.answer", "utils.unknown" and "consumer.answer", declarations: dict<str, Declaration> contains utils with no function named unknown and consumer with answer but no module named absent, and paths: dict<str, str> and dist_roots: set<str> are supplied
     When resolve_pure_calls is called
     Then it returns unresolved for all three occurrences in annotation order, preserving each authored target and parsed module name
 
   # hd: python/honest-check/honest-check.hd::resolve_pure_calls
   Scenario: resolve_pure_calls returns invalid_role for impure targets
-    Given module: Declaration contains a function declaring separate pure calls to a known boundary role, a plain fn declaring a side effect, and a side-effect-free plain fn in a module with a boundary, and declarations: dict<str, Declaration> includes those target modules and functions
+    Given module: Declaration contains a function declaring separate pure calls to a known boundary role, a plain fn declaring a side effect, and a side-effect-free plain fn in a module with a boundary, declarations: dict<str, Declaration> includes those target modules and functions, and paths: dict<str, str> and dist_roots: set<str> are supplied, the targets being in different distributions from the caller
     When resolve_pure_calls is called
     Then it returns invalid_role for each occurrence in annotation order
 
@@ -404,25 +404,25 @@ Feature: honest-check — generated, one scenario per function (87 functions, 89
     Then it returns two errors at "consumer.hd" in order, first HC-REF007 naming "load" and "world.read", then HC-REF006 naming "build" and "absent.answer"
 
   Scenario: check_seams
-    Given declarations: dict<str, Declaration> and paths: dict<str, str> and manifest_deps: dict<str, list<str>> and in_scope: list<str>
+    Given declarations: dict<str, Declaration> and paths: dict<str, str> and manifest_deps: dict<str, list<str>> and dist_roots: set<str> and in_scope: list<str>
     When check_seams is called
-    Then it is the single door the honest-pre-commit dogfood gate reaches into the cross-module seam checks: it hands its four inputs straight to run_seam_rules and returns the combined diagnostic list, holding no resolution logic itself; the declarations arrive already parsed, so it opens no file; it returns the flat list of every HC-REF006, HC-REF007 and HC-REF012 Diagnostic over the in-scope modules (resolved against every declaration) and raises nothing
+    Then it is the single door the honest-pre-commit dogfood gate reaches into the cross-module seam checks: it hands its five inputs straight to run_seam_rules and returns the combined diagnostic list, holding no resolution logic itself; the declarations, the dependency lists and the distribution roots arrive already read, so it opens no file; dist_roots is the set of directory paths that hold a pyproject.toml, read at the boundary by read_pyproject_dirs, and is the evidence that a parent directory two .hd files share is a real distribution root, so a sibling pure_call needs no entry or export only when the shared parent directory is in this set; it returns the flat list of every HC-REF006, HC-REF007 and HC-REF012 Diagnostic over the in-scope modules (resolved against every declaration) and raises nothing
 
   # hd: python/honest-check/honest-check.hd::distribution_pure_dependencies
   Scenario: distribution_pure_dependencies includes only resolved calls from the caller distribution
-    Given module_name: str names the manifest owner, paths: dict<str, str> puts the owner and a sibling logical module in the same manifest directory and another logical module outside it, and calls_by_module: dict<str, list<PureCallResolution>> gives the owner a resolved call to "utils", the sibling a resolved call to "math" and failed calls to "missing" and "world", and the other logical module a resolved call to "external"
+    Given module_name: str names the manifest owner, paths: dict<str, str> puts the owner and a sibling logical module in the same manifest directory and another logical module outside it, calls_by_module: dict<str, list<PureCallResolution>> gives the owner a resolved call to "utils", the sibling a resolved call to "math" and failed calls to "missing" and "world", and the other logical module a resolved call to "external", and dist_roots: set<str> contains the owner's and sibling's shared manifest directory (it holds a pyproject.toml, so it is a real distribution root)
     When distribution_pure_dependencies is called
-    Then it returns the set containing only "utils" and "math"
+    Then it returns the set containing only "utils" and "math", because only logical modules whose declaration shares the owner's parent directory AND whose shared parent directory is in dist_roots count as part of the distribution
 
   # hd: python/honest-check/honest-check.hd::check_seams
   Scenario: check_seams accepts a resolved pure call as manifest dependency evidence
-    Given declarations: dict<str, Declaration> includes a manifest owner and its sibling logical module with a resolved pure call to a boundaryless dependency outside the reporting scope whose target the dependency publishes as a pure way in through an explicit entry or export, paths: dict<str, str> puts the owner and sibling in the same manifest directory, manifest_deps: dict<str, list<str>> lists the dependency for the owner, and in_scope: list<str> names only the owner
+    Given declarations: dict<str, Declaration> includes a manifest owner and its sibling logical module with a resolved pure call to a boundaryless dependency outside the reporting scope whose target the dependency publishes as a pure way in through an explicit entry or export, paths: dict<str, str> puts the owner and sibling in the same manifest directory, manifest_deps: dict<str, list<str>> lists the dependency for the owner, dist_roots: set<str> contains the owner and sibling's shared manifest directory so it is a real distribution root, and in_scope: list<str> names only the owner
     When check_seams is called
     Then it reports no HC-REF012 diagnostic for that dependency even without an I/O seam to it
 
   # hd: python/honest-check/honest-check.hd::check_seams
   Scenario: check_seams rejects a failed pure call as manifest dependency evidence
-    Given declarations: dict<str, Declaration> includes a caller with a pure call to a known target that fails the pure-role requirement and no seam to that dependency, paths: dict<str, str> supplies each declaration path, manifest_deps: dict<str, list<str>> names the dependency for the caller, and in_scope: list<str> includes the caller
+    Given declarations: dict<str, Declaration> includes a caller with a pure call to a known target that fails the pure-role requirement and no seam to that dependency, paths: dict<str, str> supplies each declaration path, manifest_deps: dict<str, list<str>> names the dependency for the caller, dist_roots: set<str> is threaded through to the pure-dependency rules, and in_scope: list<str> includes the caller
     When check_seams is called
     Then it reports HC-REF007 for the invalid target and HC-REF012 for the dependency without valid evidence
 
@@ -1109,63 +1109,117 @@ Feature: honest-check — generated, one scenario per function (87 functions, 89
 
   # hd: python/honest-check/honest-check.hd::pure_target_is_callable
   Scenario: pure_target_is_callable
-    Given target: str is one qualified "<module>.<function>" pure_call string and declarations: dict<str, Declaration> is every loaded module's parsed .hd keyed by module name
+    Given target: str is one qualified "<module>.<function>" pure_call string and declarations: dict<str, Declaration> is every loaded module's parsed .hd keyed by module name and caller: str is the calling module's name and paths: dict<str, str> maps every module name to its declaration's .hd filesystem path and dist_roots: set<str> is the set of directory paths that hold a pyproject.toml, read at the gate boundary by read_pyproject_dirs
     When pure_target_is_callable is called
-    Then it splits target once on the first dot into the target module name and the target function name, reads the target module's Declaration off declarations without constructing one, touches no world and opens no file, and returns the single boolean, true only when the target module name is a key in declarations and that module declares a function of the target name whose role is the plain fn, declares no side effect at all, and is published by the target module as a pure way in through a valid entry or export; it raises nothing
+    Then it splits target once on the first dot into the target module name and the target function name, reads the target module's Declaration off declarations without constructing one, touches no world and opens no file (the pyproject presence arrives in dist_roots as data), and returns the single boolean; four conditions always hold, same distribution or not: the target module name is a key in declarations, that module declares a function of the target name, that function's role is the plain pure fn (never boundary_in, boundary_out, orchestrator, reader, and never the retired edge role), and that function declares no side effect at all; then the publication condition splits on distribution — when the caller's and target's declaration paths are both known in paths, share one parent directory, AND that shared parent directory is in dist_roots (it holds a pyproject.toml), the two modules are same-distribution siblings and the target is callable with those four conditions alone, needing no entry or export because the pure_call itself is the coupling; otherwise (different parent directories, an unknown path, or a shared parent directory not in dist_roots) the strict publication requirement applies and the target must be published by the target module through a valid entry or export; it returns true only when every applicable condition holds and false the moment any fails; it raises nothing
 
   # hd: python/honest-check/honest-check.hd::pure_target_is_callable
   Scenario: pure_target_is_callable returns true for a published pure fn
-    Given target: str is "utils.answer" and declarations: dict<str, Declaration> includes utils, which declares answer as a plain fn with no side effects and publishes it through a valid entry or export
+    Given target: str is "utils.answer" and declarations: dict<str, Declaration> includes utils, which declares answer as a plain fn with no side effects and publishes it through a valid entry or export, and caller: str, paths: dict<str, str> and dist_roots: set<str> place the caller and utils in different distributions (their .hd paths have different parent directories, so this is the cross-distribution strict-publication case)
     When pure_target_is_callable is called
-    Then it returns true, because the target names a function another module publishes as a pure way in, the same published-pure-function evidence HC-REF007 and the entry checker resolve
+    Then it returns true, because the target names a function another module publishes as a pure way in, the same published-pure-function evidence HC-REF007 and the entry checker resolve, and the strict cross-distribution publication requirement is satisfied by the valid entry or export
 
   # hd: python/honest-check/honest-check.hd::pure_target_is_callable
   Scenario: pure_target_is_callable returns false for a target the module does not declare
-    Given target: str is "utils.absent" and declarations: dict<str, Declaration> includes utils, which declares no function named absent
+    Given target: str is "utils.absent" and declarations: dict<str, Declaration> includes utils, which declares no function named absent, and caller: str, paths: dict<str, str> and dist_roots: set<str> are supplied
     When pure_target_is_callable is called
-    Then it returns false, because the function does not exist and a missing function is not callable
+    Then it returns false, because the function does not exist and a missing function is not callable; this is one of the four conditions that hold in every case, so it fails whether the caller and target are same-distribution siblings or in different distributions
 
   # hd: python/honest-check/honest-check.hd::pure_target_is_callable
   Scenario: pure_target_is_callable returns false for a side-effecting target
-    Given target: str is "utils.read_file" and declarations: dict<str, Declaration> includes utils, which declares read_file with at least one declared side effect
+    Given target: str is "utils.read_file" and declarations: dict<str, Declaration> includes utils, which declares read_file with at least one declared side effect, and caller: str, paths: dict<str, str> and dist_roots: set<str> are supplied
     When pure_target_is_callable is called
-    Then it returns false, because a side-effecting target is a side-effect seam and not a pure dependency, and naming a world-touching call as a pure dependency would hide the I/O it does
+    Then it returns false, because a side-effecting target is a side-effect seam and not a pure dependency, and naming a world-touching call as a pure dependency would hide the I/O it does; this is one of the four conditions that hold in every case, so it fails whether the caller and target are same-distribution siblings or in different distributions
 
   # hd: python/honest-check/honest-check.hd::pure_target_is_callable
   Scenario: pure_target_is_callable returns false for a target whose role is edge
-    Given target: str is "utils.edgefn" and declarations: dict<str, Declaration> includes utils, which declares edgefn with the retired edge role
+    Given target: str is "utils.edgefn" and declarations: dict<str, Declaration> includes utils, which declares edgefn with the retired edge role, and caller: str, paths: dict<str, str> and dist_roots: set<str> are supplied
     When pure_target_is_callable is called
-    Then it returns false, because the edge role names no new surface and is refused here the way the spec retires it
+    Then it returns false, because the edge role names no new surface and is refused here the way the spec retires it; the plain-pure-fn requirement is one of the four conditions that hold in every case, so it fails whether the caller and target are same-distribution siblings or in different distributions
 
   # hd: python/honest-check/honest-check.hd::pure_target_is_callable
   Scenario: pure_target_is_callable returns false for an interior unpublished function
-    Given target: str is "utils.helper" and declarations: dict<str, Declaration> includes utils, which declares helper as a plain fn with no side effects but exposes it through no entry or export, so no entry reaches it
+    Given target: str is "utils.helper" and declarations: dict<str, Declaration> includes utils, which declares helper as a plain fn with no side effects but exposes it through no entry or export, so no entry reaches it, and caller: str, paths: dict<str, str> and dist_roots: set<str> place the caller and utils in different distributions (their .hd paths have different parent directories, so the caller and target are not same-distribution siblings and the strict cross-distribution path applies)
     When pure_target_is_callable is called
-    Then it returns false, because a pure dependency onto an unexported interior function is the same reach into the core HC-REF007 refuses for a seam
+    Then it returns false, because across a distribution boundary a pure dependency onto an unexported interior function is the same reach into the core HC-REF007 refuses for a seam
 
   # hd: python/honest-check/honest-check.hd::pure_target_is_callable
   Scenario: pure_target_is_callable returns false for a boundaryless module function with no entry or export
-    Given target: str is "utils.helper" and declarations: dict<str, Declaration> includes utils, a module that declares no boundary and names helper as a plain fn with no side effects but reaches it through no entry and no export
+    Given target: str is "utils.helper" and declarations: dict<str, Declaration> includes utils, a module that declares no boundary and names helper as a plain fn with no side effects but reaches it through no entry and no export, and caller: str, paths: dict<str, str> and dist_roots: set<str> place the caller and utils in different distributions (their .hd paths have different parent directories, so the caller and target are not same-distribution siblings and the strict cross-distribution path applies)
     When pure_target_is_callable is called
-    Then it returns false, because declaring no boundary does not publish a module's whole surface: a boundaryless library still holds interior helpers an outside module must not reach, so a plain pure fn in a boundaryless library is published and callable only when an explicit entry or export reaches it, and a boundaryless fn with no entry and no export is interior and refused here the same way HC-REF007 refuses a reach into the core
+    Then it returns false, because across a distribution boundary declaring no boundary does not publish a module's whole surface: a boundaryless library still holds interior helpers an outside module must not reach, so a plain pure fn in a boundaryless library is published and callable from another distribution only when an explicit entry or export reaches it, and a cross-distribution call onto a boundaryless fn with no entry and no export is interior and refused here the same way HC-REF007 refuses a reach into the core
 
   # hd: python/honest-check/honest-check.hd::pure_target_is_callable
   Scenario: pure_target_is_callable returns false for a malformed target with no module half
-    Given target: str is "answer" with no dot and declarations: dict<str, Declaration> holds the loaded declarations
+    Given target: str is "answer" with no dot and declarations: dict<str, Declaration> holds the loaded declarations, and caller: str, paths: dict<str, str> and dist_roots: set<str> are supplied
     When pure_target_is_callable is called
-    Then it returns false, because a string with no dot has no module half and is not a callable target
+    Then it returns false, because a string with no dot has no module half and is not a callable target, whichever distribution the caller is in
+
+  # hd: python/honest-check/honest-check.hd::pure_target_is_callable
+  Scenario: pure_target_is_callable returns true for a same-distribution sibling unpublished pure fn
+    Given target: str is "utils.helper" and declarations: dict<str, Declaration> includes utils, which declares helper as a plain pure fn with no side effects but exposes it through no entry and no export, caller: str names the calling module, paths: dict<str, str> puts the caller's and utils's .hd files in the same parent directory, and dist_roots: set<str> contains that shared parent directory (it holds a pyproject.toml)
+    When pure_target_is_callable is called
+    Then it returns true, because the caller and target are same-distribution siblings (their .hd files share one parent directory and that directory is a distribution root in dist_roots), so the four always-conditions (in view, declares helper, plain pure fn not edge, no side effect) are all that is checked and the target is callable with no entry and no export, the pure_call itself being the declared coupling
+
+  # hd: python/honest-check/honest-check.hd::pure_target_is_callable
+  Scenario: pure_target_is_callable returns false for the same unpublished target across distributions
+    Given target: str is "utils.helper" and declarations: dict<str, Declaration> includes utils, which declares helper as a plain pure fn with no side effects but exposes it through no entry and no export, caller: str names the calling module, paths: dict<str, str> puts the caller's and utils's .hd files in different parent directories, and dist_roots: set<str> holds those directories as distribution roots
+    When pure_target_is_callable is called
+    Then it returns false, because the caller and target are in different distributions (their .hd paths have different parent directories), so the strict publication requirement applies and an unpublished target with no entry and no export is interior and not callable across a distribution boundary
+
+  # hd: python/honest-check/honest-check.hd::pure_target_is_callable
+  Scenario: pure_target_is_callable returns false for a same-distribution sibling with a side effect
+    Given target: str is "utils.read_file" and declarations: dict<str, Declaration> includes utils, which declares read_file with at least one declared side effect, caller: str names the calling module, paths: dict<str, str> puts the caller's and utils's .hd files in the same parent directory, and dist_roots: set<str> contains that shared parent directory
+    When pure_target_is_callable is called
+    Then it returns false, because the no-side-effect condition is one of the four always-conditions and fails even for a same-distribution sibling: a side-effecting target is a side-effect seam, not a pure dependency
+
+  # hd: python/honest-check/honest-check.hd::pure_target_is_callable
+  Scenario: pure_target_is_callable returns false for a same-distribution sibling the module does not declare
+    Given target: str is "utils.absent" and declarations: dict<str, Declaration> includes utils, which declares no function named absent, caller: str names the calling module, paths: dict<str, str> puts the caller's and utils's .hd files in the same parent directory, and dist_roots: set<str> contains that shared parent directory
+    When pure_target_is_callable is called
+    Then it returns false, because the function-exists condition is one of the four always-conditions and fails even for a same-distribution sibling: a missing function is not callable
+
+  # hd: python/honest-check/honest-check.hd::pure_target_is_callable
+  Scenario: pure_target_is_callable returns false for a same-distribution sibling whose role is edge
+    Given target: str is "utils.edgefn" and declarations: dict<str, Declaration> includes utils, which declares edgefn with the retired edge role, caller: str names the calling module, paths: dict<str, str> puts the caller's and utils's .hd files in the same parent directory, and dist_roots: set<str> contains that shared parent directory
+    When pure_target_is_callable is called
+    Then it returns false, because the plain-pure-fn requirement is one of the four always-conditions and fails even for a same-distribution sibling: the retired edge role names no new surface and is refused here
+
+  # hd: python/honest-check/honest-check.hd::pure_target_is_callable
+  Scenario: pure_target_is_callable returns false for a shared parent directory with no pyproject.toml
+    Given target: str is "utils.helper" and declarations: dict<str, Declaration> includes utils, which declares helper as a plain pure fn with no side effects but exposes it through no entry and no export, caller: str names the calling module, paths: dict<str, str> puts the caller's and utils's .hd files in the same parent directory, and dist_roots: set<str> does NOT contain that shared parent directory (it holds no pyproject.toml)
+    When pure_target_is_callable is called
+    Then it returns false, because a shared parent directory that is not in dist_roots is no distribution root and does not make the two modules siblings, so the strict cross-distribution path applies and an unpublished target with no entry and no export is not callable
+
+  # hd: python/honest-check/honest-check.hd::pure_target_is_callable
+  Scenario: pure_target_is_callable returns true for a cross-distribution published target
+    Given target: str is "honest-type.is_fault" and declarations: dict<str, Declaration> includes honest-type, which declares is_fault as a plain pure fn with no side effects and publishes it through a valid entry, caller: str is honest-observe, paths: dict<str, str> puts honest-observe's and honest-type's .hd files in different parent directories, and dist_roots: set<str> holds those directories as distribution roots
+    When pure_target_is_callable is called
+    Then it returns true, because the caller and target are in different distributions so the strict publication requirement applies, and the target is published through a valid entry, the same published-pure-function evidence HC-REF007 and the entry checker resolve
+
+  # hd: python/honest-check/honest-check.hd::pure_target_is_callable
+  Scenario: pure_target_is_callable rejects a cross-distribution target published only by an internal entry
+    Given target: str is "honest-type.is_fault" and declarations: dict<str, Declaration> includes honest-type, which declares is_fault as a plain pure fn with no side effects whose only publication is an internal entry, an entry whose callsite is "internal <caller>", and carries no non-internal entry naming is_fault, no exports entry and no __all__ export, caller: str is honest-observe, paths: dict<str, str> puts honest-observe's and honest-type's .hd files in different parent directories, and dist_roots: set<str> holds those directories as distribution roots so the caller and target are in different distributions and the strict cross-distribution publication requirement applies
+    When pure_target_is_callable is called
+    Then it returns false, because an entry whose callsite is "internal <caller>" is an internal grant that publishes the target only to its named sibling caller inside the same module or distribution and does NOT publish it across a distribution boundary; strict cross-distribution publication means exactly one of a non-internal entry naming the target, an exports entry, or an __all__ export, and an internal entry satisfies none of them for an outside cross-distribution caller, so a cross-distribution pure_call whose only evidence is an internal entry on the target is refused here
+
+  # hd: python/honest-check/honest-check.hd::read_pyproject_dirs
+  Scenario: read_pyproject_dirs
+    Given dirs: list<str> is the list of directory paths to test, in practice the parent directories of every module's .hd path
+    When read_pyproject_dirs is called
+    Then for each given directory it performs one filesystem existence check for a file named pyproject.toml and keeps the directory when the file is present; it returns dist_roots, the set of the given directory paths that hold a pyproject.toml, with a directory that has no pyproject.toml absent from the set and the empty set when none of the asked-about directories is a distribution root; it treats an unreadable or absent directory as holding no pyproject.toml and simply omits it, naming no fault; its one side effect is reading the filesystem, and it reads none of the file's contents, checks nothing else and constructs nothing beyond the set of qualifying directory paths
 
   # hd: python/honest-check/honest-check.hd::resolve_pure_calls
   Scenario: resolve_pure_calls returns invalid_role for an edge target
-    Given module: Declaration contains a function declaring a pure call to a target whose function exists in a module in view but carries the retired edge role, and declarations: dict<str, Declaration> includes that target module and function
+    Given module: Declaration contains a function declaring a pure call to a target whose function exists in a module in view but carries the retired edge role, declarations: dict<str, Declaration> includes that target module and function, and paths: dict<str, str> and dist_roots: set<str> are supplied and threaded through to the predicate
     When resolve_pure_calls is called
     Then it returns invalid_role for the occurrence, because the function exists but is not the plain fn role, so pure_target_is_callable says false and the occurrence provides no dependency evidence
 
   # hd: python/honest-check/honest-check.hd::resolve_pure_calls
   Scenario: resolve_pure_calls returns invalid_role for an interior unpublished target
-    Given module: Declaration contains a function declaring a pure call to a plain side-effect-free fn in a module in view that no entry or export publishes, and declarations: dict<str, Declaration> includes that target module and function
+    Given module: Declaration contains a function declaring a pure call to a plain side-effect-free fn in a module in view that no entry or export publishes, declarations: dict<str, Declaration> includes that target module and function, paths: dict<str, str> puts the caller's and target's .hd files in different parent directories (a cross-distribution call), and dist_roots: set<str> holds those directories as distribution roots
     When resolve_pure_calls is called
-    Then it returns invalid_role for the occurrence, because the function exists but is interior and unpublished, so pure_target_is_callable says false and the occurrence provides no dependency evidence
+    Then it returns invalid_role for the occurrence, because the caller and target are in different distributions so the strict publication requirement applies and the function, though it exists, is interior and unpublished, so pure_target_is_callable says false and the occurrence provides no dependency evidence
 
   # hd: python/honest-check/honest-check.hd::check_ref012
   Scenario: check_ref012 accepts a resolved pure call as dependency evidence
@@ -1190,10 +1244,3 @@ Feature: honest-check — generated, one scenario per function (87 functions, 89
     Given module: Declaration is honest-check, which imports honest-parse's pure functions and couples to honest-parse only through resolved pure_call annotations onto them, honest-parse now publishes each of those pure functions as a valid way in through an entry or export, manifest_deps: list<str> is the dependencies left after the orchestrator subtracts every dependency a resolved pure dependency evidences, workspace_module_names: list<str> includes honest-parse, and path: str is honest-check's .hd path
     When check_ref012 is called
     Then it emits no HC-REF012 error for the honest-parse dependency, because honest-check's resolved pure_call onto honest-parse's published pure functions satisfies the manifest dependency, so the honest-check to honest-parse HC-REF012 coupling needs no hardcoded per-module deferral or exemption
-
-  # hd: python/honest-check/honest-check.hd::run_seam_rules
-  Scenario: run_seam_rules confines a pure internal entry to its named sibling
-    Given a pure target grants an internal entry to one named declaration
-    When the checker resolves calls from that sibling, another sibling, and another distribution
-    Then only the named sibling can call the target
-    And the grant is refused if the caller's ownership is unknown
