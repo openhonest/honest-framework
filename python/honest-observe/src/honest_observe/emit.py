@@ -58,17 +58,40 @@ def event_timestamp():
 
 async def next_sequence(aggregate_id, conn):
     """Read the event log for the next per-aggregate sequence number, a counter unique and increasing
-    within one aggregate_id (section 3.2). It is a pure read of the log itself: the next value is one
-    past the highest sequence already appended for this aggregate, so a new aggregate reads 0 and each
-    appended event lifts the next read by one. It never writes -- a reader derives the counter from the
-    append-only log, it does not keep a separate counter. conn is the injected connection; awaited
-    because the read is I/O. run_emit invokes it and applies its answer into the envelope."""
+    within one aggregate_id (section 3.2). The next value is one past the highest sequence already
+    appended for this aggregate, so a new aggregate reads 0 and each appended event lifts the next read
+    by one. It never writes -- a reader derives the counter from the append-only log, it does not keep a
+    separate counter. conn is the injected connection; awaited because the read is I/O. On a clean read
+    it returns the next per-aggregate sequence number as a plain int. On a database failure -- for
+    example an OperationalError from a missing event-log table inside the caller's open transaction --
+    it catches the exception at this boundary and returns a SequenceReadFailed carrying the error in
+    detail. It builds no Fault and never raises. The orchestrators branch on the arm via the pure
+    recognizer is_sequence_read_failed."""
     table = event_log_schema()["table"]
-    row = conn.execute(
-        f"SELECT COALESCE(MAX(sequence), -1) + 1 FROM {table} WHERE aggregate_id = ?",
-        (aggregate_id,),
-    ).fetchone()
+    try:
+        row = conn.execute(
+            f"SELECT COALESCE(MAX(sequence), -1) + 1 FROM {table} WHERE aggregate_id = ?",
+            (aggregate_id,),
+        ).fetchone()
+    except Exception as exc:
+        return {"detail": str(exc)}
     return int(row[0])
+
+
+# hd: is_sequence_read_failed
+def is_sequence_read_failed(value):
+    """Recognize the SequenceReadFailed arm of next_sequence's `int | SequenceReadFailed` return, the
+    read-side peer of how honest-type's is_fault recognizes the Fault arm of a value | Fault union
+    (honest-observe.hd). It is true when value is a SequenceReadFailed -- the failure arm's record
+    shape, a mapping carrying a `detail` key (which the plain int success arm is not) -- and false when
+    it is the plain int success arm. Pure: a shape test, no world, no fault. run_emit and
+    run_append_in_transaction invoke it to branch next_sequence's return exactly as they branch on
+    is_fault."""
+    return _pick(
+        isinstance(value, dict),
+        lambda: "detail" in value,
+        lambda: False,
+    )
 
 
 # hd: append_event
@@ -164,6 +187,26 @@ _append_outcome = lambda event, outcome: _pick(
 )
 
 
+# The read-stage fault for each path: when next_sequence returns the SequenceReadFailed arm the
+# orchestrator builds its stage-appropriate Fault via observe_fault WITHOUT writing, naming a
+# sequence_read stage marker so a reader can tell a read-stage failure from a write-stage one and
+# carrying the database error from the arm's detail (section 3.2, 3.3). run_emit builds emit_failed and
+# run_append_in_transaction builds append_failed; both own the fault because observe_fault is pure and a
+# forward orchestrator -> pure call is legal (P24). A lambda, not a def, so it adds no column-0 function
+# to the declared set, the same reason _emit_outcome is a lambda.
+_emit_read_fault = lambda arm: observe_fault(
+    code="emit_failed",
+    message="the per-aggregate sequence read failed before the event was built; nothing was appended -- retry the emit or check the log connection",
+    detail={"stage": "sequence_read", "detail": arm["detail"]},
+)
+
+_append_read_fault = lambda arm: observe_fault(
+    code="append_failed",
+    message="the per-aggregate sequence read failed before the event was built; nothing was written and the caller's transaction is left open and untouched to roll back",
+    detail={"stage": "sequence_read", "detail": arm["detail"]},
+)
+
+
 # The two write paths as DATA (P01), so what separated the old _append_and_decide and _insert_and_decide
 # nested helpers is a row in this table, not two near-identical bodies. Each row names the write boundary
 # to call and the outcome decider that turns its WriteOutcome into the path's return: the emit path writes
@@ -172,8 +215,8 @@ _append_outcome = lambda event, outcome: _pick(
 # "emit" row and run_append_in_transaction the "transaction" row, each by a literal constant key, so both
 # orchestrators run the SAME post-build dispatch shape and differ only by the row they read.
 _WRITE_PATHS = {
-    "emit": (append_event, _emit_outcome),
-    "transaction": (insert_in_transaction, _append_outcome),
+    "emit": (append_event, _emit_outcome, _emit_read_fault),
+    "transaction": (insert_in_transaction, _append_outcome, _append_read_fault),
 }
 
 
@@ -198,39 +241,49 @@ async def run_append_in_transaction(event_type, aggregate_type, aggregate_id, pa
     event_id = new_event_id()
     timestamp = event_timestamp()
     sequence = await next_sequence(aggregate_id, conn)
-    auth = extract_auth(context)
-    meta = extract_meta(context)
-    event = build_event(
-        event_type,
-        event_version,
-        aggregate_type,
-        aggregate_id,
-        payload,
-        auth,
-        meta,
-        event_id,
-        timestamp,
-        sequence,
-    )
-    # The post-build decision, driven by the "transaction" row of _WRITE_PATHS: on a build_event Fault
-    # return it without writing, leaving the caller's transaction open and untouched (section 3.3);
-    # otherwise insert through the row's non-committing boundary and return the Event or the row's
-    # append_failed Fault. Same shape as run_emit's; what differs (the boundary, the fault code) is the row.
-    write, decide = _WRITE_PATHS["transaction"]
+    # The "transaction" row of _WRITE_PATHS: the non-committing write boundary, the write-outcome
+    # decider, and the read-stage fault builder this path returns when the sequence read fails.
+    write, decide, read_fault = _WRITE_PATHS["transaction"]
     schema = event_log_schema()
 
-    async def _return_fault():
-        # build_event faulted on an empty required field: return the Fault without writing.
-        return event
+    async def _return_read_fault():
+        # next_sequence returned the SequenceReadFailed arm: build the append_failed Fault with a
+        # sequence_read stage marker WITHOUT building the event or writing anything, leaving the
+        # caller's transaction open and untouched to roll back (section 3.2, 3.3).
+        return read_fault(sequence)
 
-    async def _write_and_decide():
-        # build_event produced an Event: insert through the row's boundary with the schema this
-        # orchestrator computed, read the WriteOutcome, and return the Event or the row's Fault.
-        outcome = await write(event, schema, conn)
-        return decide(event, outcome)
+    async def _build_and_write():
+        # next_sequence returned a plain int: apply it into the envelope and proceed exactly as today.
+        auth = extract_auth(context)
+        meta = extract_meta(context)
+        event = build_event(
+            event_type,
+            event_version,
+            aggregate_type,
+            aggregate_id,
+            payload,
+            auth,
+            meta,
+            event_id,
+            timestamp,
+            sequence,
+        )
 
-    chosen = _pick(is_fault(event), _return_fault, _write_and_decide)
-    return await chosen
+        async def _return_fault():
+            # build_event faulted on an empty required field: return the Fault without writing.
+            return event
+
+        async def _write_and_decide():
+            # build_event produced an Event: insert through the row's boundary with the schema this
+            # orchestrator computed, read the WriteOutcome, and return the Event or the row's Fault.
+            outcome = await write(event, schema, conn)
+            return decide(event, outcome)
+
+        chosen = _pick(is_fault(event), _return_fault, _write_and_decide)
+        return await chosen
+
+    after_read = _pick(is_sequence_read_failed(sequence), _return_read_fault, _build_and_write)
+    return await after_read
 
 
 async def run_emit(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn):
@@ -247,39 +300,49 @@ async def run_emit(event_type, aggregate_type, aggregate_id, payload, context, e
     event_id = new_event_id()
     timestamp = event_timestamp()
     sequence = await next_sequence(aggregate_id, conn)
-    auth = extract_auth(context)
-    meta = extract_meta(context)
-    event = build_event(
-        event_type,
-        event_version,
-        aggregate_type,
-        aggregate_id,
-        payload,
-        auth,
-        meta,
-        event_id,
-        timestamp,
-        sequence,
-    )
-    # The post-build decision, driven by the "emit" row of _WRITE_PATHS: on a build_event Fault return it
-    # without writing, so the fault bubbles to the door and nothing reaches the log (section 3); otherwise
-    # append through the row's write boundary and return the Event or the row's emit_failed Fault. Same
-    # shape as run_append_in_transaction's; what differs (the boundary, the fault code) is the row.
-    write, decide = _WRITE_PATHS["emit"]
+    # The "emit" row of _WRITE_PATHS: the write boundary, the write-outcome decider, and the read-stage
+    # fault builder this path returns when the sequence read fails.
+    write, decide, read_fault = _WRITE_PATHS["emit"]
     schema = event_log_schema()
 
-    async def _return_fault():
-        # build_event faulted on an empty required field: return the Fault without writing.
-        return event
+    async def _return_read_fault():
+        # next_sequence returned the SequenceReadFailed arm: build the emit_failed Fault with a
+        # sequence_read stage marker WITHOUT building the event or writing anything, so there is no
+        # partial append and the fault bubbles to the door (section 3.2).
+        return read_fault(sequence)
 
-    async def _write_and_decide():
-        # build_event produced an Event: append through the row's boundary with the schema this
-        # orchestrator computed, read the WriteOutcome, and return the Event or the row's Fault.
-        outcome = await write(event, schema, conn)
-        return decide(event, outcome)
+    async def _build_and_write():
+        # next_sequence returned a plain int: apply it into the envelope and proceed exactly as today.
+        auth = extract_auth(context)
+        meta = extract_meta(context)
+        event = build_event(
+            event_type,
+            event_version,
+            aggregate_type,
+            aggregate_id,
+            payload,
+            auth,
+            meta,
+            event_id,
+            timestamp,
+            sequence,
+        )
 
-    chosen = _pick(is_fault(event), _return_fault, _write_and_decide)
-    return await chosen
+        async def _return_fault():
+            # build_event faulted on an empty required field: return the Fault without writing.
+            return event
+
+        async def _write_and_decide():
+            # build_event produced an Event: append through the row's boundary with the schema this
+            # orchestrator computed, read the WriteOutcome, and return the Event or the row's Fault.
+            outcome = await write(event, schema, conn)
+            return decide(event, outcome)
+
+        chosen = _pick(is_fault(event), _return_fault, _write_and_decide)
+        return await chosen
+
+    after_read = _pick(is_sequence_read_failed(sequence), _return_read_fault, _build_and_write)
+    return await after_read
 
 
 async def emit(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn):

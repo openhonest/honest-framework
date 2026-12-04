@@ -172,20 +172,15 @@ async def emit(event_type, aggregate_type, aggregate_id, payload, context, event
     signature is honest-observe.emit's contract exactly as frozen on main, and honest-alerts builds to
     that contract without redefining or widening it; the return is honest-observe's own Event-or-Fault,
     carried out as any. It is a terminus that does only the append; run_send invokes it for alert.sent
-    and run_acknowledge for alert.acknowledged. honest-observe's emit returns a Fault for a present
-    event-log table whose append is rejected, and raises only when the table is absent; this terminus
-    catches that one boundary exception here, at the I/O edge, and returns it as a server Fault by
-    value, so a failed append always travels to the orchestrator by return and never past this seam as
-    a raise (P24)."""
-    try:
-        return await HO.emit(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn)
-    except Exception as exc:
-        return alerts_fault(
-            code="emit_seam_failed",
-            message="the honest-observe emit append raised at the event-log boundary; the event was not appended",
-            category="server",
-            detail={"aggregate_id": aggregate_id, "event_type": event_type, "detail": str(exc)},
-        )
+    and run_acknowledge for alert.acknowledged. aggregate_type is always alert and aggregate_id is the
+    message_id; payload is the Message on alert.sent and the ack payload on alert.acknowledged. The
+    append shares the caller's one connection and does not commit here -- run_send commits once so the
+    delivery rows and the alert.sent append land in one transaction (section 6.1). honest-observe's emit
+    returns a Fault by value on any failure, including a missing event-log table, and never raises past
+    this seam, so the seam is a thin pass-through that returns honest-observe's Event or Fault unchanged,
+    building no fault and converting nothing. A failed append therefore travels to the orchestrator by
+    return (P24)."""
+    return await HO.emit(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn)
 
 
 # Recognize honest-observe's Fault arm (and honest-alerts' own) by the reserved is_err tag. A lambda.

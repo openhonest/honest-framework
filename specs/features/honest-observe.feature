@@ -1,6 +1,6 @@
-Feature: honest-observe - generated, one scenario per function (16 total)
-  The function-point measure for honest-observe: exactly one scenario per declared
-  function, the scenario subject being the function name. 16 functions, 16 scenarios.
+Feature: honest-observe - generated, one scenario per function (17 total)
+  The function-point measure for honest-observe: at least one scenario per declared
+  function, the scenario subject being the function name. 17 functions, 17 scenarios.
 
   Scenario: new_event_id
     Given no parameters
@@ -21,7 +21,9 @@ Feature: honest-observe - generated, one scenario per function (16 total)
     Given aggregate_id: str and conn: any
     When next_sequence is called
     Then it reads the event log through the injected database connection conn for the next per-aggregate sequence number
-    And it returns an int counter that is unique and increasing within one aggregate_id, fixing order within the aggregate without a global lock
+    And on a clean read it returns the next per-aggregate sequence number as a plain int, a counter that is unique and increasing within one aggregate_id, fixing order within the aggregate without a global lock
+    And on a database failure -- for example an OperationalError from a missing event-log table inside the caller's open transaction -- it catches the exception at this boundary and returns a SequenceReadFailed carrying the error in detail
+    And it builds no Fault and never raises, so its return is int | SequenceReadFailed, recognized by is_sequence_read_failed
     And it is awaited because the read is I/O
     But conn is never read by any pure function, only held and passed to the boundary
 
@@ -39,6 +41,9 @@ Feature: honest-observe - generated, one scenario per function (16 total)
     Given event_type: str and aggregate_type: str and aggregate_id: str and payload: dict and context: dict and event_version: str and conn: any
     When run_emit is called
     Then it is the single mutator of the event value, invoking its own readers new_event_id, event_timestamp and next_sequence to pull the three impure parts
+    And it branches next_sequence's int | SequenceReadFailed return on the arm via is_sequence_read_failed BEFORE building the event, the same shape as branching on is_fault
+    And on a SequenceReadFailed (is_sequence_read_failed true) it builds the emit_failed Fault via observe_fault WITHOUT writing anything, putting the database error from the arm's detail into the fault and naming a sequence_read stage marker in the fault detail so a reader can tell a read-stage failure from a write-stage failure, and it returns that Fault, nothing being written to the log so there is no partial append
+    And on an int it applies the sequence into the envelope and proceeds
     And it invokes extract_auth and extract_meta to pull the auth and meta partitions from context
     And it hands all parts to build_event, which assembles and validates one immutable envelope, and applies each return into the one value without any pure function mutating
     And on a build_event Fault (an empty required field) it returns the Fault without writing
@@ -52,6 +57,7 @@ Feature: honest-observe - generated, one scenario per function (16 total)
     When emit is called
     Then it is the one door that writes an event to the log, called from inside an application chain link declared at the boundary
     And it hands its input to run_emit and returns what run_emit returns, the appended Event or a Fault
+    And when the sequence read fails run_emit returns the emit_failed Fault without writing, so the door returns that typed Fault as data rather than raising, nothing having been written to the log
     And it is awaited because run_emit is
     But it returns Event | Fault rather than raising, because the calling link decides whether a failed emit stops its chain
     And nothing inside the module calls it, the world calling in here
@@ -77,6 +83,14 @@ Feature: honest-observe - generated, one scenario per function (16 total)
     And it returns the Event
     But when a required field is empty it returns a Fault with code empty_required_field as a bare union arm (Event | Fault), never raising
     And it is a pure constructor, the impure parts event_id, timestamp and sequence and the extracted auth and meta passed in, so it runs without a clock, a random source or a database
+
+  Scenario: is_sequence_read_failed
+    Given value: any
+    When is_sequence_read_failed is called
+    Then it recognizes the SequenceReadFailed arm of next_sequence's int | SequenceReadFailed return, the read-side peer of how honest-type's is_fault recognizes the Fault arm of a value | Fault union
+    And it returns true when the value is a SequenceReadFailed (the failure arm's record shape) and false when it is the plain int success arm
+    And run_emit and run_append_in_transaction invoke it to branch next_sequence's return exactly as they branch on is_fault
+    But it is pure, a shape test with no world and no fault
 
   Scenario: observe_fault
     Given code: str and message: str and detail: dict
@@ -120,6 +134,7 @@ Feature: honest-observe - generated, one scenario per function (16 total)
     And it builds the exact same envelope as emit through the same build_event, so an event written this way is indistinguishable in the log from one emit wrote, the only difference being who owns the commit
     And it returns the appended Event on success, sitting uncommitted in the caller's transaction so that when the caller commits the event is in the log together with the caller's own rows, and when the caller rolls back the event is gone from the log, commit and rollback belonging to the caller
     And it returns a Fault as data with code append_failed and category server when the insert reports or raises a failure, leaving the caller's transaction open and untouched to roll back
+    And when the sequence read fails run_append_in_transaction returns the append_failed Fault without writing anything, so the door returns that typed Fault as data rather than raising, and the caller keeps control of its transaction -- the connection is still in its transaction, the caller's own earlier row written in that transaction is still visible, and the caller can still roll back and commit afterwards
     And it returns build_event's own validation fault without writing when a required field is empty
     And it is awaited because run_append_in_transaction is
     But it never raises to the caller and never commits or rolls back
@@ -129,6 +144,9 @@ Feature: honest-observe - generated, one scenario per function (16 total)
     When run_append_in_transaction is called
     Then it runs the transactional-append path, a peer of run_emit that threads the same pure core, leaving run_emit unchanged
     And it is the single mutator of the event value, pulling the three impure parts new_event_id, event_timestamp and next_sequence, with next_sequence read on the caller's conn that the one-database guarantee lets it share with the caller's rows
+    And it branches next_sequence's int | SequenceReadFailed return on the arm via is_sequence_read_failed BEFORE building the event, the same shape as branching on is_fault
+    And on a SequenceReadFailed (is_sequence_read_failed true) it builds the append_failed Fault via observe_fault WITHOUT writing anything, putting the database error from the arm's detail into the fault and naming a sequence_read stage marker in the fault detail so a reader can tell a read-stage failure from a write-stage failure, and it returns that Fault, nothing being written to the log or the caller's connection after a failed sequence read so the caller's transaction is left open and untouched, under the caller's control to roll back
+    And on an int it applies the sequence into the envelope and proceeds
     And it invokes extract_auth and extract_meta to pull the auth and meta partitions from context
     And it hands all parts to build_event, which assembles and validates one immutable envelope, applying each return into the one value without any pure function mutating
     And on a build_event Fault for an empty required field it returns the Fault without writing, leaving the caller's transaction untouched

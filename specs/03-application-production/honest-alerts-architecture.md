@@ -551,7 +551,7 @@ A `client` code marks input the caller can correct; a `server` code marks a prog
 
 A successful `write_delivery` returns `{ok: true}` after inserting the row. It leaves the commit to the send transaction. On an `append_failed` Fault, `detail.message_id` is the generated message ID. On an `ack_append_failed` Fault, `detail.message_id` is the supplied message ID and `detail.observe` is the code of the append Fault returned by the emit seam.
 
-When the Alerts emit seam converts a raised append failure into `emit_seam_failed`, that result has category `server`. Its `detail.aggregate_id` and `detail.event_type` identify the attempted append, and `detail.detail` carries the exception text. An Observe Fault returned as a value passes through the seam unchanged.
+The Alerts emit seam is a thin pass-through: honest-observe's emit returns a Fault by value on any failure (including a missing event-log table) and never raises past the seam, so the seam returns honest-observe's Event or Fault unchanged, building no fault and converting nothing.
 
 ## 7. Message Lifecycle State Machine
 

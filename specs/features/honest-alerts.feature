@@ -450,8 +450,7 @@ Feature: honest-alerts — generated, one scenario per function (25 total)
     And conn is a standard DB-API connection (PEP 249), the injected honest-observe log connection; the alerts-owned tables and the event log are reached through the same conn, and run_send writes the delivery rows then appends alert.sent on that one conn and commits once, so the rows and the append land together or not at all
     And it is a terminus that does only the append; run_send invokes it for alert.sent and run_acknowledge for alert.acknowledged
     And an Observe Fault returned as a value is passed through unchanged
-    And if the Observe append raises at the boundary, it returns an emit_seam_failed server Fault with detail.aggregate_id and detail.event_type from the attempted append and the exception text in detail.detail
-    And that fault message explains that the event append failed and the event was not appended
+    And the seam is a thin pass-through that builds no fault and converts nothing, because honest-observe's emit returns a Fault by value on any failure (including a missing event-log table) and never raises past this seam; emit returns honest-observe's Event or Fault unchanged
 
   # hd: python/honest-alerts/honest-alerts-pure.hd::alert_tables_schema
   # spec: Honest Alerts §10b (as cited by the declaration)

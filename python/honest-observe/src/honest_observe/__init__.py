@@ -15,6 +15,7 @@ from honest_observe.emit import (
     emit,
     event_timestamp,
     insert_in_transaction,
+    is_sequence_read_failed,
     new_event_id,
     next_sequence,
     run_append_in_transaction,
