@@ -54,6 +54,16 @@ This opens doors that are closed without event sourcing:
 - Log retention policy — operator concern, not framework concern
 - Security of the event log — honest-auth concern
 
+### 1.3 Implementation status: deferred units, the read path, and the schema path
+
+This spec keeps every API commitment below. Some of the functions it declares are deferred implementation units: the API stays on the record as a commitment, and the implementation is built once a real production path reaches the function. A test that calls a function is not a production path, so a function reached only by its conformance tests stays deferred until a production caller, a door, an entry, or an orchestrator that invokes it is declared.
+
+The deferred units are: `request_canonical` (section 4.6), `declare_projection`, `build_snapshot`, `resume_from_snapshot` (section 6), `otel_signal` (section 7), `compute_metric`, `threshold_projection`, `evaluate_threshold` (section 8), `hlc_send`, `hlc_receive`, `fold_identity_claims`, `resolve_identity` (section 8c). Their sections below remain the API this module commits to; the declaration carries each one again when its production path is declared.
+
+`apply_projection` and its internal helper `matches` are not deferred. They stay built, because a persisted-projection read used by a production consumer reaches them: `read_projection` to `run_read_projection` to `apply_projection` to `matches`. That read path and its persisted-projection read are declared by that consumer, so `apply_projection` and `matches` have a production path even though the entry that heads it is declared elsewhere.
+
+`event_log_schema` stays a pure function and is not deferred. The orchestrators call it and hand its answer to the write boundaries rather than letting the boundaries read it: `run_emit` calls `event_log_schema` and passes the schema data into `append_event`, and `run_append_in_transaction` calls `event_log_schema` and passes the schema data into `insert_in_transaction`. Each write boundary takes the schema as a parameter and consumes the supplied table and columns, so `event_log_schema` has one production path that runs through both write paths and the boundaries stay thin.
+
 ---
 
 ## 2. The Event Envelope
@@ -190,7 +200,7 @@ meta = {
 `emit()` is the one function that writes events to the log. It is always called inside a chain link declared `boundary=True`.
 
 ```
-emit(event_type, aggregate_type, aggregate_id, payload, context, runtime) → Result
+emit(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn) → the appended Event, or a Fault
 ```
 
 **Parameters:**
@@ -201,37 +211,43 @@ emit(event_type, aggregate_type, aggregate_id, payload, context, runtime) → Re
 | `aggregate_type` | String | What kind of thing this event is about |
 | `aggregate_id` | String | Identifier of the specific thing |
 | `payload` | dict | Event-type-specific data |
-| `context` | dict | The current manifest. honest-observe extracts `auth` and `meta` from it using the configured field names. |
-| `runtime` | Runtime | The boundary's one collaborator — see below. |
+| `context` | dict | The current manifest. honest-observe extracts `auth` and `meta` from it with `extract_auth` and `extract_meta`. |
+| `event_version` | String | The schema version of this event, stated by the caller. |
+| `conn` | Connection | The injected event-log connection. `emit` reads the sequence on it and writes through `append_event`; it never imports persist. |
 
-**The `runtime` collaborator.** Everything `emit` cannot compute purely is reached through one injected object, never read from a global or a clock and never imported. It supplies the impure values — `event_id()`, `timestamp()`, `sequence(aggregate_id)` — the config — `version(event_type)`, `auth_fields`, `meta_fields` — and the **log writer**, `append(event)`. Injecting `append` is what keeps honest-observe a leaf above persist: observe is *stored by* persist but never *imports* it, so the dependency runs one way (persist → observe), with no cycle. It is also why `emit` is testable without a database — a stand-in runtime returns canned values and records what was appended.
+**No runtime collaborator.** Everything `emit` cannot compute purely it reaches through the module's own readers and the injected connection, never a global, never a clock, never an import of persist. The impure values come from the readers `new_event_id`, `event_timestamp`, and `next_sequence(aggregate_id, conn)`; the event-log table manifest from the pure `event_log_schema`; and the write from `append_event(event, schema, conn)`. `event_version` is stated by the caller. `auth` and `meta` are extracted from `context` by `extract_auth` and `extract_meta`. Passing `conn` rather than importing persist is what keeps honest-observe a leaf above persist: observe is *stored by* persist but never *imports* it, so the dependency runs one way (persist → observe), with no cycle, and `emit` is testable without a production database by handing it a connection to a test database.
 
 **Return:**
 
-`ok({ event_id: "..." })` on success. `err({ code: "emit_failed", ... })` if the log write fails, or the envelope's own validation fault if a required field is empty. The caller decides whether to propagate the fault.
+The appended `Event` on success. A `Fault` as data on failure: `emit_failed` when the sequence read fails (with a `sequence_read` stage marker in its detail) or the log append fails, or the envelope's own validation fault (`empty_required_field`) when a required field is empty. The fault is a bare union arm recognized by honest-type's `is_fault`, not an ok/err envelope. The caller decides whether to propagate it.
 
 **Algorithm:**
 
 ```
-FUNCTION emit(event_type, aggregate_type, aggregate_id, payload, context, runtime):   -- async
-    built ← build_event(                                  -- the pure assembly + validation (section 2)
-        event_type, runtime.version(event_type),
-        aggregate_type, aggregate_id, payload,
-        runtime.event_id(), runtime.timestamp(), runtime.sequence(aggregate_id),
-        auth = extract_auth(context, runtime.auth_fields),
-        meta = extract_meta(context, runtime.meta_fields),
+FUNCTION emit(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn):   -- async, via run_emit
+    event_id  ← new_event_id()
+    timestamp ← event_timestamp()
+    sequence  ← await next_sequence(aggregate_id, conn)          -- int | SequenceReadFailed
+    IF is_sequence_read_failed(sequence):                        -- the read stage failed; nothing is written
+        RETURN observe_fault("emit_failed",
+                             "the per-aggregate sequence read failed; nothing was written",
+                             { "stage": "sequence_read", "detail": sequence.detail })
+    built ← build_event(                                         -- the pure assembly + validation (section 2)
+        event_type, event_version, aggregate_type, aggregate_id, payload,
+        extract_auth(context), extract_meta(context),
+        event_id, timestamp, sequence,
     )
-    IF "err" IN built: RETURN built                       -- an empty required field; nothing is written
+    IF is_fault(built): RETURN built                             -- an empty required field; nothing is written
 
-    event ← built["ok"]
-    written ← await runtime.append(event)                 -- the one I/O step
-    IF "err" IN written:
-        RETURN err({ code: "emit_failed", category: "server",
-                     message: "Failed to append event to the log", detail: written["err"] })
-    RETURN ok({ event_id: event.event_id })
+    schema  ← event_log_schema()                                 -- the event-log table manifest
+    outcome ← await append_event(built, schema, conn)            -- the one I/O write; a WriteOutcome
+    IF NOT outcome.ok:
+        RETURN observe_fault("emit_failed",
+                             "the event-log append failed", { "detail": outcome.detail })
+    RETURN built
 ```
 
-`emit` is async because the append is I/O. It does not catch: `append` returns a Result, and `emit` threads it. The impure value generators (`event_id`, `timestamp`, `sequence`) are synchronous calls on the runtime; only the append is awaited.
+`emit` is async because the sequence read and the append are I/O. It does not raise and it does not catch: `next_sequence` reports a `SequenceReadFailed` arm and `append_event` reports a `WriteOutcome`, and `emit` turns either failure into an `emit_failed` Fault by return. `new_event_id` and `event_timestamp` are synchronous reader calls; `next_sequence` and `append_event` are awaited.
 
 **Usage in a chain link:**
 
@@ -248,10 +264,11 @@ async def record_order_placed(manifest):
             "currency":    manifest["currency"],
         },
         context         = manifest,
-        runtime         = observe_runtime,    // the injected boundary collaborator
+        event_version   = "1",
+        conn            = observe_conn,    // the injected event-log connection
     )
 
-    IF "err" IN result:
+    IF is_fault(result):
         RETURN result    // emit failure propagates up the chain
 
     RETURN ok(manifest)
@@ -265,7 +282,61 @@ async def record_order_placed(manifest):
 
 Sequence numbers are per-aggregate and always increasing. They fix the order within an aggregate without needing global locks. Two events with the same `aggregate_id` will have different sequence numbers. Two events with different `aggregate_ids` may have identical sequence numbers.
 
-Sequence numbers are supplied through the runtime's `sequence(aggregate_id)` — a per-aggregate counter the runtime owns (typically persist-backed). The implementation is language-idiomatic; the contract is that sequence numbers are unique and increasing within an aggregate. `emit` only calls it; it never owns the counter.
+Sequence numbers come from the `next_sequence` reader, which issues the per-aggregate read on the injected `conn`. On a clean read it returns the next number as a plain `int`; on a database failure it returns a `SequenceReadFailed` arm, catching at its own boundary so it builds no Fault and never raises, and the orchestrator turns that arm into an `emit_failed` or `append_failed` Fault with a `sequence_read` stage marker, writing nothing. The contract is that sequence numbers are unique and increasing within an aggregate. `emit` only calls it; it never owns the counter.
+
+### 3.3 Appending Inside the Caller's Transaction
+
+`emit()` owns its write. It writes through `append_event`, which commits on honest-observe's own path, so the event lands whether or not any caller transaction commits. That is exactly right for telemetry, and `emit` stays frozen for it: honest-persist calls `emit_internal` from inside `execute`, `apply`, and pool management, and those events must be recorded independently of any caller's work.
+
+Some callers need the opposite guarantee. When a caller writes its own rows and an event that must share their fate, the event has to land in the same transaction as the rows, so that both commit together or neither does. honest-alerts is the first such caller: its `run_send` writes delivery rows and an `alert.sent` event that is the read-path source of truth for the mailbox, and a committed event beside rolled-back rows (or the reverse) is a split state the mailbox cannot recover from.
+
+For that case honest-observe exposes a second writer. It appends one event on a connection the caller already holds, inside the transaction the caller already opened, and it does not commit. Commit and rollback stay with the caller.
+
+The second writer is `append_in_transaction`, a peer of `emit` and not a replacement: the name must not read as a variant of `emit` that quietly commits.
+
+```
+append_in_transaction(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn) → the appended Event, or a Fault
+```
+
+**Parameters:** the same `event_type`, `aggregate_type`, `aggregate_id`, `payload`, `context`, and `event_version` as `emit`, plus:
+
+| Parameter | Type | Description |
+|---|---|---|
+| `conn` | Connection | The caller's DB-API connection, already inside an open transaction. The sequence is read on it and the event is inserted on it, left uncommitted. |
+
+**Return:** the appended `Event` on success, or a `Fault` as data: `append_failed` when the sequence read fails (with a `sequence_read` stage marker in its detail) or the insert reports or raises a failure, or the envelope's own validation fault when a required field is empty. It never commits and never rolls back. A returned `Fault` leaves the caller's transaction open and untouched for the caller to roll back. A returned `Event` sits in the caller's transaction, uncommitted, for the caller to commit together with its own rows.
+
+**Algorithm:**
+
+```
+FUNCTION append_in_transaction(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn):   -- async, via run_append_in_transaction
+    event_id  ← new_event_id()
+    timestamp ← event_timestamp()
+    sequence  ← await next_sequence(aggregate_id, conn)          -- on the caller's conn; int | SequenceReadFailed
+    IF is_sequence_read_failed(sequence):                        -- the read stage failed; nothing written, caller's txn untouched
+        RETURN observe_fault("append_failed",
+                             "the per-aggregate sequence read failed; nothing was written",
+                             { "stage": "sequence_read", "detail": sequence.detail })
+    built ← build_event(                                         -- the SAME pure assembly and validation as emit (section 2)
+        event_type, event_version, aggregate_type, aggregate_id, payload,
+        extract_auth(context), extract_meta(context),
+        event_id, timestamp, sequence,
+    )
+    IF is_fault(built): RETURN built                             -- an empty required field; nothing is written
+
+    schema  ← event_log_schema()                                 -- the event-log table manifest
+    outcome ← await insert_in_transaction(built, schema, conn)   -- one INSERT on conn, NO commit; a WriteOutcome
+    IF NOT outcome.ok:
+        RETURN observe_fault("append_failed",
+                             "the transactional insert on the caller's connection failed", { "detail": outcome.detail })
+    RETURN built
+```
+
+It builds the exact same envelope as `emit`, through the same `build_event`, so an event written this way is indistinguishable in the log from one `emit` wrote. The only difference is who owns the commit.
+
+**One database.** This atomicity holds only when the event log and the caller's own tables live in the same database, reached through the one `conn`. An event log in a separate database cannot share a transaction with the caller's rows, and the guarantee above would be a false promise. The caller is responsible for giving a `conn` whose transaction spans both, and states that requirement in its own spec (honest-alerts requires its event log and alerts tables to share one database).
+
+**emit() is unchanged.** `emit` keeps its frozen contract for persist's telemetry: it owns its write through `append_event` and commits on observe's own path. `append_in_transaction` is a second, additive boundary, never a change to `emit`.
 
 ---
 
@@ -569,7 +640,7 @@ payload: {
 }
 ```
 
-The proof event is emitted through the injected runtime (section 3), exactly as any other `emit`: honest-test does not import honest-observe; the conformance runner wires `emit` in, and a pure local run with no runtime injected emits nothing. Because every function carries at least one gherkin (HC-P009) and the run emits a proof event per function, the proof events form a complete, gap-free **requirement → proof → result** matrix. It is read with the same tools as the runtime log (section 9). The function-point measure (honest-gherkin §9.2) is the function count, not a tally of these events; coverage is the projection over them — count the `hf.proof.checked` events, partition `proved` from `failed`.
+The proof event is emitted through `emit` with an injected connection (section 3), exactly as any other `emit`: honest-test does not import honest-observe; the conformance runner wires `emit` in, and a pure local run with no connection injected emits nothing. Because every function carries at least one gherkin (HC-P009) and the run emits a proof event per function, the proof events form a complete, gap-free **requirement → proof → result** matrix. It is read with the same tools as the runtime log (section 9). The function-point measure (honest-gherkin §9.2) is the function count, not a tally of these events; coverage is the projection over them — count the `hf.proof.checked` events, partition `proved` from `failed`.
 
 ---
 
@@ -884,7 +955,7 @@ These attributes extend OTel with honest-framework-specific measurements. They a
 
 ### 7.4 OTel Integration Hooks
 
-honest-observe produces OTel signals as pure data: `otel_signal` (section 7.1) projects each `hf.*` event to its signal kind and its semantic-convention attributes. Installing an SDK exporter and running the export loop is boundary I/O — reached through an injected exporter exactly as `emit` reaches the log through an injected runtime — so the install hook lives at the spoke's application boundary, not in observe's pure core; observe never imports the OpenTelemetry SDK. The boundary exposes a hook that wires a configured exporter to the projection and ships each signal through it:
+honest-observe produces OTel signals as pure data: `otel_signal` (section 7.1) projects each `hf.*` event to its signal kind and its semantic-convention attributes. Installing an SDK exporter and running the export loop is boundary I/O — reached through an injected exporter exactly as `emit` reaches the log through its injected connection — so the install hook lives at the spoke's application boundary, not in observe's pure core; observe never imports the OpenTelemetry SDK. The boundary exposes a hook that wires a configured exporter to the projection and ships each signal through it:
 
 **Python (honest-py):**
 

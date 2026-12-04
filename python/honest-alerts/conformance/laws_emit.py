@@ -25,7 +25,6 @@ the emitted event_type, aggregate_id and JSON payload. The returned Event's own 
 to concrete literals, which a `return None` stub cannot satisfy.
 """
 import json
-import re
 import sqlite3
 
 import honest_observe as HO
@@ -164,15 +163,18 @@ async def probe_emit_passes_through_a_failed_append():
 
 
 async def probe_emit_returns_a_fault_when_the_log_is_missing():
-    """A raised append error travels to the caller as a Fault."""
+    """A missing event-log table is a thin pass-through: the seam builds no fault and converts nothing.
+    honest-observe's emit returns its own emit_failed Fault BY VALUE (its next_sequence catches the
+    OperationalError and returns the read-failed arm, so run_emit builds a sequence_read-stage Fault),
+    never raising past the seam; the alerts emit returns that honest-observe Fault unchanged -- code
+    emit_failed (honest-observe's passed-through code, not an alerts-built one) and detail["stage"] == "sequence_read"."""
+    # The same missing-log fixture: a real in-memory sqlite connection inside an OPEN transaction with
+    # NO event-log table. No raise is expected or caught; honest-observe folds the missing table into a
+    # Fault value.
     conn = sqlite3.connect(":memory:")
+    conn.isolation_level = None
+    conn.execute("BEGIN")
     try:
-        try:
-            await HO.emit(_EVENT_TYPE, _AGGREGATE_TYPE, _AGGREGATE_ID, _PAYLOAD, _CONTEXT, _EVENT_VERSION, conn)
-        except sqlite3.OperationalError as raised:
-            reason = str(raised)
-        else:
-            return ["fixture did not cause the expected raised SQLite append failure"]
         returned = await emit(
             _EVENT_TYPE,
             _AGGREGATE_TYPE,
@@ -187,28 +189,17 @@ async def probe_emit_returns_a_fault_when_the_log_is_missing():
         conn.close()
 
     failures = []
-    if (
-        not isinstance(returned, dict)
-        or returned.get("is_err") is not True
-        or returned.get("category") != "server"
-        or returned.get("code") != "emit_seam_failed"
-    ):
-        failures.append(f"emit returned {returned!r}, expected an emit_seam_failed server Fault for a missing log")
+    # It does NOT raise (the call above returned), and the value is honest-observe's own Fault arm,
+    # recognized by honest-type's is_fault off the reserved is_err tag -- passed through unchanged with
+    # honest-observe's passed-through code emit_failed, not an alerts-built code.
+    if not isinstance(returned, dict) or returned.get("is_err") is not True:
+        failures.append(f"emit returned {returned!r}, expected honest-observe's Fault arm passed through unchanged")
+    elif returned.get("code") != "emit_failed":
+        failures.append(f"emit returned code={returned.get('code')!r}, expected honest-observe's 'emit_failed' passed through unchanged")
     else:
         detail = returned.get("detail")
-        expected = {"aggregate_id": _AGGREGATE_ID, "event_type": _EVENT_TYPE, "detail": reason}
-        if detail != expected:
-            failures.append(f"emit Fault detail was {detail!r}, expected {expected!r}")
-        message = returned.get("message")
-        if not isinstance(message, str) or not (
-            re.search(r"\b(?:fail\w*|rais\w*|reject\w*|refus\w*|errors?)\b", message, re.I)
-            and re.search(
-                r"\b(?:not|never|no|nothing|wasn't|didn't)\b[^.;!?]*\b(?:append\w*|record\w*|writ\w*)\b",
-                message,
-                re.I,
-            )
-        ):
-            failures.append(f"emit Fault must explain the failed append and that no event was written, got {message!r}")
+        if not isinstance(detail, dict) or detail.get("stage") != "sequence_read":
+            failures.append(f"emit Fault detail was {detail!r}, expected the honest-observe read-stage marker detail['stage'] == 'sequence_read'")
     if tables:
         failures.append(f"emit created unexpected tables on the connection without a log: {tables!r}")
     return failures
