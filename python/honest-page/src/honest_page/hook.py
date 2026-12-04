@@ -9,7 +9,6 @@ stream's source table. honest-page names no custom module: the registering modul
 own declaration, so the page contract stays fixed as modules are added.
 """
 
-from honest_type import link
 
 # The surface registry (§2.1): each required surface and the slot its registered source's markup lands
 # in. The order and membership mirror the PageSurfaces block in honest-page.hd.
@@ -33,7 +32,6 @@ def surface_slot(surface_id):
     return {surface_id: None, **_SURFACE_SLOTS}[surface_id]
 
 
-@link(boundary=True)
 def register_source(slot, event_type, source):
     """Register a source on the stream (§4.5): commit it against its slot on the alert stream's source
     table. The one HTTP write of the hook; returns the registration it committed."""
@@ -49,7 +47,6 @@ def attach(surface_id, event_type, source):
     return register_source(slot, event_type, source)
 
 
-@link(boundary=True)
 def attach_stream(surface_id, event_type, source):
     """The hook door (§4.5): a module registers its own SSE source against one declared surface. Hands
     off to attach, which resolves the surface and registers the source without honest-page naming that

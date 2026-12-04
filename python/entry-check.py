@@ -25,6 +25,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent
 IMPORT_CALLSITE = re.compile(r"^import\s+([a-z_][a-z0-9_]*)$")
 EXPORT_CALLSITE = re.compile(r"^export\s+([a-z_][a-z0-9_]*)$")
+INTERNAL_CALLSITE = re.compile(r"^internal ([a-zA-Z_][a-zA-Z0-9_]*(?:-[a-zA-Z0-9_]+)*)$")
 # Persist §§7.4–7.5 make the executors internal. Keep the published legacy
 # bindings visible while that public API is reconciled with the spec.
 PERSIST_EXECUTOR_ENTRIES = {"execute", "execute_one", "execute_scalar", "execute_many", "transaction"}
@@ -97,6 +98,15 @@ def findings(declarations) -> list:
         reached = imported_names(package)
         for entry in entries:
             callsite, target = entry["callsite"], entry["target"]
+            internal = INTERNAL_CALLSITE.fullmatch(callsite)
+            if internal:
+                sibling = internal.group(1)
+                if (roles.get(target) != "fn" or sibling == module
+                        or not any(other_package == package and other_module == sibling
+                                   for other_package, other_module, _, _ in declarations)):
+                    out.append(f"  FALSE {package} [{module}]: entry {callsite!r} -> {target} needs a "
+                               "plain pure target and a named sibling declaration.")
+                continue
             export = EXPORT_CALLSITE.fullmatch(callsite.strip())
             if export:
                 boundaryless = all(role == "fn" for role in roles.values())
@@ -161,6 +171,7 @@ def arrivals(declarations) -> list:
             # the pure-library case: a module with boundaries may still publish a pure import edge,
             # and the edge role is where the author put that on the record.
             if (role is None or role in ("boundary_in", "reader", "edge")
+                    or (role == "fn" and INTERNAL_CALLSITE.fullmatch(entry["callsite"]))
                     or legacy_persist_executor(package, module, entry["callsite"], target, role)):
                 continue
             kind = ("an orchestrator, so the door the world should arrive at is missing"

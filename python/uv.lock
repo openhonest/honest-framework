@@ -255,14 +255,12 @@ version = "0.1.0"
 source = { editable = "honest-page" }
 dependencies = [
     { name = "fastapi" },
-    { name = "honest-type" },
     { name = "jinja2" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.110" },
-    { name = "honest-type", editable = "honest-type" },
     { name = "jinja2", specifier = ">=3" },
 ]
 

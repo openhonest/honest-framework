@@ -781,12 +781,29 @@ A cross-module coupling is one of two kinds, and the declaration states which. A
 
 HC-REF012, general form: for each workspace module a module's manifest depends on, the declaration must name at least one declared coupling onto it, a side-effect seam or a pure dependency. A manifest dependency on a workspace module the declaration names neither onto is the fault. A dependency on a package outside the workspace is untouched, the way HC-REF008 leaves a world target alone: it names no module in view, so there is no coupling to hold it to.
 
-For a pure dependency the checker verifies the named target is callable under the framework rules, not merely named. The target must be a pure function the target module publishes as a way in: a declared `fn` the target module exposes through a valid `entry` or `export`, the same published-pure-function evidence HC-REF007 and the entry checker already resolve. This explicit publication is required of every module, a boundaryless library included. A boundaryless library still has internal helpers an outside module must not reach, so declaring no boundary does not publish its whole surface, and a function a boundaryless module names with no entry and no export is interior and not callable. The target must not be a side-effecting function, because a side-effect target is a seam and not a pure dependency; must not be `edge`, because that role is retired and names no new surface; and must not be a private or interior function no entry reaches, because a pure dependency onto an unexported interior function is the same reach into the core HC-REF007 refuses for a seam. An unresolved target, or a target of any of those disallowed kinds, provides no dependency evidence and does not satisfy the manifest dependency.
+A same-distribution sibling pure dependency needs no entry or export, because the `pure_call` is itself the declared coupling. Adam ruled on 2026-12-03, deciding between two ways of admitting a sibling, an internal entry on the target (call it `a`) and the sibling `pure_call` standing on its own (call it `b`): "a is a sham, b is honest." A `pure_call` from one module to a sibling module in the same distribution counts as its own declared coupling and needs no extra entry or export on the target. Every other condition stays exactly as before: the target exists, is a plain pure `fn` with no side effects, and is not the retired `edge` role.
+
+Same distribution is defined from how the tree encodes it, and stated exactly: two modules are in the same distribution when BOTH conditions hold — their `.hd` files sit in the same directory `python/<dist>/` (the parent directory of each module's `.hd` path in the `paths` map is equal), AND that shared parent directory holds a `pyproject.toml`, making it a real distribution root. Sharing a parent directory is necessary but not sufficient: a directory with no `pyproject.toml` is not a distribution, so two `.hd` files that merely share such a directory are not siblings, and the strict cross-distribution path below applies to a `pure_call` between them. The presence of the `pyproject.toml` is read from the filesystem — a directory existence check for the file — and because that is a world read it is performed by a declared reader at the boundary, `read_pyproject_dirs`, never inside the pure callability predicate. The gate already opens each module's `pyproject.toml` to build `manifest_deps`; the same boundary classifies each `.hd` parent directory through `read_pyproject_dirs` into the set of directories that hold a `pyproject.toml` (the distribution roots, `dist_roots`) and hands that set in as data, exactly as it hands in `manifest_deps`. The pure predicate then decides same-distribution siblinghood from `paths` and `dist_roots` alone, touching no filesystem. This is the same shared-directory-plus-`pyproject.toml` identity `distribution_pure_dependencies` uses as the caller-distribution identity. honest-alerts (`python/honest-alerts/honest-alerts.hd`) and honest-alerts-pure (`python/honest-alerts/honest-alerts-pure.hd`) share `python/honest-alerts/`, and that directory holds the distribution's `pyproject.toml`, so they are siblings in one distribution and a `pure_call` between them is callable with no entry or export. honest-observe (`python/honest-observe/`) and honest-type (`python/honest-type/`) sit in different directories, so they are in different distributions and a `pure_call` across them keeps the strict publication requirement below. Two `.hd` files that happened to share a directory with no `pyproject.toml` would likewise fall to the strict path, because that directory is no distribution root.
+
+For a pure dependency the checker verifies the named target is callable under the framework rules, not merely named. Four conditions hold in every case, same distribution or not: the target module is in view; it declares a function of the target name; that function is the plain pure `fn` role, not `boundary_in`, `boundary_out`, `orchestrator` or `reader`, and never the retired `edge` role, which names no new surface; and that function declares no side effect, because a side-effecting target is a seam and not a pure dependency. An unresolved target, or a target failing any of those four, provides no dependency evidence and does not satisfy the manifest dependency.
+
+The publication condition then splits on distribution. When the caller and the target are siblings in the same distribution (their `.hd` paths share the same parent directory AND that directory holds a `pyproject.toml`, so it is in `dist_roots`, the test above), the target is callable with no entry and no export: the `pure_call` is itself the declared coupling, so the four conditions are all that is checked. When the caller and the target are in different distributions — their `.hd` paths have different parent directories, either path is unknown, or their shared parent directory holds no `pyproject.toml` so it is not a distribution root — the strict publication requirement is unchanged: the target must be a pure function the target module publishes as a way in, a declared `fn` the target module exposes through a non-internal `entry` or an `export`, the same published-pure-function evidence HC-REF007 and the entry checker already resolve. An `entry` whose callsite is `internal <caller>` does not count: it is an internal grant that publishes the target only to its named sibling caller inside the same module or distribution (option `a` of the 2026-12-03 ruling, the sham), so it is publication for that named sibling alone and never for an outside caller in a different distribution. Strict cross-distribution publication therefore means exactly one of three things: a non-internal `entry` naming the target, an exports entry, or an `__all__` export; an internal `entry` is none of them for an outside cross-distribution caller. This explicit cross-distribution publication is required of every module, a boundaryless library included. A boundaryless library still has internal helpers another distribution must not reach, so declaring no boundary does not publish its whole surface across a distribution boundary, and a function a boundaryless module names with no non-internal entry and no export is interior and not callable from another distribution. A cross-distribution target that is a private or interior function, or a function reached only by an internal entry, is refused here, because a pure dependency onto an unexported interior function is the same reach into the core HC-REF007 refuses for a seam.
+
+honest-observe's `pure_call` onto honest-type's `is_fault` is the cross-distribution case: honest-observe (`python/honest-observe/`) and honest-type (`python/honest-type/`) sit in different directories, so the strict publication requirement applies and the call resolves through honest-type's entry publishing `is_fault` (`entry "import honest_type" -> is_fault`), not because the two modules are siblings.
 
 The manifest is a second input the rule reads beside the declarations, the same set of workspace module names HC-REF006 through HC-REF011 resolve against.
 
+The pyproject-presence read is a filesystem read, so it is a declared READER at the boundary, not a step inside the pure predicate. The gate calls it before `check_seams`, the same boundary at which it reads each module's `pyproject.toml` to build `manifest_deps`, and hands the resulting set in as data:
+
 ```
-FUNCTION check_ref012(module, declarations, workspace_module_names, path):
+// READER (boundary, side effect: reads "file"). The one declared owner of the pyproject-presence read.
+READER read_pyproject_dirs(dirs):                              // dirs: the .hd parent directories to classify
+    RETURN { d FOR d IN dirs IF file_exists(join(d, "pyproject.toml")) }   // dist_roots: the distribution roots
+
+// At the boundary the gate builds dist_roots once and threads it in as data, beside manifest_deps:
+dist_roots ← read_pyproject_dirs({ parent_dir(paths[m]) FOR m IN declarations })
+
+FUNCTION check_ref012(module, declarations, workspace_module_names, path, paths, dist_roots):
     seam_modules     ← { side.module_name
                          FOR function IN module.functions
                          FOR side IN function.side_effects
@@ -794,7 +811,7 @@ FUNCTION check_ref012(module, declarations, workspace_module_names, path):
     pure_dep_modules ← { module_before_dot(call)
                          FOR function IN module.functions
                          FOR call IN function.pure_calls           // the "<module>.<function>" annotations (honest-design IR Function.pure_calls)
-                         IF pure_target_is_callable(call, declarations) }
+                         IF pure_target_is_callable(call, declarations, module.name, paths, dist_roots) }
     satisfied ← seam_modules UNION pure_dep_modules
     FOR EACH dependency IN module.manifest_dependencies:
         IF dependency NOT IN workspace_module_names THEN CONTINUE   // external package, no coupling to hold it to
@@ -804,18 +821,27 @@ FUNCTION check_ref012(module, declarations, workspace_module_names, path):
                 f"onto it. Name it as a side-effect seam '{dependency}.<door>' if the call touches the world, "
                 f"or as a pure dependency '{dependency}.<function>' with a pure_call if the call is pure.")
 
-FUNCTION pure_target_is_callable(call, declarations):
+FUNCTION pure_target_is_callable(call, declarations, caller, paths, dist_roots):      // PURE: reads data only, no filesystem
     // call is the string "<module>.<function>": split once on the dot into module and function.
-    // The target module must be in view and must publish the function as a pure way in, a declared
-    // fn reached by a valid entry or export, not side-effecting, not edge, not an unexported
-    // interior function.
+    // The target must be a plain pure fn with no side effects, not edge. Publication then
+    // depends on distribution: a same-distribution sibling needs no entry or export (the
+    // pure_call is itself the coupling); a cross-distribution target must be published through
+    // a non-internal entry or an export, not an unexported interior function and not an internal
+    // entry (an "internal <caller>" grant publishes only to its named sibling inside the same
+    // distribution, option a of the ruling, the sham, so it is no publication for an outside
+    // cross-distribution caller). dist_roots is handed in as data (read by read_pyproject_dirs
+    // at the boundary); this predicate performs no filesystem read.
     (target_module, target_fn) ← split_once(call, ".")
     IF target_module NOT IN declarations: RETURN FALSE
     fn ← declarations[target_module].function(target_fn)
-    RETURN fn EXISTS
-       AND fn.role IS "fn"
-       AND fn.side_effects IS EMPTY
-       AND published_as_entry_or_export(fn, declarations[target_module])
+    IF NOT (fn EXISTS AND fn.role IS "fn" AND fn.side_effects IS EMPTY): RETURN FALSE
+    // same distribution := both .hd paths known, sharing one parent directory, AND that
+    // directory is a distribution root (holds a pyproject.toml, so it is in dist_roots)
+    IF caller IN paths AND target_module IN paths
+       AND parent_dir(paths[caller]) IS parent_dir(paths[target_module])
+       AND parent_dir(paths[caller]) IN dist_roots:
+        RETURN TRUE                                            // sibling: pure_call is the coupling
+    RETURN published_as_noninternal_entry_or_export(fn, declarations[target_module])  // cross-distribution (incl. no pyproject.toml): strict, internal entry does not count
 ```
 
 It fails the build, where HC-REF009 only asks. A manifest dependency is a definite coupling, not a resource two modules might share by chance, so an undeclared coupling onto it is a fault the gate refuses rather than a question the reader answers.

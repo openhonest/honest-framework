@@ -28,6 +28,7 @@ def probe_check_ref012_parse_deferral():
         declarations={module["name"]: module for module in modules},
         paths=_PATHS,
         manifest_deps={"checklike": ["parselike"]},
+        dist_roots={"packages/checklike", "packages/parselike"},
         in_scope=["checklike"],
     )
     ref012 = [

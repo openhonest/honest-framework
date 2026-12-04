@@ -61,6 +61,7 @@ module feature_gen
     note "reads the .hd file through honest-design's read_hd and returns its first declared module, or a fault when the file is malformed or declares no module"
 
   boundary_out fn write_feature : (feature_path: str, text: str) -> bool side_effect writes "file:feature"
+    note "Writes the generated text to the requested feature path, replacing its previous contents. Returns true after the write completes."
 
   # ---- the orchestrator ----
 
@@ -70,6 +71,7 @@ module feature_gen
   # ---- the door ----
 
   boundary_in fn run : (hd_path: str, feature_path: str) -> bool | Fault invokes generate_feature
+    note "Receives the input declaration path and output feature path from the command line. Passes both to generate_feature and returns its success or fault unchanged."
 
   chain generating = run -> generate_feature
 

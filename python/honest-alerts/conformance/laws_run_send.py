@@ -57,6 +57,7 @@ The .hd signature is run_send(message_type, recipient, payload, opts, context, c
 import asyncio
 import json
 import sqlite3
+import uuid
 
 import honest_observe as HO
 
@@ -443,10 +444,20 @@ def probe_run_send():
         if not case["expect_fault"]:
             event_log = HO.event_log_schema()["table"]
             rows = conn.execute(
-                f"SELECT payload FROM {event_log} WHERE event_type = ?", ("alert.sent",)
+                f"SELECT aggregate_id, payload FROM {event_log} WHERE event_type = ?", ("alert.sent",)
             ).fetchall()
-            for (payload_text,) in rows:
+            for aggregate_id, payload_text in rows:
                 payload = json.loads(payload_text)
+                message_id = payload.get("message_id")
+                try:
+                    parsed_id = uuid.UUID(message_id)
+                except (ValueError, TypeError, AttributeError) as exc:
+                    bad.append(f"alert.sent payload must carry a UUID v7 message ID: {exc}")
+                else:
+                    if parsed_id.version != 7 or str(parsed_id) != message_id:
+                        bad.append(f"alert.sent message ID must be canonical UUID v7 text, got {message_id!r}")
+                if aggregate_id != message_id:
+                    bad.append("the alert.sent aggregate and payload must share the message ID")
                 if payload.get("reply_required") is not False:
                     bad.append(f"alert.sent payload must carry reply_required False, got {payload!r}")
 

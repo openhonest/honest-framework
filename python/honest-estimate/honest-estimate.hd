@@ -1,31 +1,10 @@
-# honest-estimate declared in .hd — deductive SIZE from the .hd contract boundary. The three size
-# readings of §6.1 (COSMIC CFP, VFP breadth, and bits of case-distinction) are read off the declaration,
-# before code exists. Pure over the IR; read_hd is the one (pure) boundary.
-
 module honest-estimate
-
   layer tooling
-
-  type Vfp = {
-    total: int
-    ifpug_countable: int
-    beyond_ifpug_internal: int
-    internal_share_ratio: float
-    under_declared: bool
-  }
-
-  type OpenFlag = {
-    process: str
-    param: str
-    type: str
-  }
-
-  type Depth = {
-    bits: float
-    cases: int
-    open_flags: list<OpenFlag>
-  }
-
+  note "Read the supplied declaration through honest-design and return size or a full estimate."
+  inputs = { "honest-design": "The document or parse fault returned by the declaration reader" }
+  type Result = foreign "honest-design-result" note "The result envelope carrying a value or a fault."
+  type Vfp = foreign "honest-estimate-pure" note "The breadth measurement."
+  type OpenFlag = foreign "honest-estimate-pure" note "An open vocabulary encountered in the depth measurement."
   type SizeReport = {
     cosmic_cfp: int
     vfp: Vfp
@@ -33,28 +12,26 @@ module honest-estimate
     case_count: int
     open_vocab_flags: list<OpenFlag>
     cfp_certified: bool
-  }
+  } note "The three deductive measurements and their accompanying evidence."
 
-  set work_classes = { "assembly", "port", "specified", "exploratory" }
+  type SizeResult = {
+    ok: SizeReport
+    err: Fault
+  } note "A size measurement or a parse or measurement fault, never both."
 
-  vocabulary WorkClass = { work_classes }
-
-  fn elementary_processes : (module: dict<str, any>) -> list<str>
-
-  fn vfp : (module: dict<str, any>) -> Vfp
-
-  fn cfp : (module: dict<str, any>) -> int
-
-  fn depth : (module: dict<str, any>) -> Depth
-
-  fn size : (source: str) -> SizeReport
-
-  fn quality : (mutants_total: int, mutants_equivalent: int, escaped_defects: int, process_count: int) -> dict<str, any>
-
-  fn cost : (cosmic_cfp: int, case_count: int, work_class: WorkClass, rate_model: dict<str, any>) -> dict<str, any>
-
-  fn duration : (cosmic_cfp: int, rate_model: dict<str, any>) -> dict<str, any>
-
-  fn jones : (native: dict<str, any>, jones_constants: dict<str, any>) -> dict<str, any>
-
-  fn estimate : (source: str, rate_model: dict<str, any>, jones_constants: dict<str, any>, build_inputs: dict<str, any>) -> dict<str, any>
+  boundary_in fn size : (source: str) -> SizeResult invokes run_size
+    note "Accept declaration text and return the size measurement or the declaration fault."
+  boundary_in fn estimate : (source: str, rate_model: dict<str, any>, jones_constants: dict<str, any>, build_inputs: dict<str, any>) -> Result invokes run_estimate
+    note "Accept declaration text and calibration data, then return the estimate or declaration fault."
+  reader fn read_document : (source: str) -> Result side_effect reads "honest-design.read_hd"
+    note "Return honest-design's parse result for exactly the supplied declaration text."
+  orchestrator fn run_size : (source: str) -> SizeResult invokes read_document, size_document
+    note "Read the declaration once and pass the parse result to the size calculation."
+  orchestrator fn run_estimate : (source: str, rate_model: dict<str, any>, jones_constants: dict<str, any>, build_inputs: dict<str, any>) -> Result invokes read_document, size_document, _bits_per_process pure_call "honest-estimate-pure.cost" pure_call "honest-estimate-pure.duration" pure_call "honest-estimate-pure.quality" pure_call "honest-estimate-pure.jones" pure_call "honest-design-result.ok"
+    note "Read and size the declaration once, return any size fault unchanged, or assemble the calibrated and measured parts of the estimate."
+  fn size_document : (document: Result) -> SizeResult pure_call "honest-design-result.ok" pure_call "honest-design-result.err" pure_call "honest-design-result.fault" pure_call "honest-estimate-pure.cfp" pure_call "honest-estimate-pure.vfp" pure_call "honest-estimate-pure.depth"
+    note "Return any parse fault unchanged, refuse a document with no modules, or compute the size of the first module."
+  fn _bits_per_process : (report: SizeReport) -> float
+    note "Divide the measured bits by the counted processes, returning zero if there are none."
+  entry "export honest_estimate" -> size
+  entry "export honest_estimate" -> estimate

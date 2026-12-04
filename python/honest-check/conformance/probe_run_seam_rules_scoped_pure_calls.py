@@ -34,6 +34,7 @@ def probe_run_seam_rules_scoped_pure_calls():
         declarations={module["name"]: module for module in modules},
         paths=_PATHS,
         manifest_deps={"caller": ["utils", "world"]},
+        dist_roots={path.rsplit("/", 1)[0] for path in _PATHS.values()},
         in_scope=["caller"],
     )
     got = sorted(

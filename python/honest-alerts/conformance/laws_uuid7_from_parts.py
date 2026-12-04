@@ -1,5 +1,5 @@
 # scenario: uuid7_from_parts preserves the timestamp and entropy fields in canonical text
-# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::uuid7_from_parts -> feature=specs/features/honest-alerts.feature::uuid7_from_parts preserves the timestamp and entropy fields in canonical text
+# inherits: hd=python/honest-alerts/honest-alerts.hd::uuid7_from_parts -> feature=specs/features/honest-alerts.feature::uuid7_from_parts preserves the timestamp and entropy fields in canonical text
 from honest_alerts.pure import uuid7_from_parts
 
 _CASES = [

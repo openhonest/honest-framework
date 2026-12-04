@@ -65,6 +65,7 @@ import glob, os, re, sys, tomllib
 from pathlib import Path
 from honest_design import read_hd
 from honest_check import check_seams
+from honest_check.integration_rules import read_pyproject_dirs
 
 targets = set(os.environ.get("HD_TARGETS", "").split())
 declarations = {}
@@ -94,7 +95,12 @@ for path in sorted(glob.glob("honest-*/honest-*.hd")):
 
 # Resolve against the whole workspace and report findings for affected modules.
 in_scope = sorted(name for name in declarations if not targets or paths[name].split("/")[0] in targets)
-findings = check_seams(declarations, paths, manifest_deps, in_scope)
+# Distribution roots: each module's .hd parent directory that holds a pyproject.toml,
+# classified once at this boundary through the declared reader and handed to check_seams as
+# data, so a same-distribution sibling pure_call resolves with no entry or export (HC-REF012,
+# Adam's 2026-12-03 ruling); a shared directory without a pyproject.toml stays on the strict path.
+dist_roots = read_pyproject_dirs(sorted({os.path.dirname(path) for path in paths.values()}))
+findings = check_seams(declarations, paths, manifest_deps, dist_roots, in_scope)
 deferred = 0
 unresolved = 0
 for d in findings:

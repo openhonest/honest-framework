@@ -13,7 +13,6 @@ import json
 from urllib.parse import parse_qsl
 
 from fastapi import Request
-from honest_type import link
 
 
 # §6 context defaults. Every context variable is optional: a handler may pass none of them and the
@@ -71,7 +70,6 @@ def build_home(page_title):
     return page_context(page_title)
 
 
-@link(boundary=True)
 async def intake(request: Request, call_next):
     """The intake door (§10.3): classify what the request carries once, and hand the interior one
     manifest. Installed before every route, so each route reads `request.state.manifest` already
@@ -87,7 +85,6 @@ async def intake(request: Request, call_next):
     return response
 
 
-@link(boundary=True)
 def index(request: Request):
     """The home door (§10.2): a full page. It hands the title to build_home and renders page.html,
     which extends base.html. The request goes to the template response first, and the §6 context
@@ -96,7 +93,6 @@ def index(request: Request):
     return request.app.state.templates.TemplateResponse(request, "page.html", context)
 
 
-@link(boundary=True)
 def search(request: Request):
     """The search door (§10.2): a fragment. It hands the manifest intake placed on the request to
     run_search and renders search_results.html, which does not extend base.html — it carries no

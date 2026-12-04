@@ -20,6 +20,7 @@ def probe_check_seams_pure_dependency_failed():
         declarations={module["name"]: module for module in modules},
         paths=_PATHS,
         manifest_deps={"owner": ["world"]},
+        dist_roots={"packages/owner", "packages/world"},
         in_scope=["owner"],
     )
     findings = sorted(

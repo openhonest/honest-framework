@@ -77,7 +77,7 @@ Feature: honest-alerts — generated, one scenario per function (25 total)
     Given message_type: str and recipient: ActorRef and payload: dict<str, any> and opts: SendOpts and context: dict<str, any> and conn: any
     When run_send is called
     Then it runs the send path and is the single mutator of the message and the delivery records
-    And it pulls the fresh id with new_message_id and the clock with now, reads the registered-types record with read_registered_type, extracts the controlled fields from opts, and hands them with message_type, recipient, payload, the sender (from context) and that RegisteredType to build_message, which assembles and validates one immutable Message
+    And it obtains the message ID parts from new_message_id, assembles the UUID v7 message ID with uuid7_from_parts, obtains the send time from now, reads the registered-types record with read_registered_type, extracts the controlled fields from opts, and hands them with message_type, recipient, payload, the sender (from context) and that RegisteredType to build_message, which assembles and validates one immutable Message
     And a message_type that was never registered (read_registered_type answers NOTHING), a message_version outside the registered closed set for its type, or a malformed termination comes back from build_message as a client Fault, which it returns without writing
     And it pulls the matching routes with read_routes and hands the message and routes to supervise, the pure core that returns a DeliveryPlan
     And it writes each Delivery in the plan through write_delivery and emits alert.sent through the emit seam with the Message as payload and the message_id as aggregate_id
@@ -141,7 +141,7 @@ Feature: honest-alerts — generated, one scenario per function (25 total)
     Given message_type: str and recipient: ActorRef and payload: dict<str, any> and opts: SendOpts and sender: ActorRef and message_id: str and sent_at: int and reply_required: bool and registered: RegisteredType | NOTHING
     When build_message is called
     Then it assembles one immutable Message from its already-computed parts and validates it, returning the Message or a Fault, a pure constructor that reads no clock, random source or database
-    And the impure parts message_id (from new_message_id) and sent_at (from now), the sender (from context) and reply_required (false for send, true for send_and_wait) are passed in
+    And the message_id assembled by uuid7_from_parts, the sent_at read by now, the sender (from context) and reply_required (false for send, true for send_and_wait) are passed in
     And it reads the controlled fields out of opts (message_version, subject_label_id, body_label_id, channel, dom_surface, dom_target, reply_options, termination, ack_scope) and places each into the Message
     And a registered of NOTHING (the message_type was never registered), or a message_version that is not a member of registered.message_versions, returns a client Fault via alerts_fault
     And a termination whose fields do not match its condition returns a client Fault via alerts_fault
@@ -361,14 +361,11 @@ Feature: honest-alerts — generated, one scenario per function (25 total)
   Scenario: new_message_id
     Given no parameters
     When new_message_id is called
-    Then it returns one fresh UUID v7 with the clock reading preserved in its leading Unix-millisecond timestamp field
-    And it reads the clock for the timestamp and random for the random bits
-    And its 12-bit rand_a and 62-bit rand_b fields carry random data in the UUID v7 layout
-    And its clock read is distinct from the message time supplied by now
-    And run_send invokes it and applies its answer into the message under construction, so the id is assigned in one place
-    And it is a reader, not a pure fn, because a fresh id is a read of the world: made pure it would be a hidden non-deterministic call, the leak the reader role exists to surface
+    Then it returns MessageIdParts containing the UTC Unix epoch milliseconds as unix_ms
+    And random_a and random_b contain the unsigned values of the two-byte and eight-byte entropy samples, respectively
+    And the message ID timestamp is supplied separately from the send time returned by now
 
-  # hd: python/honest-alerts/honest-alerts-pure.hd::uuid7_from_parts
+  # hd: python/honest-alerts/honest-alerts.hd::uuid7_from_parts
   # spec: Honest Alerts §3.1; RFC 9562 §5.7
   Scenario: uuid7_from_parts preserves the timestamp and entropy fields in canonical text
     Given unix_ms: int is 1645557742000 and random_a: int and random_b: int are the following pairs

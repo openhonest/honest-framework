@@ -94,10 +94,12 @@ def probe_run_seam_rules():
             module = read_hd(src)["ok"]["modules"][0]
             declarations[module["name"]] = module
             paths[module["name"]] = f"{module['name']}/{module['name']}.hd"
+        dist_roots = {path.rsplit("/", 1)[0] for path in paths.values()}
         got = run_seam_rules(
             declarations=declarations,
             paths=paths,
             manifest_deps=case["manifest_deps"],
+            dist_roots=dist_roots,
             in_scope=case["in_scope"],
         )
         pairs = [(d["rule_id"], d["severity"]) for d in got]

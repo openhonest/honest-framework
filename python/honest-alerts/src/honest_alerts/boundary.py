@@ -33,17 +33,11 @@ _table_manifest = lambda name: next(filter(lambda table: table["table"] == name,
 # inherits: hd=python/honest-alerts/honest-alerts.hd::new_message_id -> feature=specs/features/honest-alerts.feature::new_message_id -> test=python/honest-alerts/conformance/laws_new_message_id.py::probe_new_message_id
 # hd: new_message_id
 def new_message_id():
-    """Pull one fresh message id from the random source, a UUID v7 that is time-ordered so messages
-    sort by creation (section 3.1). run_send invokes it and applies its answer into the message under
-    construction, so the id is assigned in one place. A reader, not a pure fn, because a fresh id is a
-    read of the world: made pure it would be a hidden non-deterministic call, the leak the reader role
-    exists to surface. RFC 9562 v7 layout: the leading 48 bits are the Unix epoch in milliseconds
-    (time-ordered), the version nibble is 7, the variant bits are 0b10, and the remaining 74 bits are
-    drawn from os.urandom so two calls in the same millisecond differ."""
+    """Read the clock and entropy parts from which run_send assembles the message UUID."""
     unix_ms = time.time_ns() // 1_000_000
     random_a = int.from_bytes(os.urandom(2), "big")
     random_b = int.from_bytes(os.urandom(8), "big")
-    return uuid7_from_parts(unix_ms, random_a, random_b)
+    return {"unix_ms": unix_ms, "random_a": random_a, "random_b": random_b}
 
 
 # hd: now
@@ -235,7 +229,8 @@ async def run_register_message_type(message_type, message_versions, context, con
 # hd: run_send
 async def run_send(message_type, recipient, payload, opts, context, conn):
     """Write deliveries and append alert.sent in one transaction."""
-    message_id = new_message_id()
+    message_id_parts = new_message_id()
+    message_id = uuid7_from_parts(**message_id_parts)
     sent_at = now()
     sender = _get(context, "sender", NOTHING)
     registered = await read_registered_type(message_type, conn)

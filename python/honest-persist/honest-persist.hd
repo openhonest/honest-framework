@@ -97,8 +97,6 @@ module honest-persist
                   renamed_from: str | NOTHING
                   references: Reference | NOTHING } note "one column: what it is called, what it holds, what it was called before, and where it points"
 
-  type Field = { renamed_from: str | NOTHING
-                 references: Reference | NOTHING } note "the two facts about one column that its annotation cannot carry, said beside the column rather than at the top of the class, because a rename written anywhere else names that column a second time and two namings drift"
 
   type Index = { name: str
                  columns: list<str>
@@ -191,16 +189,6 @@ module honest-persist
   # shapes this file names in a signature are redeclared.
   type Cadence = { interval_seconds: float
                    deadline_seconds: float | NOTHING } note "carried across the seam from honest-utilities (Appendix C): how often a refresh runs, and how long one may run before the scheduler records that it overran. Both are numbers a host fills, because a word for a period would be this package inventing a vocabulary the scheduler would then have to read"
-
-  set disposition_kinds = { "continue" : "run again at the cadence", "retry_after" : "run again after a delay this rule worked out, ignoring the cadence", "stop" : "run no more" } note "what a scheduler does after one run, and the three are the scheduler's own, not ours"
-  vocabulary DispositionKind = { disposition_kinds } note "which of the three the rule chose"
-
-  type Disposition = { kind: DispositionKind
-                       delay: float | NOTHING } note "carried across the seam from honest-utilities (Appendix C): what the scheduler does after one run. `delay` carries the seconds `retry_after` asks for and is NOTHING for the other two"
-
-  type Attempt = { consecutive_faults: int
-                   attempted: int
-                   overran: bool } note "carried across the seam from honest-utilities (Appendix C): what the scheduler has counted so far. It is handed over so a rule deciding what to do next counts nothing itself: a rule that cannot see the number of tries cannot say when the allowance is gone without keeping a tally of its own"
 
   type ScheduleSpec = { key: str
                         work: Callable
@@ -390,8 +378,6 @@ module honest-persist
   # fluent/Django/Prisma styles are a later pass and are deliberately left out.
   type Query = { sql: str
                  params: dict<str, Value> } note "one query as data (spec 7.1-7.2): `sql` is the parameterized SQL text a builder produced, and `params` is the complete named-parameter set bound to it, each parameter name to the Value the driver binds, never pasted into the text. Parameters are always named, never positional, so `params` is the whole set and the caller escapes nothing at the call site. A Query is inspectable, loggable and serializable before it runs, and holds no connection and no engine." note "it is kept apart from Statement on purpose. Statement is what the engine machinery compiles for one named engine through compile_statement and runs through query_run_statement; a Query names no engine, is built by the pure builders below from names the caller passes, and is run by the executors below on a connection the caller supplies. The two shapes look alike and are not entangled: nothing here reads or produces a Statement, and nothing there reads or produces a Query."
-  type QueryJoin = { table: str
-                     on: str } note "one join a select carries (spec 7.3): `table` is the name of the table joined to, and `on` is the raw SQL of the ON expression. The table name is a name a later schema-checked builder can verify exists; the ON expression is raw SQL and is never column-checked, the same boundary raw() draws. It is kept apart from Join, which the engine machinery works out from a declared foreign key; a QueryJoin is what the caller wrote, a table and a raw ON, and nothing more."
   type QueryConnection = handle note "the connection an executor runs a query on (spec 7.4), supplied by the caller and owned by the caller: honest-persist never opens it, holds it or closes it in this layer. It is duck-typed, and the executors reach it as the world: `await conn.execute(sql, params)` answers `{rows: [row, ...], rowcount: int}`, each row a plain dict, and for a transaction `begin()`, `commit()` and `rollback()` are three more awaited methods on it. It is held and never read, distinct from Connection, which is the engine machinery's own connection to the local file; this layer does not open one and does not reach the pool that does. The caller got it from persist's own routing outside this layer and hands it in."
 
   # --- column 1: input I/O, and there are eight ways in -------------------

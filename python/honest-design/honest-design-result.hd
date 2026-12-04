@@ -1,0 +1,21 @@
+module honest-design-result
+  layer tooling
+  note "The public result constructors used by the declaration reader and its callers."
+  type Fault = {
+    code: str
+    message: str
+    category: str
+    detail: dict<str, str>
+  } note "a failure on its way back to a caller: a code, a message, a category, and the detail that names what it refused"
+
+  type Result = {
+    ok: any
+    err: Fault
+  } note "the union 'value | Fault' carried as a dict: ok holds the value or err holds the fault, never both; ok, err and fault build it and honest-check and honest-estimate reuse those constructors"
+
+  fn ok : (value: any) -> Result note "wraps a value as a success"
+  fn err : (failure: Fault) -> Result note "wraps a fault as a failure"
+  fn fault : (code: str, message: str, category: str, detail: dict<str, str>) -> Fault note "builds a fault as data, never raised: a code, a message, whether the client or the server is at fault, and the detail that names what went wrong"
+  entry "export honest_design" -> ok
+  entry "export honest_design" -> err
+  entry "export honest_design" -> fault

@@ -20,6 +20,7 @@ from honest_page import (
     attach_stream,
     create_app,
     extract_tokens,
+    page_context,
     read_bundle,
     route_table,
     surface_slot,
@@ -209,7 +210,19 @@ def _law_context_variables_default():
     """Section 6: every context variable is optional. A handler may pass none of them and the page still
     renders with the declared defaults."""
     html = _render("page.html")
-    return [] if "Honest App" in html and "Page" in html else ["the base template must default every context variable"]
+    bad = []
+    if "Honest App" not in html or "Page" not in html:
+        bad.append("the base template must default every context variable")
+    expected = {
+        "app_name": "Honest App",
+        "page_title": "Example",
+        "lang": "en",
+        "theme": "auto",
+        "request_id": "",
+    }
+    if page_context("Example") != expected:
+        bad.append("page_context must return the supplied title and every declared default")
+    return bad
 
 
 def _law_html_element_and_theme_restoration():
@@ -291,6 +304,8 @@ def _law_request_path_renders():
         for marker in (f'id="{surface}"' for surface in _SURFACES):
             if marker not in home_html:
                 bad.append(f"the home page must render {marker}")
+        if "<title>Home · Honest App</title>" not in home_html:
+            bad.append("the home page must render its title with the app name")
         if "Honest App" not in home_html or 'sse-connect="/api/alerts/stream"' not in home_html:
             bad.append("the home page must render the chrome and the alert-stream wiring")
 
@@ -312,6 +327,10 @@ def _law_request_path_renders():
             bad.append(f"GET /search must answer 200, got {fragment['status']}")
         if "alpha" not in fragment_html or "beta" in fragment_html or "gamma" in fragment_html:
             bad.append("the search fragment must carry only the rows matching the term")
+        unfiltered = await _drive(app, "GET", "/search")
+        unfiltered_html = unfiltered["body"].decode()
+        if unfiltered["status"] != 200 or any(row not in unfiltered_html for row in ("alpha", "beta", "gamma")):
+            bad.append("the search fragment must carry every reference row when the search term is absent")
         if "<script" in fragment_html or "honest-main" in fragment_html:
             bad.append("the search fragment must not carry the page chrome")
         return bad
