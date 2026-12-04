@@ -1197,6 +1197,12 @@ Feature: honest-check — generated, one scenario per function (87 functions, 89
     When pure_target_is_callable is called
     Then it returns true, because the caller and target are in different distributions so the strict publication requirement applies, and the target is published through a valid entry, the same published-pure-function evidence HC-REF007 and the entry checker resolve
 
+  # hd: python/honest-check/honest-check.hd::pure_target_is_callable
+  Scenario: pure_target_is_callable rejects a cross-distribution target published only by an internal entry
+    Given target: str is "honest-type.is_fault" and declarations: dict<str, Declaration> includes honest-type, which declares is_fault as a plain pure fn with no side effects whose only publication is an internal entry, an entry whose callsite is "internal <caller>", and carries no non-internal entry naming is_fault, no exports entry and no __all__ export, caller: str is honest-observe, paths: dict<str, str> puts honest-observe's and honest-type's .hd files in different parent directories, and dist_roots: set<str> holds those directories as distribution roots so the caller and target are in different distributions and the strict cross-distribution publication requirement applies
+    When pure_target_is_callable is called
+    Then it returns false, because an entry whose callsite is "internal <caller>" is an internal grant that publishes the target only to its named sibling caller inside the same module or distribution and does NOT publish it across a distribution boundary; strict cross-distribution publication means exactly one of a non-internal entry naming the target, an exports entry, or an __all__ export, and an internal entry satisfies none of them for an outside cross-distribution caller, so a cross-distribution pure_call whose only evidence is an internal entry on the target is refused here
+
   # hd: python/honest-check/honest-check.hd::read_pyproject_dirs
   Scenario: read_pyproject_dirs
     Given dirs: list<str> is the list of directory paths to test, in practice the parent directories of every module's .hd path

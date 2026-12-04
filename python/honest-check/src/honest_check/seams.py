@@ -184,11 +184,20 @@ def _same_distribution(caller, target_module, paths, dist_roots):
 def _published_strict(declaration, target_name):
     """Whether the target module publishes target_name as a pure way in across a
     distribution boundary (§HC-REF005, §HC-REF007): the function is named by the
-    module's own surface — an entry target, an exports entry, or an __all__ entry.
-    Publication is strict. A boundaryless library does not publish its whole
-    surface, because it still holds interior helpers an outside module must not
-    reach, so a function the surface does not name is interior and not callable."""
-    entry_targets = {entry["target"] for entry in read_or(declaration or {}, "entries", [])}
+    module's own surface: a non-internal entry target, an exports entry, or an
+    __all__ entry. Publication is strict. An internal entry (its callsite begins
+    "internal ") names a sibling inside the same distribution, so it does not
+    publish the target to an outside cross-distribution caller and never counts
+    here. A boundaryless library does not publish its whole surface, because it
+    still holds interior helpers an outside module must not reach, so a function
+    the surface does not name is interior and not callable."""
+    entry_targets = {
+        entry["target"]
+        for entry in filter(
+            lambda entry: not read_or(entry, "callsite", "").startswith("internal "),
+            read_or(declaration or {}, "entries", []),
+        )
+    }
     exports = set(read_or(declaration or {}, "exports", None) or []) | set(
         read_or(declaration or {}, "__all__", None) or []
     )
@@ -197,6 +206,7 @@ def _published_strict(declaration, target_name):
 
 # inherits: hd=python/honest-check/honest-check.hd::pure_target_is_callable -> feature=specs/features/honest-check.feature::pure_target_is_callable -> test=python/honest-check/conformance/probe_pure_target_is_callable.py::probe_pure_target_is_callable
 # inherits: hd=python/honest-check/honest-check.hd::pure_target_is_callable -> feature=specs/features/honest-check.feature::pure_target_is_callable returns true for a same-distribution sibling unpublished pure fn -> test=python/honest-check/conformance/probe_pure_target_is_callable_sibling_distribution.py::probe_pure_target_is_callable_sibling_distribution
+# inherits: hd=python/honest-check/honest-check.hd::pure_target_is_callable -> feature=specs/features/honest-check.feature::pure_target_is_callable rejects a cross-distribution target published only by an internal entry -> test=python/honest-check/conformance/probe_pure_target_is_callable_internal_entry.py::probe_pure_target_is_callable_internal_entry
 # hd: pure_target_is_callable
 def pure_target_is_callable(target, declarations, caller="", paths=None, dist_roots=frozenset()):
     """Whether a resolved pure_call names a callable cross-module pure target
@@ -312,7 +322,7 @@ def distribution_pure_dependencies(module_name, paths, calls_by_module, dist_roo
 
 
 # inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules checks scoped pure calls alongside I/O seams -> test=python/honest-check/conformance/probe_run_seam_rules_scoped_pure_calls.py::probe_run_seam_rules_scoped_pure_calls
-# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules confines a pure internal entry to its named sibling -> test=python/honest-check/conformance/probe_run_seam_rules_internal_entry.py::probe_run_seam_rules_internal_entry
+# inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules -> test=python/honest-check/conformance/probe_run_seam_rules.py::probe_run_seam_rules
 # hd: run_seam_rules
 def run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope):
     """Resolve against the full workspace and report findings for the selected
