@@ -473,27 +473,57 @@ FUNCTION supervise(message, routing_table):
                 "status":        "pending",
             }
 
-            // Write delivery record to honest-persist
-            result ← honest_persist.insert("alert_deliveries", delivery)
-            delivery_results.APPEND(result)
+            // Write the delivery row. write_delivery catches a database error at its own
+            // boundary and reports its outcome by value; it never raises.
+            written ← await write_delivery(delivery, conn)
+            IF is_delivery_write_failed(written):
+                await rollback_send(conn)
+                RETURN alerts_fault(code="delivery_write_failed", category="server",
+                                    detail={ "message_id": message.message_id, "detail": written.detail })
+            delivery_results.APPEND(written)
 
-    // Emit alert.sent event to honest-observe
-    await emit(
+    // Append alert.sent on the SAME connection WITHOUT committing, so the delivery rows and
+    // the event share the one transaction run_send owns (honest-observe.append_in_transaction,
+    // section 3.3). run_send keeps the commit.
+    appended ← await append_in_transaction(
         event_type     = "alert.sent",
         aggregate_type = "alert",
         aggregate_id   = message.message_id,
         payload        = message,
-        context        = {},
+        context        = context,
+        event_version  = ALERT_EVENT_VERSION,
+        conn           = conn,
     )
+    IF is_fault(appended):
+        await rollback_send(conn)
+        // carry honest-observe's own code and detail (including a sequence_read stage marker)
+        // so the read-stage cause is not lost at the seam
+        RETURN alerts_fault(code="append_failed", category="server",
+                            detail={ "message_id":    message.message_id,
+                                     "observe":        appended.code,
+                                     "observe_detail": appended.detail })
+
+    // run_send owns the commit, through a thin terminus that reports its outcome by value.
+    committed ← await commit_send(conn)
+    IF is_commit_failed(committed):
+        // a failed commit persists nothing; return the Fault by value, never a raise
+        RETURN alerts_fault(code="commit_failed", category="server",
+                            detail={ "message_id": message.message_id, "detail": committed.detail })
 
     RETURN ok({ delivered: len(delivery_results) })
 ```
 
-`supervise` is the pure function above: it reads the routing table and the message and returns a delivery plan or a Fault, writing nothing. The orchestrator `run_send` performs the writes, and it performs them atomically. `run_send` writes the delivery rows and appends the `alert.sent` event on one connection, inside one transaction: they commit together or roll back together, and a rolled-back transaction is returned as a Fault. The event log and the alerts tables live in the same database, which is what makes one transaction across both possible. `alert.sent` is the read-path source of truth for the mailbox, not telemetry, so its append must share the fate of the delivery rows.
+`supervise` is the pure function above: it reads the routing table and the message and returns a delivery plan or a Fault, writing nothing. The orchestrator `run_send` performs the writes, and it performs them atomically. `run_send` owns one transaction on the caller's connection: it writes the delivery rows, appends the `alert.sent` event on that same connection through honest-observe's `append_in_transaction` (section 3.3), which writes without committing, and commits once. The rows and the event commit together or roll back together, and on a Fault from either step `run_send` rolls back and returns the Fault. The event log and the alerts tables live in the same database, which is what makes one transaction across both possible. `alert.sent` is the read-path source of truth for the mailbox, not telemetry, so its append must share the fate of the delivery rows.
 
-`conn` is a standard DB-API connection (PEP 249): the alerts-owned tables and the event log are reached through the same `conn`, and `run_send` writes the delivery rows then appends `alert.sent` on that one `conn` and commits once, so the two writes land together or not at all. A write that fails before the single commit leaves nothing committed and returns a Fault. The conformance tests exercise this against a real in-memory SQLite connection, both the clean path (one commit, rows and `alert.sent` both present) and the failed-append path (nothing committed, a Fault returned).
+`conn` is a standard DB-API connection (PEP 249): the alerts-owned tables and the event log are reached through the same `conn`, and `run_send` writes the delivery rows then appends `alert.sent` on that one `conn` through `append_in_transaction` (which does not commit), then `run_send` commits once, so the two writes land together or not at all. A write that fails before the single commit, or a Fault from the append, leaves nothing committed: `run_send` rolls back and returns a Fault. The conformance tests exercise this against a real in-memory SQLite connection, both the clean path (one commit, rows and `alert.sent` both present) and the failed-append path (nothing committed, a Fault returned).
 
-Until honest-observe ships a transactional append that joins the caller's connection without committing on its own, honest-alerts uses a declared fallback: `run_send` writes the delivery rows first, then appends `alert.sent` through the emit seam, and a failed append is returned as a surfaced Fault. The order is rows first, then append, never emit-first, and a failed append is never swallowed.
+honest-alerts owns the transaction. `run_send` appends `alert.sent` through honest-observe's `append_in_transaction` (section 3.3), which joins the caller's open transaction and never commits or rolls back on its own, so the commit stays with honest-alerts. `run_send` does not touch `conn.commit()` or `conn.rollback()` directly: the commit and the rollback are two thin terminus boundaries, `commit_send(conn)` and `rollback_send(conn)`, each doing only that one write and reporting a plain outcome by value, the way the write boundaries report their outcome; neither builds a Fault and neither raises. `run_send` invokes them. Each write step reports its outcome by value, so `run_send` never has to catch a raise:
+
+- `write_delivery` returns `DeliveryWriteOk | DeliveryWriteFailed`, catching the database error at its own boundary. On a `DeliveryWriteFailed` (recognized by its arm), `run_send` invokes `rollback_send`, appends nothing, and returns a Fault code `delivery_write_failed` (category server).
+- When `append_in_transaction` returns an honest-observe Fault, `run_send` invokes `rollback_send` and returns a Fault code `append_failed` (category server) whose `detail` carries honest-observe's own `code` and `detail` (including the `sequence_read` stage marker when the event-log sequence read is what failed), so the read-stage cause is not lost at the seam.
+- On the clean path `run_send` invokes `commit_send`. If `commit_send` reports a failure, `run_send` returns a Fault code `commit_failed` (category server) by value; a failed commit persists nothing, so no rows and no `alert.sent` remain. A commit failure is never raised.
+
+The delivery rows and the `alert.sent` append therefore commit together or not at all, and every failure travels back by value. (This replaces the earlier rows-then-append fallback through the emit seam, now that `append_in_transaction` has shipped.)
 
 A Fault returned by honest-alerts follows the framework fault convention: it is a record carrying at least a `code` and a `message`, returned as an ordinary value and recognized by its own shape, never raised and never wrapped in an envelope (honest-errors). When a Fault carries `category`, `category` is a bounded value, never free text: it is one of the closed set honest-type defines in its Fault schema (section 13.2), `"client"` or `"server"`. honest-type treats a Fault with no `category` as itself a server error, so `category`, where present, is always one of those two declared values.
 
@@ -539,7 +569,9 @@ Every Fault honest-alerts returns is built by `alerts_fault` and carries a `code
 | `invalid_registration` | client | The arriving registration has a malformed message type or an empty version set. |
 | `refused_registration` | client | `register_message_type` receives, for an already-registered `message_type`, a declaration that differs from the stored one. The `detail` names the existing declaration and the arriving one. A byte-identical declaration is a no-op success, not this Fault. |
 | `registration_write_failed` | server | The registered-types store write fails during `run_register_message_type`. |
-| `append_failed` | server | `run_send`'s `alert.sent` append to the event log fails; the single transaction is rolled back and this Fault is returned, with no delivery rows committed. |
+| `delivery_write_failed` | server | A `write_delivery` reports `DeliveryWriteFailed`; `run_send` rolls back through `rollback_send`, appends nothing, and returns this Fault, with `detail.detail` carrying the writer's reason. |
+| `append_failed` | server | `run_send`'s `alert.sent` append through `append_in_transaction` returns an honest-observe Fault; `run_send` rolls back through `rollback_send` and returns this Fault, with no delivery rows committed. `detail.observe` and `detail.observe_detail` carry honest-observe's own `code` and `detail`, including the `sequence_read` stage marker when the event-log sequence read is the cause. |
+| `commit_failed` | server | `commit_send` reports a failed commit; `run_send` returns this Fault by value. A failed commit persists nothing, so no delivery rows and no `alert.sent` remain. |
 | `ack_append_failed` | server | `run_acknowledge`'s `alert.acknowledged` append fails. |
 | `unknown_ack_scope` | server | The scope-termination dispatch receives an `ack_scope` the table does not carry. `ack_scope` is bounded at message-build time, so this can only be a program bug, never client input. |
 | `unknown_termination_condition` | server | The termination-condition dispatch receives a condition outside its declaration. |
@@ -818,7 +850,7 @@ CREATE TABLE alert_registered_types (
 
 Unlike the event log, these tables are not append-only: `alert_deliveries` rows move from `pending` to `delivered` or `failed` (section 6.2), and `alert_registered_types` accepts a byte-identical re-registration as a no-op (section 3b.3). honest-alerts exposes a pure schema-manifest function, the honest-alerts twin of honest-observe's `event_log_schema` (honest-observe section 10), that returns these three table manifests as data. It reads no world and takes no argument, because the schema is fixed, and it is reached by import so honest-persist's migration can create the tables from one declared shape. The boundary and reader functions that touch each table read their columns and table name from this manifest rather than hardcoding them: `write_delivery` and the delivery reader against `alert_deliveries`, `read_routes` against `alert_routes`, and `read_registered_type` and `write_registered_type` against `alert_registered_types`.
 
-`run_send` writes the delivery rows to `alert_deliveries` and appends the `alert.sent` row to the event log on the one DB-API connection, and commits once: the rows and the `alert.sent` row commit together or roll back together (section 6.1).
+`run_send` writes the delivery rows to `alert_deliveries` and appends the `alert.sent` row to the event log through `append_in_transaction` on the one DB-API connection, then commits once through `commit_send`: the rows and the `alert.sent` row commit together or roll back together, and on a Fault from any step (`DeliveryWriteFailed`, an honest-observe append Fault, or a failed `commit_send`) `run_send` rolls back through `rollback_send` where a rollback applies and returns the Fault by value (section 6.1).
 
 ---
 

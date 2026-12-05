@@ -15,6 +15,7 @@ from honest_alerts.pure import (
     build_ack_event,
     build_message,
     build_registered_type,
+    is_failed_arm,
     is_terminated,
     mailbox,
     supervise,
@@ -24,12 +25,15 @@ from honest_alerts.pure import (
 )
 from honest_alerts.boundary import (
     acknowledge,
+    append_in_transaction,
+    commit_send,
     emit,
     new_message_id,
     now,
     read_registered_type,
     read_routes,
     register_message_type,
+    rollback_send,
     run_acknowledge,
     run_register_message_type,
     run_send,
