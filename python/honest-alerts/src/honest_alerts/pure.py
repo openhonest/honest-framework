@@ -281,6 +281,29 @@ def supervise(message, routing_table):
     return {"deliveries": deliveries}
 
 
+# --- the one-transaction recognizers ---------------------------------------------------------------
+
+# hd: is_failed_arm
+def is_failed_arm(value):
+    """Recognize the shared `{detail}` failure arm used by both write_delivery and commit_send: the
+    DeliveryWriteFailed arm of write_delivery's `DeliveryWriteOk | DeliveryWriteFailed` return and the
+    CommitFailed arm of commit_send's `CommitOk | CommitFailed` return are one record shape, a failure
+    arm carrying a single detail string, versus the ok arm carrying a single ok bool. It is the
+    write-outcome peer of honest-observe's is_sequence_read_failed and honest-type's is_fault. True when
+    value is the `{detail}` failure arm (DeliveryWriteFailed or CommitFailed), False for the `{ok}` ok
+    arm (DeliveryWriteOk or CommitOk) and for anything else. is_fault keys off the reserved is_err tag
+    and does not recognize this honest-alerts-local arm, so the recognizer is declared locally here. A
+    shape test keyed through _get, so a non-dict or a dict missing the fields is the non-failure answer,
+    never a KeyError (HC-P020). Pure: a shape test, no world, no fault. run_send invokes it at both
+    write-outcome branch points: once per delivery to branch write_delivery's return, and once on the
+    clean path to branch commit_send's return."""
+    return _pick(
+        isinstance(value, dict),
+        lambda: isinstance(_get(value, "detail", NOTHING), str) and _get(value, "ok", NOTHING) is NOTHING,
+        lambda: False,
+    )
+
+
 # --- build_ack_event -------------------------------------------------------------------------------
 
 # hd: build_ack_event
