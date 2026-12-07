@@ -281,6 +281,29 @@ def supervise(message, routing_table):
     return {"deliveries": deliveries}
 
 
+# --- the one-transaction recognizers ---------------------------------------------------------------
+
+# hd: is_failed_arm
+def is_failed_arm(value):
+    """Recognize the shared `{detail}` failure arm used by both write_delivery and commit_send: the
+    DeliveryWriteFailed arm of write_delivery's `DeliveryWriteOk | DeliveryWriteFailed` return and the
+    CommitFailed arm of commit_send's `CommitOk | CommitFailed` return are one record shape, a failure
+    arm carrying a single detail string, versus the ok arm carrying a single ok bool. It is the
+    write-outcome peer of honest-observe's is_sequence_read_failed and honest-type's is_fault. True when
+    value is the `{detail}` failure arm (DeliveryWriteFailed or CommitFailed), False for the `{ok}` ok
+    arm (DeliveryWriteOk or CommitOk) and for anything else. is_fault keys off the reserved is_err tag
+    and does not recognize this honest-alerts-local arm, so the recognizer is declared locally here. A
+    shape test keyed through _get, so a non-dict or a dict missing the fields is the non-failure answer,
+    never a KeyError (HC-P020). Pure: a shape test, no world, no fault. run_send invokes it at both
+    write-outcome branch points: once per delivery to branch write_delivery's return, and once on the
+    clean path to branch commit_send's return."""
+    return _pick(
+        isinstance(value, dict),
+        lambda: isinstance(_get(value, "detail", NOTHING), str) and _get(value, "ok", NOTHING) is NOTHING,
+        lambda: False,
+    )
+
+
 # --- build_ack_event -------------------------------------------------------------------------------
 
 # hd: build_ack_event
@@ -588,3 +611,23 @@ def mailbox(actor_ref, at_time, events, viewing_session):
         )
 
     return reduce(_fold, verdicts, [])
+
+
+# --- with_rollback_outcome -------------------------------------------------------------------------
+
+# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome -> test=python/honest-alerts/conformance/laws_with_rollback_outcome.py::probe_with_rollback_outcome
+# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome keeps the triggering evidence and adds the rollback reason -> test=python/honest-alerts/conformance/laws_with_rollback_outcome_failed_rollback.py::probe_with_rollback_outcome_failed_rollback
+# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome returns the triggering fault unchanged after a successful rollback -> test=python/honest-alerts/conformance/laws_with_rollback_outcome_successful_rollback.py::probe_with_rollback_outcome_successful_rollback
+# hd: with_rollback_outcome
+def with_rollback_outcome(fault, rolled):
+    # A failed rollback keeps the triggering Fault and adds its own reason as detail.rollback.
+    return _pick(
+        is_failed_arm(rolled),
+        lambda: alerts_fault(
+            code=fault["code"],
+            message=fault["message"],
+            category=fault["category"],
+            detail={**fault["detail"], "rollback": rolled["detail"]},
+        ),
+        lambda: fault,
+    )

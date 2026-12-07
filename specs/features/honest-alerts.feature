@@ -1,6 +1,8 @@
-Feature: honest-alerts — generated, one scenario per function (25 total)
+Feature: honest-alerts - generated, at least one scenario per function (79 total)
 
-  One scenario per declared function, the subject the function name, a bijection with the .hd.
+  At least one scenario per declared function, the subject the function name (extended behavioral
+  coverage keyed by the # hd: traceability stamps). Every declared function in the .hd has a
+  scenario, a bijection onto the declared function set with no function uncovered.
   Derived from honest-alerts.hd alone (the function's role, signature and note).
   send_and_wait, run_send_and_wait and wait_for_reply are removed from the .hd and carry no
   scenario here.
@@ -73,27 +75,143 @@ Feature: honest-alerts — generated, one scenario per function (25 total)
     Then it returns a bare registration_write_failed Fault with category server and no registration is recorded
     And the message explains the failed registration write and gives the caller a meaningful next action
 
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
   Scenario: run_send
     Given message_type: str and recipient: ActorRef and payload: dict<str, any> and opts: SendOpts and context: dict<str, any> and conn: any
     When run_send is called
     Then it runs the send path and is the single mutator of the message and the delivery records
     And it obtains the message ID parts from new_message_id, assembles the UUID v7 message ID with uuid7_from_parts, obtains the send time from now, reads the registered-types record with read_registered_type, extracts the controlled fields from opts, and hands them with message_type, recipient, payload, the sender (from context) and that RegisteredType to build_message, which assembles and validates one immutable Message
-    And a message_type that was never registered (read_registered_type answers NOTHING), a message_version outside the registered closed set for its type, or a malformed termination comes back from build_message as a client Fault, which it returns without writing
+    And a message_type that was never registered (read_registered_type answers NOTHING) comes back from build_message as a client Fault code unregistered_message_type, a message_version outside the registered closed set as code message_version_not_registered, a message carrying no message_version as code missing_message_version, and a malformed termination as code invalid_termination, all client, and it returns any of them without writing
     And it pulls the matching routes with read_routes and hands the message and routes to supervise, the pure core that returns a DeliveryPlan
-    And it writes each Delivery in the plan through write_delivery and emits alert.sent through the emit seam with the Message as payload and the message_id as aggregate_id
-    And the delivery rows and the alert.sent append commit together or roll back together on one conn inside one transaction, because alert.sent is the read-path source of truth for the mailbox and must share the fate of the delivery rows
-    And a rolled-back transaction is returned as a Fault; under the declared fallback it writes the delivery rows first then appends alert.sent, never emit-first, and a failed append after the rows are written is never swallowed but returned as a surfaced Fault
-    And it returns SendResult carrying the count written, or a Fault built via alerts_fault, as a bare union arm (SendResult | Fault) so any failure bubbles to the door by return
+    And it owns one transaction on the caller's conn and never operates the transaction directly: acquisition, commit and rollback are the three thin terminus boundaries begin_send, commit_send and rollback_send, each reporting a plain outcome by value
+    And after supervise and before the first write or append it invokes begin_send once: on acquired it proceeds, on active it returns a transaction_active Fault and on unavailable a transaction_unavailable Fault, and a validation Fault from build_message returns before begin_send
+    And it writes each Delivery in the plan through write_delivery on that conn, branching each write via the pure recognizer is_failed_arm, then appends alert.sent through the append_in_transaction seam with the Message as payload and the message_id as aggregate_id, on the same conn and without committing
+    And no pure function mutates; it applies each return into the one message and the one plan and is the single mutator that owns the transaction through begin_send, commit_send and rollback_send
+    And on each of the delivery_write_failed, append_failed and commit_failed paths it passes its triggering Fault and rollback_send's return to with_rollback_outcome and returns that result
+    And it returns SendResult carrying the count written, or a Fault built via alerts_fault, as a bare union arm (SendResult | Fault) so any failure bubbles to the door by return, never a swallowed send
+
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: run_send commits the delivery rows and the alert.sent event together on success
+    Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a valid send with a matching route
+    And conn: any is a real database connection where every delivery row writes clean, the alert.sent append writes clean, and the commit succeeds
+    When run_send is called
+    Then write_delivery returns a DeliveryWriteOk for each delivery (is_failed_arm false), the append_in_transaction seam returns an Event and not a Fault, and commit_send returns a CommitOk (is_failed_arm false)
+    And it returns a SendResult carrying the count of delivery rows written
+    And after the single commit the delivery rows and the alert.sent event are both present, having landed together in the one owned transaction
+
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: run_send rolls back and returns append_failed when the alert.sent append faults
+    Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a valid send with a matching route
+    And conn: any is a real database connection where the delivery rows write clean but the append_in_transaction seam returns an honest-observe Fault
+    When run_send is called
+    Then it invokes rollback_send, commits nothing, and appends no alert.sent event
+    And it returns a bare append_failed Fault with category server built via alerts_fault
+    And no delivery rows and no alert.sent event remain after the rollback
+    And detail.message_id carries the generated message ID for the failed send
+    And detail.observe carries honest-observe's own code from the append Fault and detail.observe_detail carries honest-observe's own detail, so the append Fault passes its code and detail through into the returned Fault at the seam
 
   # hd: python/honest-alerts/honest-alerts.hd::run_send
   # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
   Scenario: run_send returns an actionable fault when the event append rolls back
     Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a valid send with a matching route
-    And conn: any is a real database connection where delivery rows can be written but the alert.sent append fails
+    And conn: any is a real database connection where delivery rows can be written, the alert.sent append fails and the rollback succeeds
     When run_send is called
     Then it returns a bare append_failed Fault with category server and no delivery rows from the send are committed
-    And the message explains that the event append failed and the send was rolled back, and gives the caller a meaningful next action
+    And the message is a human sentence naming what went wrong and what the caller should do instead
     And detail.message_id carries the generated message ID for the failed send
+
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: run_send rolls back and returns delivery_write_failed when a delivery row write fails
+    Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a valid send with a matching route
+    And conn: any is a real database connection where write_delivery returns a DeliveryWriteFailed carrying the database error string
+    When run_send is called
+    Then it recognizes the failed arm via is_failed_arm, invokes rollback_send, and appends no alert.sent event
+    And it returns a bare delivery_write_failed Fault with category server built via alerts_fault whose detail.detail carries the writer reason
+    And nothing is committed: no delivery rows and no alert.sent event remain
+    And detail.message_id carries the generated message ID for the failed send
+
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: run_send carries the honest-observe sequence_read marker through append_failed detail
+    Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a valid send with a matching route
+    And conn: any is a real database connection where the delivery rows write clean but the append_in_transaction seam returns an honest-observe Fault whose detail carries a sequence_read stage marker
+    When run_send is called
+    Then it invokes rollback_send and returns a bare append_failed Fault with category server
+    And detail.observe carries honest-observe's own code from the append Fault and detail.observe_detail carries honest-observe's own detail, so the sequence_read stage marker is not lost at the seam
+
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: run_send returns commit_failed by value when the single commit fails
+    Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a valid send with a matching route
+    And conn: any is a real database connection where every delivery row writes clean and the alert.sent append writes clean, but commit_send returns a CommitFailed carrying the database error string
+    When run_send is called
+    Then it recognizes the failed arm via is_failed_arm and returns a bare commit_failed Fault with category server built via alerts_fault whose detail.detail carries the commit reason, never a raise
+    And it invokes rollback_send once to end the owned transaction and, the rollback succeeding, returns the commit_failed Fault unchanged with no detail.rollback key
+    And no delivery rows and no alert.sent event are committed
+    And detail.message_id carries the generated message ID for the failed send
+
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
+  # spec: Honest Alerts §6.1 (the one-transaction rule, as cited by the declaration)
+  Scenario: run_send never produces a split state between the delivery rows and the alert.sent event
+    Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a valid send with a matching route
+    And conn: any is a real database connection exercised across the clean path and each failure path
+    When run_send is called
+    Then there is no path where the delivery rows commit without the alert.sent event or the alert.sent event commits without the delivery rows
+    And the single commit_send is the only commit, so the delivery rows and the alert.sent append land together or not at all
+    And every failure after acquisition (a DeliveryWriteFailed from write_delivery, an honest-observe Fault from the append_in_transaction seam, or a CommitFailed from commit_send) rolls back through rollback_send, leaving nothing partial committed
+
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: run_send commits on real SQLite under legacy control and explicit driver autocommit
+    Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a valid send with a matching route
+    And conn: any is, in separate controls, a real SQLite connection under legacy transaction control with the default isolation_level, one with isolation_level None and, where supported, one with autocommit=True
+    When run_send is called
+    Then it returns a SendResult carrying the count of delivery rows written
+    And a second connection to the same database reads the delivery rows and the alert.sent event, and conn.in_transaction is false
+
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: run_send refuses a pre-open caller transaction and leaves it untouched
+    Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a valid send with a matching route
+    And conn: any is a real SQLite connection already inside a caller transaction that holds an uncommitted row
+    When run_send is called
+    Then it returns a transaction_active Fault with category client whose detail is the generated message_id
+    And the Fault message is a human sentence naming the cause, that conn already has a transaction in progress this send does not own, and what the caller should do instead
+    And it writes no delivery row, appends no event and invokes neither commit_send nor rollback_send
+    And conn.in_transaction is still true and the caller's uncommitted row is still present and uncommitted
+
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: run_send returns transaction_unavailable before any write
+    Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a valid send with a matching route
+    And conn: any is, in separate controls, a real connection with autocommit=False where supported and a connection wrapper whose BEGIN is refused
+    When run_send is called
+    Then it returns a transaction_unavailable Fault with category server whose detail.message_id is the generated message ID and whose detail.detail is the BeginOutcome detail
+    And the Fault message is a human sentence naming the cause, that an owned transaction cannot be established on conn or its state cannot be read, and what the caller should do instead
+    And it writes no delivery row, appends no event and invokes neither commit_send nor rollback_send
+
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: run_send returns a validation fault before acquiring a transaction
+    Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a send of a message_type that was never registered
+    And conn: any is a real SQLite connection already inside a caller transaction
+    When run_send is called
+    Then it returns the unregistered_message_type Fault with category client, not transaction_active, because the validation Fault returns before begin_send
+    And it writes nothing and the caller transaction is still open
+
+  # hd: python/honest-alerts/honest-alerts.hd::run_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: run_send preserves the triggering fault and the rollback evidence when rollback fails
+    Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts and context: dict<str, any> describe a valid send with a matching route
+    And conn: any is a connection wrapper delegating to a real SQLite connection whose rollback raises, in separate controls where the delivery write fails, the alert.sent append faults and the commit fails
+    When run_send is called
+    Then it returns a Fault by value keeping the triggering code, delivery_write_failed, append_failed or commit_failed respectively, with its message and category server
+    And detail keeps every key of the triggering Fault by value: message_id with detail for delivery_write_failed and commit_failed, and message_id with observe and observe_detail for append_failed
+    And detail.rollback is the rollback error string
+    And it raises nothing and does not commit after the failed rollback
 
   # hd: python/honest-alerts/honest-alerts.hd::run_acknowledge
   Scenario: run_acknowledge
@@ -412,11 +530,156 @@ Feature: honest-alerts — generated, one scenario per function (25 total)
     When write_delivery is called
     Then it is an output boundary that writes one pending delivery record into the alert_deliveries queue table through honest-persist, awaited because the insert is I/O
     And delivery is one Delivery the supervisor produced, status pending
-    And conn is a standard DB-API connection (PEP 249), the injected honest-persist connection; the alerts-owned tables and the event log are reached through the same conn, and run_send writes the delivery rows then appends alert.sent on that one conn and commits once, so the rows and the append land together or not at all
-    And it is a terminus: it does only the write and returns the declared insertion outcome; it constructs no Fault and reads nothing
-    And run_send invokes it once per delivery in the plan
+    And conn is a standard DB-API connection (PEP 249), the injected honest-persist connection on run_send's open transaction; the alerts-owned tables and the event log are reached through the same conn, so the delivery rows and the alert.sent append share the one transaction run_send owns
+    And it is a terminus: it does only the write and reports its outcome by value, the way honest-observe's write boundaries report a WriteOutcome; it constructs no Fault and reads nothing
+    And run_send invokes it once per delivery in the plan and branches the two arms via the pure recognizer is_failed_arm
     And it writes database:given, honest-alerts' own alert_deliveries table, reading that table name and columns from the alert_tables_schema manifest rather than hardcoding them, so the delivery-queue write and the manifest cannot drift
-    And a successful insert returns the record {ok: true}, and the writer leaves commit to the send transaction
+    And it catches the database error at its own boundary and never raises
+    And on a clean insert it returns a DeliveryWriteOk with ok true, and the writer leaves the commit to the send transaction, never committing
+    And on a refused or failed insert (for example an OperationalError from a missing alert_deliveries table, or an integrity refusal) it returns a DeliveryWriteFailed carrying the database error string in detail, and it neither commits nor rolls back, leaving run_send to roll back through rollback_send
+
+  # hd: python/honest-alerts/honest-alerts.hd::commit_send
+  Scenario: commit_send
+    Given conn: any
+    When commit_send is called
+    Then it commits run_send's one owned transaction on conn, the connection begin_send answered acquired for, so the delivery rows and the alert.sent append land together
+    And inside one try that catches Exception it calls conn.execute('COMMIT') when getattr(conn, 'autocommit', -1) is True and conn.commit() otherwise
+    And it returns CommitOk with ok true, or on any exception CommitFailed with the error string in detail
+    And it does not roll back, builds no Fault and never raises; its side effect is writing database:given, and it is awaited because the commit is I/O
+
+  # hd: python/honest-alerts/honest-alerts.hd::commit_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: commit_send makes the owned writes durable in each supported commit mode
+    Given conn: any is, in separate controls, a real SQLite connection under legacy transaction control and, where supported, one with autocommit=True, each holding one uncommitted row in an acquired transaction
+    When commit_send is called
+    Then it returns CommitOk with ok true
+    And a second connection to the same database reads the row and conn.in_transaction is false
+
+  # hd: python/honest-alerts/honest-alerts.hd::commit_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: commit_send reports a failed commit by value without rolling back
+    Given conn: any is a real SQLite connection in an acquired transaction whose commit the database refuses
+    When commit_send is called
+    Then it returns CommitFailed with the database error string in detail and raises nothing
+    And it invokes no rollback, so the transaction may still be open for run_send to end through rollback_send
+
+  # hd: python/honest-alerts/honest-alerts.hd::rollback_send
+  Scenario: rollback_send
+    Given conn: any
+    When rollback_send is called
+    Then it ends run_send's one owned transaction on conn without committing, discarding every uncommitted delivery row and the uncommitted alert.sent append
+    And inside one try that catches Exception, when getattr(conn, 'autocommit', -1) is True it calls conn.execute('ROLLBACK') only when conn.in_transaction is true, and in every other mode it calls conn.rollback()
+    And it returns RollbackOutcome with rolled_back true, or on any exception RollbackFailed with the error string in detail
+    And it builds no Fault, never raises and never commits; run_send invokes it once per failed send, after a DeliveryWriteFailed, an append Fault or a CommitFailed, and never after a refused acquisition
+    And its side effect is writing database:given, and it is awaited because the rollback is I/O
+
+  # hd: python/honest-alerts/honest-alerts.hd::rollback_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: rollback_send discards the owned writes in each supported commit mode
+    Given conn: any is, in separate controls, a real SQLite connection under legacy transaction control and, where supported, one with autocommit=True, each holding one uncommitted row in an acquired transaction
+    When rollback_send is called
+    Then it returns RollbackOutcome with rolled_back true
+    And the row is absent and conn.in_transaction is false
+
+  # hd: python/honest-alerts/honest-alerts.hd::rollback_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: rollback_send succeeds under autocommit True when SQLite already ended the transaction
+    Given conn: any is a real sqlite3 connection with autocommit=True whose in_transaction is false, where supported
+    When rollback_send is called
+    Then it executes no ROLLBACK and returns RollbackOutcome with rolled_back true
+
+  # hd: python/honest-alerts/honest-alerts.hd::rollback_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: rollback_send reports a driver rollback failure by value
+    Given conn: any is a connection wrapper delegating to a real sqlite3 connection whose rollback raises
+    When rollback_send is called
+    Then it returns RollbackFailed with the error string in detail
+    And it raises nothing and commits nothing
+
+  # hd: python/honest-alerts/honest-alerts.hd::begin_send
+  Scenario: begin_send
+    Given conn: any
+    When begin_send is called
+    Then it acquires run_send's one owned transaction before any write on conn, the caller's sqlite3 connection or a wrapper that delegates to one, and returns a BeginOutcome whose answer is acquired, active or unavailable
+    And detail is a str naming the reason when answer is unavailable and NOTHING when answer is acquired or active
+    And it reads the commit mode as getattr(conn, 'autocommit', -1) first, then conn.in_transaction, then calls conn.execute('BEGIN'), all inside one try that catches Exception
+    And it never commits, never rolls back, builds no Fault and never raises; its side effect is writing database:given, and it is awaited because it is I/O
+
+  # hd: python/honest-alerts/honest-alerts.hd::begin_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: begin_send acquires a transaction on a real SQLite connection under legacy transaction control
+    Given conn: any is, in separate controls, a real sqlite3 connection under legacy transaction control with the default isolation_level and one with isolation_level None, neither in a transaction
+    When begin_send is called
+    Then it returns answer acquired with detail NOTHING
+    And conn.in_transaction is true afterwards
+
+  # hd: python/honest-alerts/honest-alerts.hd::begin_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: begin_send acquires a transaction under explicit driver autocommit when the driver supports it
+    Given conn: any is a real sqlite3 connection opened with autocommit=True and not in a transaction, on a Python whose sqlite3 supports the autocommit attribute (3.12 and later)
+    When begin_send is called
+    Then it returns answer acquired with detail NOTHING
+    And conn.in_transaction is true afterwards
+
+  # hd: python/honest-alerts/honest-alerts.hd::begin_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: begin_send refuses autocommit False as unavailable and executes nothing
+    Given conn: any is a real sqlite3 connection opened with autocommit=False, on a Python whose sqlite3 supports the autocommit attribute (3.12 and later)
+    When begin_send is called
+    Then it returns answer unavailable with a detail naming autocommit=False
+    And it executes nothing on conn
+
+  # hd: python/honest-alerts/honest-alerts.hd::begin_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: begin_send answers active and leaves a pre-open transaction untouched
+    Given conn: any is, in separate controls, a real sqlite3 connection under legacy transaction control and, where supported, one with autocommit=True, each already inside a caller transaction that holds an uncommitted row
+    When begin_send is called
+    Then it returns answer active with detail NOTHING and executes nothing
+    And conn.in_transaction is still true and the caller's uncommitted row is still visible on conn and not committed
+
+  # hd: python/honest-alerts/honest-alerts.hd::begin_send
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: begin_send answers unavailable when the transaction cannot be established or read
+    Given conn: any is, in separate controls, a closed sqlite3 connection, an object with no in_transaction attribute, and a connection wrapper whose BEGIN is refused
+    When begin_send is called
+    Then each returns answer unavailable with the error string in detail
+    And it raises nothing
+
+  # hd: python/honest-alerts/honest-alerts.hd::with_rollback_outcome
+  Scenario: with_rollback_outcome
+    Given fault: Fault and rolled: RollbackOutcome | RollbackFailed
+    When with_rollback_outcome is called
+    Then it joins a failed send's triggering Fault, delivery_write_failed, append_failed or commit_failed, with what rollback_send reported, branching with is_failed_arm
+    And it is pure: records in, Fault out, no world, and it does not mutate fault
+
+  # hd: python/honest-alerts/honest-alerts.hd::with_rollback_outcome
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: with_rollback_outcome returns the triggering fault unchanged after a successful rollback
+    Given fault: Fault is, in separate controls, a delivery_write_failed, an append_failed and a commit_failed Fault and rolled: RollbackOutcome has rolled_back true
+    When with_rollback_outcome is called
+    Then it returns fault unchanged with no detail.rollback key
+
+  # hd: python/honest-alerts/honest-alerts.hd::with_rollback_outcome
+  # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
+  Scenario: with_rollback_outcome keeps the triggering evidence and adds the rollback reason
+    Given fault: Fault is, in separate controls, a delivery_write_failed, an append_failed and a commit_failed Fault and rolled: RollbackFailed carries detail "disk I/O error"
+    When with_rollback_outcome is called
+    Then it returns a new Fault built via alerts_fault with the same code, message and category
+    And the new detail holds every key and value of fault's detail plus rollback equal to the string "disk I/O error"
+    And the input fault is equal to its value before the call and has no rollback key
+
+  # hd: python/honest-alerts/honest-alerts.hd::is_failed_arm
+  Scenario: is_failed_arm recognizes the shared {detail} failure arm of a write-outcome union
+    Given value: any
+    When is_failed_arm is called
+    Then it recognizes the shared {detail} failure-arm shape used by both write_delivery and commit_send: the DeliveryWriteFailed arm of write_delivery's DeliveryWriteOk | DeliveryWriteFailed return and the CommitFailed arm of commit_send's CommitOk | CommitFailed return are one record shape, a failure arm carrying a single detail string, versus the ok arm carrying a single ok bool
+    And it is the write-outcome peer of honest-observe's is_sequence_read_failed recognizing the SequenceReadFailed arm of a value|failure union, and of honest-type's is_fault recognizing the Fault arm of a value|Fault union
+    And it is true for a DeliveryWriteFailed {detail} value and true for a CommitFailed {detail} value
+    And it is false for a DeliveryWriteOk {ok} value, false for a CommitOk {ok} value, and false for a non-arm value such as a plain dict or NOTHING
+    And is_fault recognizes a Fault by the reserved is_err tag and so does not recognize these honest-alerts-local arms, so this recognizer is declared locally in honest-alerts and no other package is changed
+    And it is pure: a shape test, no world, no fault
+    And run_send invokes it at both write-outcome branch points: once per delivery to branch write_delivery's return (on a DeliveryWriteFailed it rolls back through rollback_send and returns the delivery_write_failed Fault), and once on the clean path to branch commit_send's return (on a CommitFailed it rolls back through rollback_send and returns the commit_failed Fault by value)
+    And it is true for a RollbackFailed {detail} value and false for a RollbackOutcome value, the branch with_rollback_outcome invokes it for
 
   Scenario: write_registered_type
     Given registered_type: RegisteredType and conn: any whose driver accepts the insert
@@ -441,16 +704,31 @@ Feature: honest-alerts — generated, one scenario per function (25 total)
   Scenario: emit
     Given event_type: str and aggregate_type: str and aggregate_id: str and payload: dict<str, any> and context: dict<str, any> and event_version: str and conn: any
     When emit is called
-    Then it is the emit seam into honest-observe: it calls honest-observe's frozen emit door to append one alert.* event to the event log, awaited because emit is I/O
+    Then it is the emit seam into honest-observe: it calls honest-observe's frozen emit door to append one alert.acknowledged event to the event log on honest-observe's own committing path, awaited because emit is I/O
     And its signature is honest-observe.emit's contract exactly as frozen on main, built to that contract without redefining or widening it; the return is honest-observe's own Event-or-Fault, carried out as any because honest-observe owns that type
-    And event_type is the alert.* type (alert.sent on a send, alert.acknowledged on an acknowledge)
+    And event_type is alert.acknowledged
     And aggregate_type is always alert and aggregate_id is the message_id, so every event about one message folds under one aggregate
-    And payload is the Message on alert.sent and the acknowledgment facts on alert.acknowledged
+    And payload is the acknowledgment facts (the AckPayload)
     And context is the current manifest, from which honest-observe extracts the auth and meta partitions, and event_version is the alert event schema version
-    And conn is a standard DB-API connection (PEP 249), the injected honest-observe log connection; the alerts-owned tables and the event log are reached through the same conn, and run_send writes the delivery rows then appends alert.sent on that one conn and commits once, so the rows and the append land together or not at all
-    And it is a terminus that does only the append; run_send invokes it for alert.sent and run_acknowledge for alert.acknowledged
-    And an Observe Fault returned as a value is passed through unchanged
+    And conn is a standard DB-API connection (PEP 249), the injected honest-observe log connection
+    And it is a terminus that does only the append; run_acknowledge invokes it for alert.acknowledged
+    And emit commits on honest-observe's own path, unlike the append_in_transaction seam the send path uses, which leaves the commit to run_send
+    And a returned Observe Fault passes through unchanged
     And the seam is a thin pass-through that builds no fault and converts nothing, because honest-observe's emit returns a Fault by value on any failure (including a missing event-log table) and never raises past this seam; emit returns honest-observe's Event or Fault unchanged
+
+  # hd: python/honest-alerts/honest-alerts.hd::append_in_transaction
+  Scenario: append_in_transaction
+    Given event_type: str and aggregate_type: str and aggregate_id: str and payload: dict<str, any> and context: dict<str, any> and event_version: str and conn: any
+    When append_in_transaction is called
+    Then it is the append_in_transaction seam into honest-observe: it calls honest-observe's frozen append_in_transaction door to append the alert.sent event onto the caller's own open transaction without committing, awaited because the append is I/O
+    And its signature is honest-observe.append_in_transaction's contract exactly as frozen on main, built to that contract without redefining or widening it; the return is honest-observe's own Event-or-Fault, carried out as any because honest-observe owns that type
+    And event_type is alert.sent, aggregate_type is always alert and aggregate_id is the message_id, so every event about one message folds under one aggregate
+    And payload is the Message, context is the current manifest from which honest-observe extracts the auth and meta partitions, and event_version is the alert event schema version
+    And conn is a standard DB-API connection (PEP 249), the same conn run_send writes the delivery rows on, already inside the transaction run_send opened, so the alert.sent append and the delivery rows share one transaction and land together or not at all when run_send commits
+    And the one difference from the emit seam is who owns the commit: it writes the event into the caller's open transaction and never commits or rolls back on its own, so the commit stays with run_send
+    And it is a terminus that does only the append; run_send invokes it for alert.sent
+    And the seam is a thin pass-through that builds no fault and converts nothing, because honest-observe's append_in_transaction returns a Fault by value on any failure (including a failed insert) and never raises past this seam
+    And a returned Observe Fault passes through unchanged, carrying honest-observe's own code and detail (including a sequence_read stage marker on a read-stage failure), and run_send rolls back on it through rollback_send
 
   # hd: python/honest-alerts/honest-alerts-pure.hd::alert_tables_schema
   # spec: Honest Alerts §10b (as cited by the declaration)

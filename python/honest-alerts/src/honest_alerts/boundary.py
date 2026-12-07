@@ -11,7 +11,15 @@ import honest_observe as HO
 
 from honest_alerts._util import _get, _pick
 from honest_alerts.faults import alert_tables_schema, alerts_fault
-from honest_alerts.pure import build_ack_event, build_message, build_registered_type, supervise, uuid7_from_parts
+from honest_alerts.pure import (
+    build_ack_event,
+    build_message,
+    build_registered_type,
+    is_failed_arm,
+    supervise,
+    uuid7_from_parts,
+    with_rollback_outcome,
+)
 
 
 NOTHING = None
@@ -127,11 +135,14 @@ _to_cell = lambda column, value: _pick(
 async def write_delivery(delivery, conn):
     """Write one pending delivery record into the alert_deliveries queue table through honest-persist
     (section 6.1). delivery is one Delivery the supervisor produced, status pending. It is a terminus:
-    it does only the write and returns honest-persist's own insert outcome; it constructs no Fault and
-    reads nothing, and it does not commit -- run_send commits once so the rows and the alert.sent
-    append share one transaction (section 6.1). It reads the table name and columns from the
-    alert_tables_schema manifest rather than hardcoding them (section 10b). run_send invokes it once
-    per delivery in the plan."""
+    it does only the write and reports its outcome by value, the way honest-observe's write boundaries
+    report a WriteOutcome; it constructs no Fault, reads nothing, and never commits or rolls back --
+    run_send owns the one transaction (section 6.1). It catches the database error at its own boundary
+    and NEVER raises: on a clean insert it returns a DeliveryWriteOk with ok true, and on a refused or
+    failed insert it returns a DeliveryWriteFailed carrying the database error string in detail, leaving
+    run_send to roll back through rollback_send. It reads the table name and columns from the
+    alert_tables_schema manifest rather than hardcoding them (section 10b). run_send invokes it once per
+    delivery in the plan and branches the two arms via the pure recognizer is_failed_arm."""
     manifest = _table_manifest("alert_deliveries")
     table = manifest["table"]
     columns = manifest["columns"]
@@ -141,7 +152,13 @@ async def write_delivery(delivery, conn):
     row["delivery_id"] = str(uuid.uuid4())
     values = tuple(_to_cell(column, _get(row, column, None)) for column in columns)
     placeholders = ", ".join("?" for _ in columns)
-    conn.execute(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders})", values)
+    # The insert is the one piece of I/O; its driver error is caught here, at the terminus boundary,
+    # and reported by value (P03, P24). The DeliveryWriteFailed arm carries the error string so run_send
+    # can carry the writer reason into its delivery_write_failed Fault.
+    try:
+        conn.execute(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders})", values)
+    except Exception as error:  # the insert's driver refusal, reported by value, never raised past here
+        return {"detail": str(error)}
     return {"ok": True}
 
 
@@ -183,6 +200,88 @@ async def emit(event_type, aggregate_type, aggregate_id, payload, context, event
     return await HO.emit(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn)
 
 
+# hd: append_in_transaction
+async def append_in_transaction(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn):
+    """The append_in_transaction seam into honest-observe: honest-alerts calls honest-observe's frozen
+    append_in_transaction door to append the alert.sent event onto the caller's own open transaction
+    WITHOUT committing (honest-observe section 3.3). It is the peer of the emit seam, built to
+    honest-observe's frozen contract without redefining or widening it; the return is honest-observe's
+    own Event-or-Fault, carried out as any. The one difference from emit is who owns the commit: it
+    writes the event into the caller's open transaction and never commits or rolls back on its own, so
+    the commit stays with run_send. event_type is alert.sent; aggregate_type is always alert and
+    aggregate_id is the message_id; payload is the Message; conn is the SAME conn run_send writes the
+    delivery rows on, already inside run_send's open transaction, so the append and the rows land
+    together or not at all when run_send commits. It is a terminus that does only the append; run_send
+    invokes it for alert.sent. The seam is a thin pass-through: honest-observe's append_in_transaction
+    returns a Fault by value on any failure (including a failed insert or a failed sequence read) and
+    never raises past this seam, so the seam builds no fault and converts nothing, returning
+    honest-observe's Event-or-Fault unchanged, including the sequence_read stage marker on a read-stage
+    failure. run_send reads the returned Event-or-Fault and owns the commit or the rollback."""
+    return await HO.append_in_transaction(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn)
+
+
+# inherits: hd=python/honest-alerts/honest-alerts.hd::begin_send -> feature=specs/features/honest-alerts.feature::begin_send -> test=python/honest-alerts/conformance/laws_begin_send.py::probe_begin_send
+# inherits: hd=python/honest-alerts/honest-alerts.hd::begin_send -> feature=specs/features/honest-alerts.feature::begin_send answers active and leaves a pre-open transaction untouched -> test=python/honest-alerts/conformance/laws_begin_send_active.py::probe_begin_send_active
+# inherits: hd=python/honest-alerts/honest-alerts.hd::begin_send -> feature=specs/features/honest-alerts.feature::begin_send acquires a transaction under explicit driver autocommit when the driver supports it -> test=python/honest-alerts/conformance/laws_begin_send_autocommit_acquired.py::probe_begin_send_autocommit_acquired
+# inherits: hd=python/honest-alerts/honest-alerts.hd::begin_send -> feature=specs/features/honest-alerts.feature::begin_send refuses autocommit False as unavailable and executes nothing -> test=python/honest-alerts/conformance/laws_begin_send_autocommit_false.py::probe_begin_send_autocommit_false
+# inherits: hd=python/honest-alerts/honest-alerts.hd::begin_send -> feature=specs/features/honest-alerts.feature::begin_send acquires a transaction on a real SQLite connection under legacy transaction control -> test=python/honest-alerts/conformance/laws_begin_send_legacy_acquired.py::probe_begin_send_legacy_acquired
+# inherits: hd=python/honest-alerts/honest-alerts.hd::begin_send -> feature=specs/features/honest-alerts.feature::begin_send answers unavailable when the transaction cannot be established or read -> test=python/honest-alerts/conformance/laws_begin_send_unavailable.py::probe_begin_send_unavailable
+# hd: begin_send
+async def begin_send(conn):
+    # Acquire the send's one owned transaction. autocommit=False keeps a driver transaction open at
+    # all times, so a send can never own one. This never commits and never rolls back.
+    try:
+        match getattr(conn, "autocommit", NOTHING):
+            case False:
+                return {"answer": "unavailable", "detail": "autocommit=False keeps a transaction open at all times"}
+        match conn.in_transaction:
+            case True:
+                return {"answer": "active", "detail": NOTHING}
+        conn.execute("BEGIN")
+    except Exception as error:  # reported by value, never raised past here
+        return {"answer": "unavailable", "detail": str(error)}
+    return {"answer": "acquired", "detail": NOTHING}
+
+
+# inherits: hd=python/honest-alerts/honest-alerts.hd::commit_send -> feature=specs/features/honest-alerts.feature::commit_send -> test=python/honest-alerts/conformance/laws_commit_send.py::probe_commit_send
+# inherits: hd=python/honest-alerts/honest-alerts.hd::commit_send -> feature=specs/features/honest-alerts.feature::commit_send makes the owned writes durable in each supported commit mode -> test=python/honest-alerts/conformance/laws_commit_send_each_mode.py::probe_commit_send_each_mode
+# inherits: hd=python/honest-alerts/honest-alerts.hd::commit_send -> feature=specs/features/honest-alerts.feature::commit_send reports a failed commit by value without rolling back -> test=python/honest-alerts/conformance/laws_commit_send_failed_without_rollback.py::probe_commit_send_failed_without_rollback
+# hd: commit_send
+async def commit_send(conn):
+    # conn.commit() does nothing under autocommit=True. A failed commit may leave the transaction
+    # open, and run_send ends it through rollback_send.
+    try:
+        match getattr(conn, "autocommit", NOTHING):
+            case True:
+                conn.execute("COMMIT")
+            case _:
+                conn.commit()
+    except Exception as error:  # reported by value, never raised past here
+        return {"detail": str(error)}
+    return {"ok": True}
+
+
+# inherits: hd=python/honest-alerts/honest-alerts.hd::rollback_send -> feature=specs/features/honest-alerts.feature::rollback_send -> test=python/honest-alerts/conformance/laws_rollback_send.py::probe_rollback_send
+# inherits: hd=python/honest-alerts/honest-alerts.hd::rollback_send -> feature=specs/features/honest-alerts.feature::rollback_send reports a driver rollback failure by value -> test=python/honest-alerts/conformance/laws_rollback_send_driver_failure.py::probe_rollback_send_driver_failure
+# inherits: hd=python/honest-alerts/honest-alerts.hd::rollback_send -> feature=specs/features/honest-alerts.feature::rollback_send discards the owned writes in each supported commit mode -> test=python/honest-alerts/conformance/laws_rollback_send_each_mode.py::probe_rollback_send_each_mode
+# inherits: hd=python/honest-alerts/honest-alerts.hd::rollback_send -> feature=specs/features/honest-alerts.feature::rollback_send succeeds under autocommit True when SQLite already ended the transaction -> test=python/honest-alerts/conformance/laws_rollback_send_transaction_already_ended.py::probe_rollback_send_transaction_already_ended
+# hd: rollback_send
+async def rollback_send(conn):
+    # conn.rollback() does nothing under autocommit=True, and ROLLBACK raises when SQLite has already
+    # ended the transaction.
+    try:
+        match getattr(conn, "autocommit", NOTHING):
+            case True:
+                match conn.in_transaction:
+                    case True:
+                        conn.execute("ROLLBACK")
+            case _:
+                conn.rollback()
+    except Exception as error:  # reported by value, never raised past here
+        return {"detail": str(error)}
+    return {"rolled_back": True}
+
+
 # Recognize honest-observe's Fault arm (and honest-alerts' own) by the reserved is_err tag. A lambda.
 _is_err = lambda value: isinstance(value, dict) and value.get("is_err") is True
 
@@ -221,9 +320,21 @@ async def run_register_message_type(message_type, message_versions, context, con
 
 # inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send -> test=python/honest-alerts/conformance/laws_run_send.py::probe_run_send
 # inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send returns an actionable fault when the event append rolls back -> test=python/honest-alerts/conformance/laws_run_send_append_failed.py::probe_run_send_append_failed
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send rolls back and returns append_failed when the alert.sent append faults -> test=python/honest-alerts/conformance/laws_run_send_append_fault_rolls_back.py::probe_run_send_append_fault_rolls_back
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send returns commit_failed by value when the single commit fails -> test=python/honest-alerts/conformance/laws_run_send_commit_failed.py::probe_run_send_commit_failed
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send commits on real SQLite under legacy control and explicit driver autocommit -> test=python/honest-alerts/conformance/laws_run_send_commits_in_each_transaction_mode.py::probe_run_send_commits_in_each_transaction_mode
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send commits the delivery rows and the alert.sent event together on success -> test=python/honest-alerts/conformance/laws_run_send_commits_rows_and_event.py::probe_run_send_commits_rows_and_event
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send rolls back and returns delivery_write_failed when a delivery row write fails -> test=python/honest-alerts/conformance/laws_run_send_delivery_write_failed.py::probe_run_send_delivery_write_failed
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send never produces a split state between the delivery rows and the alert.sent event -> test=python/honest-alerts/conformance/laws_run_send_no_split_state.py::probe_run_send_no_split_state
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send refuses a pre-open caller transaction and leaves it untouched -> test=python/honest-alerts/conformance/laws_run_send_refuses_pre_open_transaction.py::probe_run_send_refuses_pre_open_transaction
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send preserves the triggering fault and the rollback evidence when rollback fails -> test=python/honest-alerts/conformance/laws_run_send_rollback_failure_keeps_both_causes.py::probe_run_send_rollback_failure_keeps_both_causes
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send carries the honest-observe sequence_read marker through append_failed detail -> test=python/honest-alerts/conformance/laws_run_send_sequence_read_passthrough.py::probe_run_send_sequence_read_passthrough
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send returns transaction_unavailable before any write -> test=python/honest-alerts/conformance/laws_run_send_transaction_unavailable.py::probe_run_send_transaction_unavailable
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send returns a validation fault before acquiring a transaction -> test=python/honest-alerts/conformance/laws_run_send_validation_before_acquisition.py::probe_run_send_validation_before_acquisition
 # hd: run_send
 async def run_send(message_type, recipient, payload, opts, context, conn):
-    """Write deliveries and append alert.sent in one transaction."""
+    # The single mutator of the message and the delivery records. It owns one transaction that it
+    # acquires through begin_send and ends through commit_send or rollback_send (section 6.1).
     message_id_parts = new_message_id()
     message_id = uuid7_from_parts(**message_id_parts)
     sent_at = now()
@@ -236,20 +347,79 @@ async def run_send(message_type, recipient, payload, opts, context, conn):
 
     routes = await read_routes(message_type, conn)
     plan = supervise(message, routes)
-    for delivery in plan["deliveries"]:
-        await write_delivery(delivery, conn)
-    # The successful emit commits both the delivery rows and the event on the same connection.
-    appended = await emit("alert.sent", "alert", message_id, message, context, _ALERT_EVENT_VERSION, conn)
-    match _is_err(appended):
-        case True:
-            conn.rollback()
+
+    # Acquire before the first write. A refusal writes, commits and rolls back nothing.
+    begun = await begin_send(conn)
+    match begun["answer"]:
+        case "active":
             return alerts_fault(
-                code="append_failed",
-                message="the alert.sent append to the event log failed and the send was rolled back. "
-                        "Check the event-log connection and retry the send.",
-                category="server",
+                code="transaction_active",
+                message="the connection already has a transaction in progress, so nothing was sent. "
+                        "Commit or roll back that transaction, then retry the send.",
+                category="client",
                 detail={"message_id": message_id},
             )
+        case "unavailable":
+            return alerts_fault(
+                code="transaction_unavailable",
+                message="a send transaction could not be established, so nothing was sent. "
+                        "Pass an open connection whose commit mode lets the send own a transaction.",
+                category="server",
+                detail={"message_id": message_id, "detail": begun["detail"]},
+            )
+
+    # Stage 1: write each delivery row on the owned transaction. A DeliveryWriteFailed rolls the whole
+    # transaction back through rollback_send and surfaces the writer reason, so nothing partial is left.
+    for delivery in plan["deliveries"]:
+        written = await write_delivery(delivery, conn)
+        match is_failed_arm(written):
+            case True:
+                rolled = await rollback_send(conn)
+                fault = alerts_fault(
+                    code="delivery_write_failed",
+                    message="a delivery-row write to alert_deliveries failed, so the send was not committed. "
+                            "Check the alert_deliveries table and the connection, then retry the send.",
+                    category="server",
+                    detail={"message_id": message_id, "detail": written["detail"]},
+                )
+                return with_rollback_outcome(fault, rolled)
+
+    # Stage 2: append alert.sent onto the SAME open transaction without committing, so the rows and the
+    # event share one fate. An honest-observe Fault rolls back and carries observe's own code and detail
+    # through, so a read-stage sequence_read marker is not lost at the seam.
+    appended = await append_in_transaction(
+        "alert.sent", "alert", message_id, message, context, _ALERT_EVENT_VERSION, conn
+    )
+    match _is_err(appended):
+        case True:
+            rolled = await rollback_send(conn)
+            fault = alerts_fault(
+                code="append_failed",
+                message="the alert.sent append to the event log failed, so the send was not committed. "
+                        "Check the event-log connection and retry the send.",
+                category="server",
+                detail={
+                    "message_id": message_id,
+                    "observe": _get(appended, "code", NOTHING),
+                    "observe_detail": _get(appended, "detail", NOTHING),
+                },
+            )
+            return with_rollback_outcome(fault, rolled)
+
+    # Stage 3: the one owned commit. A CommitFailed is followed by rollback_send; a
+    # CommitOk means the delivery rows and the alert.sent append landed together.
+    committed = await commit_send(conn)
+    match is_failed_arm(committed):
+        case True:
+            rolled = await rollback_send(conn)
+            fault = alerts_fault(
+                code="commit_failed",
+                message="the send transaction commit failed, so the delivery rows and the alert.sent "
+                        "event did not land. Check the database connection and retry the send.",
+                category="server",
+                detail={"message_id": message_id, "detail": committed["detail"]},
+            )
+            return with_rollback_outcome(fault, rolled)
     return {"delivered": len(plan["deliveries"])}
 
 
