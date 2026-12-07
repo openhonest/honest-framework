@@ -505,6 +505,18 @@
       "emitted_by_honest_check": true
     },
     {
+      "id": "HC-REF012",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": false,
+      "description": "A manifest dependency on a workspace module the declaration names no declared coupling onto, neither a side-effect seam nor a pure dependency",
+      "prevents": "A real cross-module dependency that no declared coupling names: the rule the other seam rules stand on, without which they judge only the couplings someone happened to write down.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": true
+    },
+    {
       "id": "HC-SM01",
       "severity": "Error",
       "firing_time": "Construction",
