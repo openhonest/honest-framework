@@ -48,7 +48,7 @@ The honest bound: this is a proof wherever the boundary is genuinely closed and 
   - `poka-yoke.md` — velocity-multiplier manifesto: which categories of bug each design decision eliminates structurally
 - `methodology/` — verification approach
   - `contract-testing.md` — user-journey-to-function contract mapping methodology
-- `python/` — Python reference implementation (in active development)
+- `python/` — Python reference implementation (nearly complete)
 - `javascript/`, `ruby/` — placeholders for additional language implementations
 - `integration-test-challenge.md` — public unbreakable-todo-app challenge (a marketing activity for the framework whose results feed back into research)
 - `INSTRUMENT_CONE_SYNTHESIS.md` — epistemic anchor: the instrument defines what is visible. A reminder that current code-quality metrics can't find what they aren't looking for; the framework's value is partly about expanding the cone of what's visible.
@@ -77,4 +77,4 @@ The persona-aware reading guide lives at [honestframework.software](https://hone
 - Code: Apache-2.0
 - Documentation content: CC-BY-NC-4.0
 
-Foundation-governed. Will be flipped public when the framework reaches v1 reference implementation.
+Foundation-governed and public under the Open Honest Foundation.
