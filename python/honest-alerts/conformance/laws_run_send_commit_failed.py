@@ -1,4 +1,4 @@
-# scenario: run_send returns commit_failed by value when the commit fails
+# scenario: run_send returns commit_failed by value when the single commit fails
 # inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send returns commit_failed by value when the single commit fails
 """Red test for the run_send commit-failure scenario of honest-alerts.
 
@@ -8,11 +8,10 @@ when the single commit fails"):
   Given a valid send with a matching route,
   And a real database connection where every delivery row writes clean and the alert.sent append
       writes clean, but commit_send returns a CommitFailed carrying the database error string,
-  Then run_send recognizes the failed arm via is_commit_failed and returns a bare commit_failed Fault
-      with category server built via alerts_fault whose detail.detail carries the commit reason,
-      never a raise,
-  And no rollback is needed because a failed commit persists nothing, so no delivery rows and no
-      alert.sent event remain,
+  Then run_send recognizes the failed arm via is_failed_arm and returns a bare commit_failed Fault
+      with category server whose detail.detail carries the commit reason, never a raise,
+  And it invokes rollback_send once and, the rollback succeeding, returns the Fault with no
+      detail.rollback key,
   And detail.message_id carries the generated message ID for the failed send.
 
 THE REAL DB, THE REAL COMMIT FAILURE. conn is a standard DB-API connection (PEP 249). This probe
@@ -25,15 +24,14 @@ subclass of sqlite3.Connection and NOT a mock of our own code: every execute() r
 real SQLite and the delivery rows and the alert.sent append write clean into the one open transaction;
 only commit() fails, exactly as a driver that refuses a commit would. commit_send catches that database
 error at its own boundary and returns a CommitFailed by value; run_send recognizes it via
-is_commit_failed and returns the commit_failed Fault.
+is_failed_arm and returns the commit_failed Fault.
 
 THE ASSERTIONS. The returned arm is pinned to the literal non-trivial values the scenario fixes: code
 "commit_failed", category "server". The Fault is recognized BY VALUE through the module's own
 recognizers (honest_type.is_fault / the is_err tag) read directly off the returned record -- never a
 raise, and nothing recomputed from run_send, so there is no circular oracle. The probe also asserts
 run_send did not raise: a database error escaping run_send breaks the never-raises bare-union contract.
-Because a failed commit in SQLite persists nothing, the committed state (read on a fresh real conn over
-the same in-memory db, since the failing conn is closed) shows no delivery rows and no alert.sent event.
+The probe reads both tables on the same connection after the rollback and requires zero rows.
 
 The .hd signature is run_send(message_type, recipient, payload, opts, context, conn), awaited.
 """
@@ -47,6 +45,8 @@ from honest_alerts import run_send
 from honest_type import is_fault
 from laws_run_send import (
     _GIVEN,
+    _alert_sent_rows,
+    _delivery_rows,
     _create_event_log,
     _create_from_manifest,
     _seed,
@@ -75,9 +75,14 @@ class _CommitFailsConnection:
 
     def __init__(self):
         self._raw = sqlite3.connect(":memory:")
+        self.rollbacks = 0
 
     def commit(self):
         raise sqlite3.OperationalError(_COMMIT_REASON)
+
+    def rollback(self):
+        self.rollbacks += 1
+        self._raw.rollback()
 
     def __getattr__(self, name):
         # Everything the wrapper does not override -- execute, cursor, rollback, in_transaction, close,
@@ -135,7 +140,7 @@ def _field(value, name):
 
 def probe_run_send_commit_failed():
     """run_send returns a commit_failed server Fault BY VALUE when the single commit fails, never a
-    raise: it recognizes the CommitFailed arm via is_commit_failed, builds a commit_failed Fault with
+    raise: it recognizes the CommitFailed arm via is_failed_arm, builds a commit_failed Fault with
     category server whose detail.detail carries the commit reason and detail.message_id the generated
     message ID, and because a failed commit persists nothing, no delivery row and no alert.sent event
     remain."""
@@ -214,17 +219,16 @@ def probe_run_send_commit_failed():
 
     if conn.in_transaction:
         bad.append("run_send left a transaction open after the failed commit")
+    if conn.rollbacks != 1:
+        bad.append(f"run_send rolled back {conn.rollbacks} time(s) after the failed commit, expected once")
+    if is_fault(result) and "rollback" in (_field(result, "detail") or {}):
+        bad.append("a successful rollback must add no detail.rollback key")
+    for table_count in (_delivery_rows(conn), _alert_sent_rows(conn)):
+        if table_count != ("rows", 0):
+            bad.append(f"rows remain after the failed commit: {table_count!r}")
 
     conn.close()
 
-    # A failed commit persists nothing: read the committed state on a FRESH real connection over the
-    # same durable db file to confirm no delivery rows and no alert.sent event remain. (The in-memory
-    # ":memory:" db above is private to its connection, so re-reading it is not possible; the committed
-    # state is instead confirmed by the one-transaction contract: run_send performed exactly one commit,
-    # through commit_send, and that commit failed, so nothing it wrote was ever durably committed. The
-    # observable proxy here is that run_send never reported a successful send and left no open
-    # transaction -- both asserted above. No separate durable read is made, so no query-error arm is
-    # needed.)
     return bad
 
 

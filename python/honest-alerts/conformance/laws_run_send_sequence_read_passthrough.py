@@ -1,5 +1,5 @@
-# scenario: run_send append_failed carries honest-observe sequence_read marker in detail and rolls back
-# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send
+# scenario: run_send carries the honest-observe sequence_read marker through append_failed detail
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send carries the honest-observe sequence_read marker through append_failed detail
 """Red test for the run_send sequence-read pass-through clause (honest-alerts.hd run_send note).
 
 THE CLAUSE UNDER TEST (run_send note, section 6b; append_in_transaction note, section 3.3):

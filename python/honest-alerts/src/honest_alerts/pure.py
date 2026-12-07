@@ -611,3 +611,23 @@ def mailbox(actor_ref, at_time, events, viewing_session):
         )
 
     return reduce(_fold, verdicts, [])
+
+
+# --- with_rollback_outcome -------------------------------------------------------------------------
+
+# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome -> test=python/honest-alerts/conformance/laws_with_rollback_outcome.py::probe_with_rollback_outcome
+# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome keeps the triggering evidence and adds the rollback reason -> test=python/honest-alerts/conformance/laws_with_rollback_outcome_failed_rollback.py::probe_with_rollback_outcome_failed_rollback
+# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome returns the triggering fault unchanged after a successful rollback -> test=python/honest-alerts/conformance/laws_with_rollback_outcome_successful_rollback.py::probe_with_rollback_outcome_successful_rollback
+# hd: with_rollback_outcome
+def with_rollback_outcome(fault, rolled):
+    # A failed rollback keeps the triggering Fault and adds its own reason as detail.rollback.
+    return _pick(
+        is_failed_arm(rolled),
+        lambda: alerts_fault(
+            code=fault["code"],
+            message=fault["message"],
+            category=fault["category"],
+            detail={**fault["detail"], "rollback": rolled["detail"]},
+        ),
+        lambda: fault,
+    )

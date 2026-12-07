@@ -1,5 +1,5 @@
-# scenario: run_send returns delivery_write_failed and appends no event when a delivery write fails
-# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::a failed delivery-row write appends no event and rolls back
+# scenario: run_send rolls back and returns delivery_write_failed when a delivery row write fails
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send rolls back and returns delivery_write_failed when a delivery row write fails
 """Red test for the run_send scenario of honest-alerts (specs/features/honest-alerts.feature):
 "a failed delivery-row write appends no event and rolls back".
 

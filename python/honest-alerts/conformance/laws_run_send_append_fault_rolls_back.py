@@ -1,4 +1,4 @@
-# scenario: run_send rolls back and returns append_failed when append_in_transaction returns a Fault
+# scenario: run_send rolls back and returns append_failed when the alert.sent append faults
 # inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send rolls back and returns append_failed when the alert.sent append faults
 """Red test for the "a Fault from append_in_transaction rolls back" run_send scenario of honest-alerts.
 

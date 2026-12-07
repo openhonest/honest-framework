@@ -1,4 +1,5 @@
 # scenario: is_failed_arm recognizes the shared {detail} failure arm of a write-outcome union
+# inherits: hd=python/honest-alerts/honest-alerts.hd::is_failed_arm -> feature=specs/features/honest-alerts.feature::is_failed_arm recognizes the shared {detail} failure arm of a write-outcome union
 """honest-alerts law for the pure recognizer is_failed_arm (honest-alerts.hd; feature subject
 is_failed_arm).
 
@@ -50,6 +51,9 @@ _CASES = [
     # non-arm values -- neither a `{detail}` failure arm nor an `{ok}` ok arm. Must be False.
     {"given": {"value": {}}, "expect": False},
     {"given": {"value": None}, "expect": False},
+    # rollback_send's two arms: RollbackFailed is the {detail} failure arm, RollbackOutcome is not.
+    {"given": {"value": {"detail": "not authorized"}}, "expect": True},
+    {"given": {"value": {"rolled_back": True}}, "expect": False},
 ]
 
 

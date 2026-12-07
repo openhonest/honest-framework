@@ -43,15 +43,13 @@ def probe_run_send_append_failed():
         ):
             failures.append(f"append_failed detail {detail!r} must echo the attempted aggregate ID {attempted_ids!r}")
         message = result.get("message")
-        if not isinstance(message, str) or "append" not in message.lower() or not any(
-            phrase in message.lower() for phrase in ("rolled back", "rolled-back", "rollback")
-        ):
-            failures.append(f"run_send Fault must explain the failed append and rollback, got {message!r}")
+        if not isinstance(message, str) or "append" not in message.lower():
+            failures.append(f"run_send Fault must explain the failed append, got {message!r}")
         elif not any(
             action in message.lower()
             for action in ("retry", "resend", "check", "restore", "repair", "inspect", "verify", "reconnect", "contact", "try again")
         ):
-            failures.append(f"run_send Fault must offer a next action after rollback, got {message!r}")
+            failures.append(f"run_send Fault must offer a next action, got {message!r}")
 
     if deliveries != ("rows", 0) or sent != ("rows", 0) or in_transaction:
         failures.append(

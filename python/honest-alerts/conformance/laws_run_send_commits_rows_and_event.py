@@ -1,4 +1,4 @@
-# scenario: run_send success commits the delivery rows and the alert.sent event together
+# scenario: run_send commits the delivery rows and the alert.sent event together on success
 # inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send commits the delivery rows and the alert.sent event together on success
 """Red test for the run_send scenario of honest-alerts (specs/features/honest-alerts.feature):
 "run_send commits the delivery rows and the alert.sent event together on success".

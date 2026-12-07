@@ -1,4 +1,4 @@
-# scenario: run_send never produces a split state: the only commit is commit_send and every pre-commit failure rolls back
+# scenario: run_send never produces a split state between the delivery rows and the alert.sent event
 # inherits: hd=python/honest-alerts/honest-alerts.hd::run_send -> feature=specs/features/honest-alerts.feature::run_send never produces a split state between the delivery rows and the alert.sent event
 """Red test for the run_send scenario "run_send never produces a split state between the delivery
 rows and the alert.sent event" (specs/features/honest-alerts.feature line 144).
@@ -60,6 +60,7 @@ import asyncio
 import honest_observe as HO
 
 from honest_alerts import run_send
+from tx_harness import connect, database
 
 # Reuse the real-DB harness laws_run_send.py already builds: the seeded four-table conn, the builders
 # that create tables from the declared manifests, the two-arm committed-state readers, and the shared
@@ -88,6 +89,14 @@ def _conn_delivery_blocked():
         f"BEGIN SELECT RAISE(ABORT, 'delivery-row write blocked'); END"
     )
     conn.commit()
+    return conn
+
+
+def _conn_commit_blocked():
+    """A deferred foreign key violation raised by the alert.sent insert makes COMMIT itself fail."""
+    uri, keeper = database("commit")
+    conn = connect(uri, {})
+    keeper.close()
     return conn
 
 
@@ -125,6 +134,14 @@ _CASES = [
         "conn": _conn_delivery_blocked,
         # A pre-commit DeliveryWriteFailed from write_delivery: rollback_send discards the attempted
         # delivery rows and run_send never appends or commits alert.sent. Both absent.
+        "expect_delivery_rows": 0,
+        "expect_alert_sent_rows": 0,
+        "expect_fault": True,
+    },
+    {
+        "name": "commit-faults-both-roll-back-together",
+        "conn": _conn_commit_blocked,
+        # sqlite refuses the COMMIT with the transaction open; run_send rolls it back.
         "expect_delivery_rows": 0,
         "expect_alert_sent_rows": 0,
         "expect_fault": True,
@@ -227,6 +244,8 @@ def probe_run_send_no_split_state():
                     f"rollback_send, so there is no path where one commits without the other"
                 )
 
+        if conn.in_transaction:
+            bad.append(f"run_send({case['name']}) left a transaction open")
         conn.close()
     return bad
 
