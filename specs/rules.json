@@ -505,6 +505,18 @@
       "emitted_by_honest_check": true
     },
     {
+      "id": "HC-REF012",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": false,
+      "description": "A workspace manifest dependency has neither a declared side-effect seam nor a resolved pure call",
+      "prevents": "A manifest dependency between workspace modules whose coupling has no declared entry.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": true
+    },
+    {
       "id": "HC-SM01",
       "severity": "Error",
       "firing_time": "Construction",

@@ -1,0 +1,31 @@
+module honest-parse-language
+
+  layer foundation
+
+  note "Pure path-to-grammar lookup for Honest Parse. The same Python package publishes language_of."
+
+  set grammars = { "python", "javascript", "ruby", "php", "go", "elixir",
+                   "html" : "the HTML and HTMX template grammar",
+                   "jinja" : "the Jinja template grammar tree-sitter-html reads as opaque text",
+                   "css" : "component stylesheets, for resolving a class to a rule",
+                   "hd" : "the architecture declarations themselves" }
+  vocabulary Language = { grammars }
+
+  type Fault = {
+    code: str
+    message: str
+    category: str
+    detail: dict<str, any>
+  }
+
+  type ParseFailure = {
+    err: Fault
+  } note "the fault arm returned by the language lookup for an unplaceable extension."
+
+  type ChosenLanguage = {
+    ok: Language
+  } note "the language chooser's successful result, which wraps the selected grammar name."
+
+  fn language_of : (path: str) -> ChosenLanguage | ParseFailure pure_call "honest-parse._pick" note "look up the grammar by path suffix or return the unplaceable_extension fault."
+
+  entry "export honest_parse" -> language_of

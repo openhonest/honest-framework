@@ -43,10 +43,6 @@ module honest-parse
     ok: Tree
   } note "the path-directed parser's successful result, which wraps the checked tree."
 
-  type ChosenLanguage = {
-    ok: Language
-  } note "the language chooser's successful result, which wraps the selected grammar name."
-
   # Step 1, the cards. One per thing in the world, each a signature and a side effect and no more.
 
   boundary_in fn parse_source : (source: bytes, path: str) -> CheckedTree | ParseFailure invokes place_source note "the path-directed door. It hands the bytes and path to place_source unchanged."
@@ -59,7 +55,7 @@ module honest-parse
 
   orchestrator fn read_by_language : (source: bytes, language: str) -> Tree | ParseFailure invokes grammar_for, read_tree note "resolve the grammar by name. Return its fault unchanged when the grammar is missing. Otherwise ask read_tree for the original parse tree, including recovery nodes."
 
-  orchestrator fn place_source : (source: bytes, path: str) -> CheckedTree | ParseFailure invokes language_of, _pick, grammar_for, read_tree, _checked_tree note "look up the grammar name by suffix and resolve its handle. Preserve a lookup fault unchanged. Otherwise hand the tree returned by read_tree to _checked_tree for the path-specific verdict."
+  orchestrator fn place_source : (source: bytes, path: str) -> CheckedTree | ParseFailure invokes _pick, grammar_for, read_tree, _checked_tree pure_call "honest-parse-language.language_of" note "look up the grammar name by suffix and resolve its handle. Preserve a lookup fault unchanged. Otherwise hand the tree returned by read_tree to _checked_tree for the path-specific verdict."
 
   orchestrator fn read_root_node : (source: bytes, language: str) -> Node | ParseFailure invokes grammar_for, read_tree, root_node_or_fault note "resolve the explicit grammar name. Give the grammar fault untouched or, when there is a resolved grammar, give the tree returned by read_tree to root_node_or_fault."
 
@@ -70,8 +66,6 @@ module honest-parse
   chain place = parse_source -> place_source
 
   # Step 5. The pure functions that one orchestrator reaches.
-
-  fn language_of : (path: str) -> ChosenLanguage | ParseFailure invokes _pick note "look up the grammar by path suffix or return the unplaceable_extension fault."
 
   fn _pick : (flag: any, when_true: Callable, when_false: Callable) -> any note "look up the selector for the truth value of flag. Invoke only the corresponding zero-argument thunk once and return its exact answer. Effects of a selected operation belong to the caller that supplies it."
 
