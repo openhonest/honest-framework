@@ -1,115 +1,114 @@
-"""Honest probe for honest-check's check_paths (feature Scenario: check_paths).
+# scenario: check_paths
+# inherits: hd=python/honest-check/honest-check.hd::check_paths -> feature=specs/features/honest-check.feature::check_paths
+"""Exercise the public startup query with real sources and a parser stop."""
 
-check_paths is the startup orchestrator: for each concrete source file it reads
-the bytes, builds the CheckContext, and runs check_source over it (declaration
-NOTHING), folding every file's diagnostics into one list, then resolves the
-blocking threshold from severity and returns a StartupFindings carrying the full
-folded list (all) and the blocking subset (blocking).
-
-This is a near-integration probe over a REAL temp source tree, not a unit over
-mocks: each case writes real .py files at real paths and calls the real
-check_paths. check_paths runs check_source (the whole RuleId catalogue, per the
-scenario), so a file holding a bare `if` fires HC-P001 — honest-check's "any if"
-rule — which this probe demands appears in .all and, since HC-P001 is error
-severity, in the error-threshold blocking subset. A tree of only clean files is
-the absence case: both .all and .blocking are empty.
-
-A stub returning StartupFindings(all=[], blocking=[]) passes the clean case but
-fails the violation case (HC-P001 absent), so the probe is not vacuous.
-
-GAP: the scenario fixes that a violation lands in .all and that blocking is the
-severity-filtered subset, but it does NOT fix that a bare `if` maps to HC-P001 at
-error severity — that mapping is owned by the rule catalogue (section 4.2 / the
-conformance suite), not the check_paths scenario. See the probe report.
-"""
-import tempfile
+from contextlib import chdir, redirect_stderr, redirect_stdout
+from inspect import Parameter, signature
+from io import StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-_CLEAN = "def choose(flag):\n    return 1\n"
-_BAD_IF = "def choose(flag):\n    if flag:\n        return 1\n    return 0\n"
+from honest_check import check_paths, orchestrate
+from honest_parse import parse
+
+_FIXTURES = {
+    "clean.py": b"answer = 42\n",
+    "broken.py": b"p = chain(links=[])\nbroken =\n",
+    "info.py": b'v = vocabulary({"a": {1}, "b": lambda x: x == 1})\n',
+}
+_SYNTAX = {
+    "rule_id": "HC-SYN",
+    "severity": "error",
+    "message": "source does not parse",
+    "source_location": "broken.py",
+    "context": "",
+    "fixable": False,
+}
+_INFO = {
+    "rule_id": "HC011",
+    "severity": "info",
+    "message": "predicate recognizer cannot be sampled statically; see the runtime check",
+    "source_location": "info.py:1:5",
+    "context": 'v = vocabulary({"a": {1}, "b": lambda x: x == 1})',
+    "fixable": False,
+}
+_MIXED = ("clean.py", "broken.py", "info.py")
+_CASES = (
+    ("empty", (), "error", [], []),
+    ("clean", ("clean.py",), "error", [], []),
+    ("mixed/error", _MIXED, "error", [_SYNTAX, _INFO], [_SYNTAX]),
+    ("mixed/info", _MIXED, "info", [_SYNTAX, _INFO], [_SYNTAX, _INFO]),
+)
 
 
-def _field(findings, name):
-    """Read one StartupFindings field whether it is a dict or a record."""
-    if isinstance(findings, dict):
-        return findings.get(name)
-    return getattr(findings, name, None)
+def _query(label, paths, severity):
+    stdout, stderr = StringIO(), StringIO()
+    with redirect_stdout(stdout), redirect_stderr(stderr):
+        result = check_paths(paths=list(paths), severity=severity)
+    checks = (
+        (stdout.getvalue() == "", f"{label}: expected empty stdout"),
+        (stderr.getvalue() == "", f"{label}: expected empty stderr"),
+    )
+    failures = []
+    for passed, message in checks:
+        failures.extend({True: (), False: (message,)}[passed])
+    return result, failures
 
 
-def _rule_ids(diagnostics):
-    """The rule_id of each diagnostic, dict or record."""
-    out = []
-    for d in diagnostics:
-        if isinstance(d, dict):
-            out.append(d.get("rule_id"))
-        else:
-            out.append(getattr(d, "rule_id", None))
-    return out
+def probe_check_paths() -> list[str]:
+    """The direct export returns exact findings or the original failure silently."""
+    failures = []
+    match check_paths is orchestrate.check_paths:
+        case False:
+            failures.append("binding: expected the direct orchestrate.check_paths export")
+    parameters = [
+        (parameter.name, parameter.kind, parameter.default)
+        for parameter in signature(check_paths).parameters.values()
+    ]
+    expected_parameters = [
+        (name, Parameter.POSITIONAL_OR_KEYWORD, Parameter.empty)
+        for name in ("paths", "severity")
+    ]
+    match parameters == expected_parameters:
+        case False:
+            return [*failures, "binding: expected exactly two required parameters, paths and severity"]
 
+    with TemporaryDirectory() as directory, chdir(directory):
+        Path("honest-check.toml").write_bytes(b"[rules]\n")
+        for path, source in _FIXTURES.items():
+            Path(path).write_bytes(source)
 
-def probe_check_paths():
-    """check_paths folds every file's findings into StartupFindings.all and the severity-filtered subset into .blocking."""
-    try:
-        from honest_check import check_paths
-    except ImportError as exc:
-        return [f"cannot import check_paths: {exc}"]
-
-    bad = []
-
-    # Absence case: a tree of only clean files produces empty findings.
-    with tempfile.TemporaryDirectory() as d:
-        clean = Path(d) / "clean.py"
-        clean.write_text(_CLEAN)
-        findings = check_paths([str(clean)], "error")
-        all_ = _field(findings, "all")
-        blocking = _field(findings, "blocking")
-        if not isinstance(all_, list):
-            bad.append(f"check_paths([clean]) -> .all is {all_!r}, expected a list")
-        elif all_:
-            bad.append(
-                f"check_paths([clean]).all -> {_rule_ids(all_)}, "
-                f"expected [] (a clean file has no findings)"
-            )
-        if isinstance(blocking, list) and blocking:
-            bad.append(
-                f"check_paths([clean]).blocking -> {_rule_ids(blocking)}, "
-                f"expected [] (nothing blocks on a clean file)"
-            )
-
-    # Violation case: a clean file plus a file with a bare `if`. HC-P001 lands in
-    # .all; under severity 'error' the HC-P001 error also lands in .blocking.
-    with tempfile.TemporaryDirectory() as d:
-        clean = Path(d) / "clean.py"
-        clean.write_text(_CLEAN)
-        bad_file = Path(d) / "bad.py"
-        bad_file.write_text(_BAD_IF)
-        findings = check_paths([str(clean), str(bad_file)], "error")
-        all_ = _field(findings, "all")
-        blocking = _field(findings, "blocking")
-        if not isinstance(all_, list):
-            bad.append(f"check_paths([clean, if]) -> .all is {all_!r}, expected a list")
-            all_ids = []
-        else:
-            all_ids = _rule_ids(all_)
-            if "HC-P001" not in all_ids:
-                bad.append(
-                    f"check_paths([clean, if]).all -> {all_ids}, "
-                    f"expected to contain HC-P001 for the bare `if`"
-                )
-        if not isinstance(blocking, list):
-            bad.append(f"check_paths([clean, if]) -> .blocking is {blocking!r}, expected a list")
-        else:
-            blocking_ids = _rule_ids(blocking)
-            if "HC-P001" not in blocking_ids:
-                bad.append(
-                    f"check_paths([clean, if]).blocking -> {blocking_ids}, "
-                    f"expected to contain HC-P001 (error) under severity 'error'"
-                )
-            for rid in blocking_ids:
-                if rid not in all_ids:
-                    bad.append(
-                        f"check_paths([clean, if]).blocking carries {rid!r} "
-                        f"absent from .all {all_ids} — blocking must be a subset of all"
+        for label, paths, severity, all_findings, blocking in _CASES:
+            result, output_failures = _query(label, paths, severity)
+            failures.extend(output_failures)
+            match result:
+                case {"all": list(observed_all), "blocking": list(observed_blocking), **extra}:
+                    checks = (
+                        (not extra, "expected StartupFindings"),
+                        (observed_all == all_findings, "unexpected all findings"),
+                        (observed_blocking == blocking, "unexpected blocking findings"),
                     )
+                    for passed, message in checks:
+                        failures.extend({True: (), False: (f"{label}: {message}",)}[passed])
+                case _:
+                    failures.append(f"{label}: expected StartupFindings")
 
-    return bad
+        # The normal .py grammar recovers. Supply the explicit-grammar stop at
+        # the declared reader boundary while keeping the real parser envelope.
+        envelope = parse(Path("broken.py").read_bytes(), "zzz")
+
+        def supplied_reader(source, grammar):
+            match source == _FIXTURES["broken.py"]:
+                case True:
+                    return envelope
+                case False:
+                    return parse(source, grammar)
+
+        with patch.object(orchestrate, "read_parsed_tree", supplied_reader):
+            result, output_failures = _query("parser stop", ("broken.py",), "error")
+        failures.extend(output_failures)
+        match result is envelope:
+            case False:
+                failures.append("parser stop: expected the original parser failure")
+    return failures

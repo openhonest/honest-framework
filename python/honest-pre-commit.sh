@@ -104,19 +104,10 @@ findings = check_seams(declarations, paths, manifest_deps, dist_roots, in_scope)
 deferred = 0
 unresolved = 0
 for d in findings:
-    # Honest Check §3.4 still treats context construction as pure, while
-    # Honest Parse owns the reader. Track only this known edge until those
-    # declarations and the context entry agree on the reader handoff.
-    if (d["rule_id"] == "HC-REF012"
-            and d["source_location"] == "honest-check/honest-check.hd"
-            and d["message"] == "the manifest depends on workspace module honest-parse, which the declaration names no seam onto"):
-        print(f"  DEFERRED {d['rule_id']} {d['source_location']}: {d['message']}")
-        deferred += 1
-        continue
     print(f"  {d['rule_id']} {d['source_location']}: {d['message']}")
-    unresolved += 1
+unresolved = len(findings)
 print(f"honest-pre-commit: cross-module seams checked across {len(declarations)} declaration(s), "
-      f"{unresolved} unresolved, {deferred} temporarily deferred.")
+      f"{unresolved} unresolved.")
 sys.exit(int(bool(unresolved)))
 PY
 status=$(( status || $? ))

@@ -1,5 +1,5 @@
-# scenario: _hc_p003 preserves class-level fallback for disputed and unresolved Python bases
-# inherits: hd=python/honest-check/honest-check.hd::_hc_p003 -> feature=specs/features/honest-check.feature::_hc_p003 preserves class-level fallback for disputed and unresolved Python bases
+# scenario: _hc_p003 preserves class-level fallback for unresolved Python bases
+# inherits: hd=python/honest-check/honest-check.hd::_hc_p003 -> feature=specs/features/honest-check.feature::_hc_p003 preserves class-level fallback for unresolved Python bases
 
 
 def probe_p003_disputed_base_fallback():
@@ -7,9 +7,9 @@ def probe_p003_disputed_base_fallback():
     from honest_check.rules import _hc_p003
 
     source = (
-        b"class Disputed(BaseException): pass\n"
+        b"class Qualified(builtins.BaseException): pass\n"
         b"class Unresolved(typing.Protocol): pass\n"
-        b"class ApprovedDisputed(Protocol, BaseException): pass\n"
+        b"class ApprovedQualified(Protocol, builtins.BaseException): pass\n"
         b"class ApprovedUnresolved(Protocol, typing.Protocol): pass\n"
     )
     findings = _hc_p003(build_context(source, "case.py", {}))

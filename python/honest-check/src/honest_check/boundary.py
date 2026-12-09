@@ -5,6 +5,8 @@ hands the world's value on and asks nothing of the program."""
 
 import fnmatch
 import json
+import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -120,6 +122,20 @@ def write_report(text):
     return True
 
 
+# inherits: hd=python/honest-check/honest-check.hd::write_startup_error -> feature=specs/features/honest-check.feature::write_startup_error writes a rendered payload and newline -> test=python/honest-check/conformance/probe_write_startup_error.py::probe_write_startup_error
+# hd: write_startup_error
+def write_startup_error(text):
+    print(text, file=sys.stderr)
+    return True
+
+
+# inherits: hd=python/honest-check/honest-check-command.hd::write_cli_error -> feature=specs/features/honest-check.feature::write_cli_error writes one prepared message and one newline -> test=python/honest-check/conformance/probe_write_cli_error.py::probe_write_cli_error
+# hd: write_cli_error
+def write_cli_error(text):
+    print(text, file=sys.stderr)
+    return True
+
+
 def pair_source(path, text):
     """Join a discovered path with its already-read bytes into a SourceFile, deciding
     nothing (§2.1)."""
@@ -157,26 +173,196 @@ def read_declaration(hd_path):
 
 
 def _nearest_declaration_path(path):
-    node = Path(path).resolve()
-    found = next(
-        filter(
-            lambda p: p.name.startswith("honest-") and (p / f"{p.name}.hd").exists(),
-            node.parents,
-        ),
+    """The canonical file X.hd of the nearest enclosing directory X that holds one, whatever X is called (682f785)."""
+    parents = filter(lambda parent: parent.name, Path(path).resolve().parents)
+    candidates = (parent / f"{parent.name}.hd" for parent in parents)
+    return next(filter(Path.is_file, candidates), None)
+
+
+# hd: read_package_evidence
+def read_package_evidence(path):
+    """Read the nearest package's legacy declaration or its split-role evidence."""
+    source = Path(path).resolve()
+    nearest = _nearest_declaration_path(source)
+    for hd_path in choose(nearest is None, (), (nearest,)):
+        root = hd_path.parent
+        siblings = sorted(
+            filter(lambda candidate: candidate != hd_path, root.glob("honest-*.hd"))
+        )
+        for legacy_path in choose(bool(siblings), (), (hd_path,)):
+            try:
+                parsed = read_declaration(str(legacy_path))
+            except (OSError, UnicodeDecodeError):
+                return None
+            return choose(hasattr(parsed, "keys"), parsed, None)
+
+        declarations = {}
+        for candidate in (hd_path, *siblings):
+            try:
+                parsed = pick(
+                    not candidate.is_symlink() and candidate.is_file(),
+                    lambda: read_hd(candidate.read_text(encoding="utf-8")),
+                    dict,
+                )
+            except (OSError, UnicodeDecodeError):
+                continue
+            modules = pick("ok" in parsed, lambda: parsed["ok"]["modules"], tuple)
+            single_module = choose(len(modules) == 1, modules, ())
+            for module in filter(lambda module: module["name"] == candidate.stem, single_module):
+                declarations[candidate.name] = module
+
+        metadata_path = root / "pyproject.toml"
+        try:
+            metadata = pick(
+                not metadata_path.is_symlink() and metadata_path.is_file(),
+                lambda: tomllib.loads(metadata_path.read_bytes().decode("utf-8")),
+                dict,
+            )
+        except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
+            metadata = {}
+
+        return {
+            "source_path": source.relative_to(root).as_posix(),
+            "primary": declarations.pop(hd_path.name, None),
+            "siblings": declarations,
+            "metadata": metadata,
+        }
+    return None
+
+
+_OWNERSHIP_LINE = re.compile(r"^# Ownership: this declaration owns (\S+)(.*)$")
+_OWNED_FILE = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\.[A-Za-z0-9]+$")
+_NO_CLAIM = {"kind": "none", "path": "", "reason": ""}
+
+
+def _first_hit(rows, fallback):
+    """The value of the first (hit, value) row whose hit is true, else fallback."""
+    return next(map(lambda row: row[1], filter(lambda row: row[0], rows)), fallback)
+
+
+def read_ownership(text):
+    """The ownership claim on the first line of a declaration (§3.6): {kind, path,
+    reason}. kind is 'none' when the line is not an Ownership line, 'file' when it
+    names exactly one source file by a path from the repository root, and 'malformed'
+    when it starts as an Ownership line and does not. A second path, a wildcard, a
+    directory or a missing path is malformed; it is never guessed at."""
+    first, _, _ = text.partition("\n")
+    matched = _OWNERSHIP_LINE.match(first)
+    token, rest = pick(matched is None, lambda: ("", ""), lambda: (matched.group(1), matched.group(2)))
+    path = token.removesuffix(".")
+    extra = any(map(lambda word: "/" in word or "*" in word, rest.split()))
+    rows = [
+        (not first.startswith("# Ownership:"), _NO_CLAIM),
+        (matched is None, {"kind": "malformed", "path": "", "reason": "it names no file after 'owns'"}),
+        (extra or "*" in path or "?" in path, {"kind": "malformed", "path": path, "reason": "it names more than one file or a pattern"}),
+        (_OWNED_FILE.match(path) is None, {"kind": "malformed", "path": path, "reason": f"{path!r} is not one source file"}),
+    ]
+    return _first_hit(rows, {"kind": "file", "path": path, "reason": ""})
+
+
+def read_head(hd_path):
+    """The head of a declaration file for its ownership claim, decoded leniently."""
+    with open(hd_path, "rb") as handle:
+        return handle.read(4000).decode("utf-8", errors="replace")
+
+
+def _is_utf8(raw):
+    return raw.decode("utf-8", errors="replace").count("\ufffd") == 0
+
+
+def read_owner(hd_path):
+    """The one owning sibling declaration read for use: {declaration, fault}. The
+    fault names why the file cannot be used: unreadable, not UTF-8, or not parsing."""
+    readable = os.access(hd_path, os.R_OK)
+    raw = pick(readable, lambda: Path(hd_path).read_bytes(), lambda: b"")
+    reason = _first_hit(
+        [(not readable, f"{hd_path} cannot be read"), (not _is_utf8(raw), f"{hd_path} is not UTF-8 text")],
         None,
     )
-    return pick(found is None, lambda: None, lambda: found / f"{found.name}.hd")
+    parsed = pick(reason is None, lambda: read_declaration(str(hd_path)), lambda: reason)
+    return choose(
+        hasattr(parsed, "keys"),
+        {"declaration": parsed, "fault": None},
+        {"declaration": None, "fault": f"the owning declaration cannot be used: {parsed}"},
+    )
 
 
-def discover_declaration(path):
-    """The module Declaration governing one source file in base mode: its nearest
-    enclosing honest-*/honest-*.hd read through read_declaration, or NOTHING when no
-    module .hd governs it (§2.1 base-mode discovery, bead honest-framework-n64). A
-    governing .hd that will not parse resolves to NOTHING too, so the door is not
-    marked and its boundary finding stands rather than being dropped on a bad read."""
-    hd_path = _nearest_declaration_path(path)
-    parsed = pick(hd_path is None, lambda: None, lambda: read_declaration(str(hd_path)))
+def _siblings_of(base):
+    return sorted(filter(lambda p: p != base, base.parent.glob("*.hd")))
+
+
+def _base_declaration(base):
+    parsed = read_declaration(str(base))
     return choose(hasattr(parsed, "keys"), parsed, None)
+
+
+def _mapped_owners(base, node):
+    """The declarations that pyproject role-owners rows name for source file node: the owner
+    file names of every row whose source resolves to node. An unreadable pyproject names none."""
+    metadata_path = base.parent / "pyproject.toml"
+    try:
+        metadata = pick(
+            not metadata_path.is_symlink() and metadata_path.is_file(),
+            lambda: tomllib.loads(metadata_path.read_bytes().decode("utf-8")),
+            dict,
+        )
+    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
+        return []
+    match metadata:
+        case {"tool": {"honest-check": {"role-owners": list() as rows}}}:
+            pass
+        case _:
+            rows = []
+    named = filter(lambda row: isinstance(row, dict) and isinstance(row.get("source"), str) and isinstance(row.get("owner"), str), rows)
+    here = filter(lambda row: (base.parent / row["source"]).resolve() == node, named)
+    return list(map(lambda row: row["owner"].partition("::")[0], here))
+
+
+def _resolve_in_package(node, base):
+    root = base.parent.parent.parent
+    claims = list(map(lambda hd: (hd, read_ownership(read_head(hd))), [base, *_siblings_of(base)]))
+    owns = lambda hc: hc[1]["kind"] == "file" and (root / hc[1]["path"]).resolve() == node
+    owners = list(map(lambda hc: hc[0], filter(owns, claims)))
+    broken = list(filter(lambda hc: hc[1]["kind"] == "malformed" and hc[0] != base, claims))
+    only_sibling = len(owners) == 1 and owners[0] != base
+    # Metadata may contradict an explicit sibling claim.
+    disagree = only_sibling and any(map(lambda name: name != owners[0].name, _mapped_owners(base, node)))
+    rows = [
+        (disagree, lambda: {"declaration": None, "fault": f"Ownership names {owners[0].name} but a pyproject role-owners row names another declaration for this file"}),
+        (len(broken) > 0, lambda: {"declaration": None, "fault": f"{broken[0][0].name} has a malformed Ownership line: {broken[0][1]['reason']}"}),
+        (len(owners) > 1, lambda: {"declaration": None, "fault": "conflicting declarations own this file: " + ", ".join(map(lambda hd: hd.name, owners))}),
+        (only_sibling, lambda: read_owner(owners[0])),
+    ]
+    # An unclaimed or primary-owned source uses the package evidence.
+    return _first_hit(rows, lambda: {"declaration": read_package_evidence(node), "fault": None})()
+
+
+# hd: resolve_declaration
+def resolve_declaration(path):
+    """The declaration evidence governing one source file in base mode and the fault, if
+    any, that stops it being chosen: {declaration, fault} (§3.6). A sibling declaration in
+    the package folder governs the file when its first line says it owns exactly that
+    file. Two owners, an owner that does not parse or read, and a sibling whose Ownership
+    line is malformed are faults, and the file then has no declaration. When no
+    declaration owns the file, the nearest package's own declaration governs it through
+    read_package_evidence: its legacy declaration, or its split-role evidence."""
+    base = _nearest_declaration_path(path)
+    return pick(
+        base is None,
+        lambda: {"declaration": None, "fault": None},
+        lambda: _resolve_in_package(Path(path).resolve(), base),
+    )
+
+
+# inherits: hd=python/honest-check/honest-check-command.hd::discover_declaration -> feature=specs/features/honest-check.feature::discover_declaration keeps split package inputs for definition resolution -> test=python/honest-check/conformance/probe_discover_declaration.py::probe_discover_declaration
+# inherits: hd=python/honest-check/honest-check-command.hd::discover_declaration -> feature=specs/features/honest-check.feature::discover_declaration -> test=python/honest-check/conformance/probe_discover_declaration_nearest.py::probe_discover_declaration_nearest
+# inherits: hd=python/honest-check/honest-check-command.hd::discover_declaration -> feature=specs/features/honest-check.feature::discover_declaration uses the nearest canonical declaration -> test=python/honest-check/conformance/probe_discover_declaration_canonical.py::probe_discover_declaration_canonical
+# hd: discover_declaration
+def discover_declaration(path):
+    """The declaration evidence governing one source file in base mode, or NOTHING when none
+    governs it or the choice faulted (§2.1, §3.6). Callers that need the fault use
+    resolve_declaration."""
+    return resolve_declaration(path)["declaration"]
 
 
 def _load_json(path):

@@ -133,4 +133,20 @@ def probe_run_check():
                 f"expected a Fault carrying both problem and remedy"
             )
 
+    # Normalized export input carries a diagnostic label separate from the original.
+    from unittest.mock import patch
+    from honest_check import orchestrate
+
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        declaration = root / "demo.hd"
+        declaration.write_text(_READER_HD)
+        exports = root / "initializer.py"
+        exports.write_bytes(b'__all__ = []\r\n')
+        with patch.object(orchestrate, "advance_parse", wraps=orchestrate.advance_parse) as observed:
+            run_check(["--declaration", str(declaration), "--exports", str(exports)])
+        prepared = [(call.args[1], call.args[2]) for call in observed.call_args_list]
+        if prepared != [(b'__all__ = []\n', "exports.py")]:
+            bad.append(f"normalized initializer preparation: got {prepared!r}, expected the normalized buffer and label")
+
     return bad

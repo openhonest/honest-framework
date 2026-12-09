@@ -4,7 +4,7 @@
 
 _CASES = [
     (b'def read():\n    return 1\n', None),
-    (b'__all__ = ["read"]\ndef broken(\n', None),
+    (b'__all__ = ["read"]\ndef broken(\n', {"read"}),
     (b'__all__ = list(("read",))\n', None),
     (b'__all__ = ["read"]\n__all__ = ["write"]\n', None),
     (b'__all__ = ["read", 1]\n', None),
@@ -42,16 +42,20 @@ _CASES = [
     (b'__all__ = ["\xff"]\n', None),
     (b'__all__ = [f"{dynamic}"]\n', None),
     (b'__all__ = [b"read"]\n', None),
+    (b'# caf\xc3\xa9\n__all__ = ["read", "write", "read"]\nbroken =\n', {"read", "write"}),
 ]
 
 
 def probe__read_all_invalid():
     """Compare the result for every explicit initializer state."""
+    from honest_check import build_context
     from honest_check.crossing import _read_all
 
     failures = []
     for source, expected in _CASES:
-        actual = _read_all(source)
+        normalized = source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        export_context = build_context(normalized, "exports.py", {})
+        actual = _read_all(export_context)
         if actual != expected:
             failures.append(f"_read_all({source!r}) returned {actual!r}, expected {expected!r}")
     return failures

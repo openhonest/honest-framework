@@ -22,3 +22,38 @@ packages = ["src/honest_check"]
 [tool.honest-check]
 conformance = "python"
 conformance-suite-version = "1.0"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "read_format_manifest"
+owner = "honest-check-command.hd::read_format_manifest"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "discover_declaration"
+owner = "honest-check-command.hd::discover_declaration"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "read_head"
+owner = "honest-check-command.hd::read_head"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "read_owner"
+owner = "honest-check-command.hd::read_owner"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "read_package_evidence"
+owner = "honest-check-command.hd::read_package_evidence"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "resolve_declaration"
+owner = "honest-check-command.hd::resolve_declaration"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_mapped_owners"
+owner = "honest-check-command.hd::_mapped_owners"

@@ -13,14 +13,7 @@ module honest-parse
   inputs  = { "process:tree-sitter" : "the in-process parser library that owns every grammar" }
   outputs = { }
 
-  # Step 3. The dictionary for the one path. A grammar name is a closed set of words, so it is a
-  # vocabulary and never a str: the module carries ten grammars and no eleventh is sayable.
-  set grammars = { "python", "javascript", "ruby", "php", "go", "elixir",
-                   "html" : "the HTML and HTMX template grammar",
-                   "jinja" : "the Jinja template grammar tree-sitter-html reads as opaque text",
-                   "css" : "component stylesheets, for resolving a class to a rule",
-                   "hd" : "the architecture declarations themselves" }
-  vocabulary Language = { grammars }
+  # Step 3. The parser contracts. The suffix chooser owns its separate result contract.
 
   type GrammarHandle = foreign "tree-sitter" note "the resolved grammar object read from the immutable configured grammar table."
 
@@ -37,7 +30,7 @@ module honest-parse
 
   type ParseFailure = {
     err: Fault
-  } note "the fault arm returned by the grammar lookup and the path-directed syntax check."
+  } note "the fault arm returned by suffix selection, grammar lookup, or the path-directed syntax check."
 
   type CheckedTree = {
     ok: Tree

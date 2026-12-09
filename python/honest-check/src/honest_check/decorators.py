@@ -1,6 +1,6 @@
 """Decorator and boundary-scope reading (§4.2). A function's role, link and
-emission declarations are read off its decorators; the interior-scope test HC-P002,
-HC-P004 and HC-P005 fire in is read here too."""
+emission declarations are read off its decorators; the interior-scope test for
+HC-P002, Python HC-P004, HC-P005 and HC-P010 is read here too."""
 
 from ._util import choose, pick, read_or
 from .nodes import _field, _function_name, _text, bare_or_final_name
@@ -80,13 +80,23 @@ def _function_is_boundary(ctx, fdef):
     return any(is_boundary_decorator(ctx, d) for d in decorators_of(ctx, fdef))
 
 
+# inherits: hd=python/honest-check/honest-check.hd::_declared_door -> feature=specs/features/honest-check.feature::_declared_door reads the selected function's declared role -> test=python/honest-check/conformance/probe__declared_door.py::probe__declared_door
+# hd: _declared_door
 def _declared_door(ctx, fdef):
-    return read_or(ctx["roles"], _function_name(fdef), "") in _DOOR_ROLES
+    roles = ctx["roles"]
+    match next(iter(roles), None):
+        case str():
+            key = _function_name(fdef)
+        case _:
+            key = fdef.start_byte
+    return read_or(roles, key, None) in _DOOR_ROLES
 
 
+# inherits: hd=python/honest-check/honest-check.hd::in_non_boundary_function -> feature=specs/features/honest-check.feature::in_non_boundary_function uses the nearest function start byte for split roles -> test=python/honest-check/conformance/probe_in_non_boundary_function_exact_roles.py::probe_in_non_boundary_function_exact_roles
+# hd: in_non_boundary_function
 def in_non_boundary_function(ctx, node):
     """True when a node's nearest enclosing function exists, carries no boundary
-    decorator, and the declaration gives its name no door role (§4.2)."""
+    decorator, and has no declared door role (§4.2)."""
     from .nodes import enclosing_function
 
     fn = enclosing_function(node)

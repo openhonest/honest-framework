@@ -11,11 +11,13 @@ _CASES = [
 
 def probe__exported_names_supplied():
     """Compare the result for every explicit initializer state."""
+    from honest_check import build_context
     from honest_check.crossing import _exported_names
 
     failures = []
     for source, expected in _CASES:
-        actual = _exported_names(source)
+        export_context = build_context(source, "exports.py", {})
+        actual = _exported_names(export_context)
         if actual != expected:
             failures.append(f"_exported_names({source!r}) returned {actual!r}, expected {expected!r}")
     return failures

@@ -113,7 +113,7 @@ honest-check: adoption level Boundary — 17 of 53 rules enforced.
   HC-SM03     warning         18  no (Typed)
 ```
 
-**`--report` always exits 0.** It reports; it does not judge. That is what keeps it from being confused with the gate, and it is why the flag can afford to show rules the codebase does not yet hold. A reporting mode that could fail would be a second, quieter gate with different rules — exactly the ambiguity section 9.4 exists to remove.
+**A completed `--report` run exits 0 regardless of its findings.** The findings are informational. A configuration or internal failure that prevents the report from completing exits 2.
 
 **Pre-commit hook example (Python):**
 
@@ -137,6 +137,20 @@ repos:
 - name: honest-check
   run: honest-check --format github src/
 ```
+
+#### 2.1.2 Governing declaration in base mode
+
+For each source file, base mode looks for a declaration in its enclosing
+directories. A directory named `X` supplies the canonical file `X.hd`. The
+nearest matching file governs, regardless of the directory's prefix. When the
+file declares multiple modules, the first supplies the roles for this check.
+
+If no matching file exists, or the nearest match cannot be read or parsed,
+base mode has no declaration-derived roles for that source. Normal diagnostics
+still run. A farther declaration cannot supply roles after a nearer match
+fails. Discovery supplies declaration context to the existing source checks,
+including boundary-role checks, and leaves the normal per-file rule set active.
+The explicit `--declaration` crossing mode retains its separate behavior.
 
 ### 2.2 Language Server Protocol (LSP)
 
@@ -252,7 +266,7 @@ FUNCTION discover_files(paths, exclude):
     RETURN files
 ```
 
-honest-check takes no language. honest-parse owns the extension-to-grammar table, and the grammar for each file is detected from its extension when honest-parse parses it. Discovery keeps a file when honest-parse recognizes its extension, and `build_context` parses each file under the grammar honest-parse selects for that file's path. A single run may therefore cover a mixed tree; each file is read under its own grammar, so a Python backend and a browser JavaScript client are checked together, each file under the right rules, with no language named at the boundary.
+honest-check takes no language. honest-parse owns the extension-to-grammar table, and the grammar for each file is detected from its extension when honest-parse parses it. Discovery keeps a file when honest-parse recognizes its extension, and the checker requests each file's syntax tree through the declared parser boundary under the grammar honest-parse selects for that file's path. A single run may therefore cover a mixed tree; each file is read under its own grammar, so a Python backend and a browser JavaScript client are checked together, each file under the right rules, with no language named at the boundary.
 
 Extensions honest-parse recognizes:
 
@@ -316,27 +330,54 @@ Rules operate on this graph, not on raw ASTs. This separates parsing concerns fr
 
 **Module layout.** The checker keeps three kinds of function apart. The input and output functions are as thin as they can be, and each one talks only to an orchestrator. An orchestrator holds the business and routing logic, and it hands every piece of real processing to a pure function. The pure functions do all of that processing, and they do no input or output.
 
-`check_paths` is the orchestrator at startup, and `run_check` is the orchestrator for command-line checks. An orchestrator does no reading and no parsing itself. It calls the thin reader `read_source` to get the file's bytes, and it calls the thin reader `load_config` to get the project's rule configuration, and each reader hands its result back to the orchestrator. `read_source` returns the raw bytes, not decoded text, because honest-parse parses bytes and reports byte offsets, and a node's span is read by slicing those bytes; a decoded string would misalign the moment the file held a non-ASCII character. The orchestrator then calls `build_context`.
+`check_paths` is the orchestrator at startup, and `run_check` is the orchestrator for command-line checks. An orchestrator does no reading and no parsing itself. It calls the thin reader `read_source` to get the file's bytes, and it calls the thin reader `load_config` to get the project's rule configuration, and each reader hands its result back to the orchestrator. `read_source` returns the raw bytes, not decoded text, because honest-parse parses bytes and reports byte offsets, and a node's span is read by slicing those bytes; a decoded string would misalign the moment the file held a non-ASCII character. The orchestrator obtains the parsed root through the declared honest-parse boundary and hands it, together with the original bytes, to the pure context builder.
 
-The design declares `build_context` as a pure function. It takes the source bytes, the path, and the configuration from the orchestrator. It parses the source under the grammar honest-parse selects, resolves the import aliases by calling `resolve_aliases` on the parsed tree and the source bytes, walks the syntax-tree nodes, and reads the declared role map. It calls `resolve_aliases` and not `import_aliases`, because `import_aliases` reads the alias map off a finished context, and the context does not exist yet while `build_context` is assembling it. `resolve_aliases` is the one alias resolver of §3.3 and §3.5, so `build_context` reuses it rather than deriving the map a second way. It returns one record that holds the parsed root, the node list, the import-alias map, the declared role map, the source bytes, the path, and the configuration. That record is the check context. Only `build_context` builds it, and it runs no rule and does no input or output.
+The public source-taking entry prepares the input for a pure context assembler. The assembler takes the parsed root, the same raw source bytes, the path, and the configuration. It resolves the import aliases by calling `resolve_aliases` on the parsed tree and the source bytes, and walks the syntax-tree nodes. A source-only context has an empty role map. When the caller supplies an admitted declaration, declaration-aware checks use the function roles from that declaration. It calls `resolve_aliases` and not `import_aliases`, because `import_aliases` reads the alias map off a finished context, and the context does not exist yet while the assembler is building it. `resolve_aliases` is the one alias resolver of §3.3 and §3.5, so the assembler reuses it rather than deriving the map a second way. It returns one record that holds the parsed root, the node list, the import-alias map, the declared role map, the source bytes, the path, and the configuration. That record is the check context. Only the assembler builds it, and it runs no rule and does no input or output.
 
 The orchestrator takes the returned context and passes it to `check_source`, the pure function that runs the rules. `check_source` does not build the context. It passes the context to the rule groups, and then it applies suppression and returns the diagnostics. The rule groups pass the context down to the shared helpers they call, so `check_source` reaches the small helpers through the rule groups rather than calling them itself.
 
-Every function that reads the context receives it from the caller above it. No function builds its own context, and no helper does input or output to fetch missing data. So the context has one builder and a clear line of callers. `build_context` returns it to the orchestrator, the orchestrator passes it to `check_source`, `check_source` passes it to the rule groups, and the rule groups pass it to the helpers.
+The startup, command-line, and whole-program checks use the same grammar and parser recovery behavior. Put parser calls at declared boundaries and supply parsed inputs to pure crossing checks. Preserve the behavior of existing public source-taking entry points, including direct calls on paths with no recognized extension. Keep each reported path and byte span associated with the source that produced it. Declare pure calls against the module that publishes the called function.
+
+Direct source-taking calls preserve the existing Python grammar fallback when the file path does not identify a recognized language. Discovery still excludes unsupported paths. Keep a recovered syntax tree available to the consuming check. A per-file check reports the existing syntax diagnostic before other rule findings, and a crossing check uses the information it can reliably recover. For export checking, retain an unambiguous explicit export list recovered from an initializer with an unrelated syntax error. If damage or competing evidence makes the export list uncertain, treat it as unavailable.
+
+A parser failure that yields no tree stops checking the affected input and carries the parser's original fault to the caller. It does not become a syntax finding or a clean result. Startup applies its configured failure disposition to that failure, and the command-line check reports it and exits unsuccessfully. In declaration mode, an unreadable or invalid declaration keeps precedence because declaration admission precedes source analysis. The parser result advances analysis when it contains a tree and ends analysis with the original fault when it contains no tree. When supported public inputs cannot produce a no-tree parser fault, use a fault produced by the parser to exercise the same result-handling and disposition logic that the running checker uses. Verify public reporting and exit behavior with reachable inputs. Public input contracts remain the same. A direct startup findings query takes the source paths and severity threshold. It returns the full findings and blocking subset on completion and carries the original parser fault if no tree is available. The startup entry alone applies the failure disposition supplied by its caller.
+
+When a package has several architecture declarations, a source definition may use a role from a sibling declaration only through an explicit binding to the exact definition and owning card. Validate the binding before using the role. A missing, stale, or conflicting binding grants no role from a sibling declaration. A binding never grants a role to another definition with the same name. Single-declaration packages retain their existing discovery behavior.
+
+Every function that reads the context receives it from the caller above it. No function builds its own context, and no helper does input or output to fetch missing data. So the context has one builder and a clear line of callers. The assembler returns it to the orchestrator, the orchestrator passes it to `check_source`, `check_source` passes it to the rule groups, and the rule groups pass it to the helpers.
 
 Three submodules hold the shared helpers. `nodes` holds the small utilities for the syntax tree, `analysis` holds the heavier analyzers, and `bindings` holds the helpers that read vocabulary and binding data their callers supply. The design declares every helper as a pure function, and every helper takes the context.
 
 The rule groups keep their existing work. `check_construction` runs the construction-time rules and picks the ones that apply by constructor, `check_per_file` runs the per-file HC-P, HC, and HC-HF rules, and `apply_suppression` applies suppression to the diagnostics. The rules stay nested as data inside their rule group, and they do not become separate module-level definitions.
 
-This arrangement spreads the checking engine across modules instead of packing it into one oversized file, which slop-audit L1.17 forbids. It also keeps the roles apart. The thin input and output functions talk only to an orchestrator, the orchestrator routes and delegates, and `build_context`, `check_source`, the rule groups, and the shared helpers do every piece of processing as pure functions.
+This arrangement spreads the checking engine across modules instead of packing it into one oversized file, which slop-audit L1.17 forbids. It also keeps the roles apart. The thin input and output functions talk only to an orchestrator, the orchestrator routes and delegates, and the context assembler, `check_source`, the rule groups, and the shared helpers do every piece of processing as pure functions.
 
 ### 3.5 Recognizing the framework's constructs
 
-honest-check recognizes the framework's constructs — chains, state machines, template class references, watchlisted calls — inside the rule that checks each one. The declaration graph `build_context` assembles (§3.4) is honest-check's record of the chains and state machines a file declares, resolved against the import-alias map `resolve_aliases` builds (§3.3), and the rules read it. `resolve_aliases` is honest-check's own internal function: `build_context` calls it from inside the core to seed each `CheckContext`'s alias map, and nothing outside honest-check imports it.
+honest-check recognizes the framework's constructs — chains, state machines, template class references, watchlisted calls — inside the rule that checks each one. The declaration graph the context assembler prepares (§3.4) is honest-check's record of the chains and state machines a file declares, resolved against the import-alias map `resolve_aliases` builds (§3.3), and the rules read it. `resolve_aliases` is honest-check's own internal function: the assembler calls it from inside the core to seed each `CheckContext`'s alias map, and nothing outside honest-check imports it.
 
 honest-test recognizes the same constructs by a different mechanism, and the two tools share no recognizer. honest-test loads each module under test and reads its live chains, state machines, components and vocabularies off honest-type's metadata (honest-test §11), rather than extracting them statically from a parse tree. Because it reads the running declarations, it needs no static chain or state-machine recognizer, and no alias resolver of its own.
 
 An earlier design put four static construct recognizers in honest-check — `extract_chains`, `extract_state_machines`, `template_class_references`, `matches_watchlist` — and exposed them for honest-test to import, on the argument that one shared recognizer keeps the two tools from drifting. honest-test never imported them: it loads modules live and reads their real constructs, so static extraction had no consumer. honest-check never called them either, because its rules recognize each construct inline. The four were dead on both sides and have been removed.
+
+### 3.6 Declaration Ownership and Sibling Declarations
+
+In base mode each source file is governed by one declaration. The default is the package's own declaration: the nearest enclosing `honest-*/honest-*.hd`. A package folder may also hold sibling declarations, other `.hd` files in the same folder, each declaring one module of the package. A sibling governs a file only when it owns that file.
+
+A declaration states ownership on its first line, in this form: `# Ownership: this declaration owns <path>.`, where `<path>` is one source file named from the repository root, such as `python/honest-mutation/src/honest_mutation/report.py`. Text after the path is free, so long as it names no second file. A first line that begins `# Ownership:` and does not name exactly one file is malformed. A directory, a wildcard, a second path and a missing path are each malformed. A declaration with no such first line owns nothing and is ignored as a sibling.
+
+Discovery for one file reads the first line of the package declaration and of every sibling, and then decides:
+
+| Owners of the exact file | Result |
+|---|---|
+| none | the package declaration governs, as before |
+| the package declaration only | the package declaration governs, as before |
+| one sibling | that sibling governs, and no other declaration is consulted for the file |
+| two or more, the package declaration counted | a Fault: conflicting declarations own the file |
+
+A Fault is also raised when the single owning sibling cannot be read, is not UTF-8 text, or does not parse, and when any sibling's Ownership line is malformed, whichever file is being checked. The Fault travels by return to the door exactly as a failed `--declaration` read does (§HC-R002), names the file and the reason, and ends the run with the CLI's error exit before any rule runs. Nothing is chosen by guessing, by file name or by order. A file with a Fault has no declaration.
+
+The package declaration still governs every file no sibling owns, including `__init__.py`. `--declaration` mode is unchanged and names its one declaration directly.
 
 ---
 
@@ -486,7 +527,7 @@ These rules require reading and analyzing source files. They fire in CLI and LSP
 | HC-P017 | Error | ✓ | Serializer not declared as chain link |
 | HC-P018 | Error | ✓ | Unbounded call target (provably-unbounded call site) |
 | HC-P019 | Error | ✓ | Lookup read with a fallback default (`dict.get(key, default)`) |
-| HC-P020 | Error | ✓ | Dispatch read with no reported miss (bare `TABLE[key]`) |
+| HC-P020 | Error | ✓ | Dispatch read not proved safe (`TABLE[key]` without proof of membership) |
 | HC-R001 | Error | ✓ | Orphan function (no role, not reachable) |
 | HC-OR001 | Error | ✓ | Orchestrator calls another orchestrator |
 | HC-OR003 | Warning | ✓ | Suspected duplication between orchestrators |
@@ -650,7 +691,7 @@ Measured across the framework on 6 October 2026, before the word existed: 74 dis
 
 **HC-REF006, the named module declares no such door.** The caller says it enters `M.d`, the declaration of `M` names no function `d`, and the reference is dead. This is the same fault as a template naming a route nothing mounts: the artifact reads as working and the thing it points at is absent.
 
-**HC-REF007, the name is there and is not an entrance.** The declaration of `M` does have a function `d`, and `d` is neither a `boundary_in` nor an `edge`. A module has two kinds of entrance: a `boundary_in`, where the world calls in through a door, and an `edge`, the pure import surface a library publishes and names with an `entry`. A seam landing on either lands on a declared entrance. A pure library with no boundaries, like honest-type, has only edges, so a seam into it lands on an edge; that is correct, not a fault. The fault, and the worst case, is a seam landing on a plain pure `fn` that no `entry` names: that function is interior, reached from inside the module, so the seam is using the core directly. honest-check imports `language_of`, `walk` and `parse` out of honest-parse, and `language_of` is a plain pure `fn` honest-parse names with no `entry` today, reached from inside the module, so a cross-module pure call onto it lands on the interior for the matching reason until honest-parse gives it an explicit entry. `walk` is a different case: honest-parse-tree declares and publishes it, and Python re-exports it from `honest_parse`, so a pure call resolves to it as `honest-parse-tree.walk`. `parse`, the third import, is a `boundary_in` door reached as a side-effect seam.
+**HC-REF007, the name is there and is not an entrance.** A side-effect seam must land on a declared input boundary. A published pure function is an entrance for a pure dependency. honest-check reaches parse through its side-effect seam and calls the explicitly published language chooser and tree walker through their boundaryless owners.
 
 The two are separate codes because they call for different repairs. The first is a wrong name and someone corrects it. The second is a name that is right and a shape that is wrong, and correcting it means either giving that module a door or moving the function to something that is a library by design. Reporting both as one finding would hand a reader a repair that fits half the cases.
 
@@ -771,15 +812,21 @@ FUNCTION check_HC_REF011(workspace_roots, exempt):
 
 **Absence is a finding, never permission, and the two absences are kept apart.** A reader that returns the same empty answer for "a module that declares nothing" and "a module whose `.hd` will not parse" hides the second case inside the first, and the module passes on an error the gate should have raised. The decision keeps them apart: a member with no `.hd` is this rule's finding, and a member whose `.hd` is present but unreadable is a syntax finding (HC-SYN), not silent agreement. Collapsing the two into one empty value is the exact defect this tier exists to remove, so the reader reports which of the two it found.
 
+#### Staged source traceability
+
+The traceability gate reads changed source, the package manifest, and declarations from the Git index. A declaration's first-line Ownership claim names one repository-relative source file. A valid sibling claim for the changed source selects that declaration. With no matching claim, the canonical package declaration owns the source. Conflicting file claims, a malformed claim, a conflicting manifest ownership row, and unreadable or invalid staged evidence block the gate.
+
+For each function definition in the staged source, the adjacent `# hd:` marker names that function. Every adjacent provenance chain names the resolved declaration path and the same function symbol, followed by its feature scenario and test. A symbol in another declaration cannot satisfy the check. Existing package exemptions and explicitly marked bootstrap source keep their existing scope. Diagnostics name the staged path and failed evidence. The gate leaves working files available for repair.
+
 #### HC-REF012: every workspace dependency is a declared seam or a declared pure dependency
 
-HC-REF012 generalises from "a manifest dependency must be a side-effect seam" to "a manifest dependency must be a declared coupling of one of two kinds, a side-effect seam or a pure dependency", and it carries no per-module exemption (see the honest-parse note below). The narrower rule this section replaces lives in code at `python/honest-check/src/honest_check/seams.py:135-170` (`check_ref012` and `_ref012_one`, reading `declared_seams` at `python/honest-check/src/honest_check/seams.py:53-64`); this prose overwrites its prior version.
+The gate requires a resolved side-effect seam or a resolved pure dependency for each workspace manifest dependency, without per-module exemptions. The public four-argument check_ref012 also accepts a single Declaration for callers that need the historical local, side-effect-only check. The gate supplies a resolved coverage set explicitly, including an empty set when no coupling resolves.
 
 A module's packaging manifest names the other modules it depends on: `pyproject.toml` lists them, `package.json` lists them, and a dependency on another workspace module is a real coupling, because the code imports and calls across it. A coupling the manifest names but the declaration does not is a reach into another module that answers to no rule, the hiding place the withdrawal of the `edge` role closed for a function no declaration reached. Eleven modules import honest-type and one declares any coupling onto it; the other ten couple to it invisibly.
 
 A cross-module coupling is one of two kinds, and the declaration states which. A coupling that touches the world on the callee's side is a side-effect seam: a side effect whose target, before the dot, is that module (`reads "honest-parse.parse_source"`). A coupling that touches no world is a pure dependency: a call into a pure function another module owns, declared with the pure-dependency form in the honest-design spec (section 3.2.1a, the `pure_call "<module>.<function>"` annotation). The two are not interchangeable: writing a pure call as a side-effect seam claims an I/O that does not happen, and writing an I/O call as a pure dependency hides the world it touches.
 
-HC-REF012, general form: for each workspace module a module's manifest depends on, the declaration must name at least one declared coupling onto it, a side-effect seam or a pure dependency. A manifest dependency on a workspace module the declaration names neither onto is the fault. A dependency on a package outside the workspace is untouched, the way HC-REF008 leaves a world target alone: it names no module in view, so there is no coupling to hold it to.
+HC-REF012, general form: each dependency named by a package manifest on another workspace distribution requires at least one resolved coupling authored by a declaration belonging to the caller distribution. Either a side-effect seam or a pure dependency supplies evidence. A side-effect seam must name an existing input boundary in the target module. A bare target, missing function, unresolved module, or wrong role supplies no evidence. Collect both kinds across the caller distribution and resolve them against all loaded workspace declarations, including siblings outside the reporting scope. Only declarations whose distribution ownership is known contribute evidence to that distribution. A resolved landing into a sibling owned by the dependency distribution covers that dependency. The caller and target distribution identities both use the verified roots passed to the gate. Report invalid calls at their declaring module and missing coverage at the manifest owner. Honest Check is the manifest owner for the Honest Design dependency. Its command module owns the reader that imports and calls the published Honest Design input boundary read_hd, so that seam supplies evidence for the Honest Check distribution. External dependencies remain outside this rule.
 
 A same-distribution sibling pure dependency needs no entry or export, because the `pure_call` is itself the declared coupling. Adam ruled on 2026-12-03, deciding between two ways of admitting a sibling, an internal entry on the target (call it `a`) and the sibling `pure_call` standing on its own (call it `b`): "a is a sham, b is honest." A `pure_call` from one module to a sibling module in the same distribution counts as its own declared coupling and needs no extra entry or export on the target. Every other condition stays exactly as before: the target exists, is a plain pure `fn` with no side effects, and is not the retired `edge` role.
 
@@ -803,23 +850,15 @@ READER read_pyproject_dirs(dirs):                              // dirs: the .hd 
 // At the boundary the gate builds dist_roots once and threads it in as data, beside manifest_deps:
 dist_roots ← read_pyproject_dirs({ parent_dir(paths[m]) FOR m IN declarations })
 
-FUNCTION check_ref012(module, declarations, workspace_module_names, path, paths, dist_roots):
-    seam_modules     ← { side.module_name
-                         FOR function IN module.functions
-                         FOR side IN function.side_effects
-                         IF side.module_name IS NOT "" }
-    pure_dep_modules ← { module_before_dot(call)
-                         FOR function IN module.functions
-                         FOR call IN function.pure_calls           // the "<module>.<function>" annotations (honest-design IR Function.pure_calls)
-                         IF pure_target_is_callable(call, declarations, module.name, paths, dist_roots) }
-    satisfied ← seam_modules UNION pure_dep_modules
-    FOR EACH dependency IN module.manifest_dependencies:
-        IF dependency NOT IN workspace_module_names THEN CONTINUE   // external package, no coupling to hold it to
-        IF dependency NOT IN satisfied:
-            EMIT error(HC-REF012, path, module.location,
-                f"'{module.name}' depends on '{dependency}' in its package manifest and declares no coupling "
-                f"onto it. Name it as a side-effect seam '{dependency}.<door>' if the call touches the world, "
-                f"or as a pure dependency '{dependency}.<function>' with a pure_call if the call is pure.")
+FOR EACH manifest owner in reporting scope:
+    caller_modules ← { module IN declarations IF same_distribution(owner, module, paths, dist_roots) }
+    seam_targets ← { seam.module FOR caller IN caller_modules FOR seam IN declared_seams(caller)
+                     IF seam names an existing boundary_in in declarations }
+    pure_targets ← { call.module FOR caller IN caller_modules FOR call IN resolved_pure_calls(caller) }
+    targets ← seam_targets UNION pure_targets
+    covered ← { dependency IN manifest_deps[owner]
+                IF dependency IN targets OR any target shares the verified dependency distribution }
+    findings ← check_ref012(covered, manifest_deps[owner], workspace_module_names, paths[owner])
 
 FUNCTION pure_target_is_callable(call, declarations, caller, paths, dist_roots):      // PURE: reads data only, no filesystem
     // call is the string "<module>.<function>": split once on the dot into module and function.
@@ -846,7 +885,7 @@ FUNCTION pure_target_is_callable(call, declarations, caller, paths, dist_roots):
 
 It fails the build, where HC-REF009 only asks. A manifest dependency is a definite coupling, not a resource two modules might share by chance, so an undeclared coupling onto it is a fault the gate refuses rather than a question the reader answers.
 
-No per-module exemption. The general rule carries no allow-list and no hardcoded pass for any pair of modules. honest-pre-commit.sh today defers exactly one HC-REF012 finding by hand, the honest-check to honest-parse coupling (`python/honest-pre-commit.sh:104-106`), because honest-check calls honest-parse's reader functions purely while the declarations and the entry still disagree on the handoff. Under the general rule that coupling is satisfied honestly rather than deferred: honest-check declares a pure dependency onto the honest-parse function it calls, and the rule passes once honest-parse publishes that function as a pure way in. The callability check is what retires the deferral and also what gates it. honest-check imports `language_of`, `walk` and `parse` out of honest-parse from the package root, and the follow-up that lets the one-line deferral be deleted declares each coupling honestly. `parse` is a `boundary_in` door that reaches tree-sitter I/O, so its coupling is a side-effect seam. `language_of` is a plain pure `fn` in honest-parse, and it becomes a resolved `pure_call "honest-parse.language_of"` once honest-parse gives it an explicit entry. `walk` is already declared and published by honest-parse-tree, which Python re-exports from `honest_parse`, so honest-check names it `pure_call "honest-parse-tree.walk"`. The deferral is kept in this change and removed in that follow-up once it passes the gates, never kept as a standing exception; until then the general rule reports the honest-parse coupling like any other unsatisfied dependency.
+No per-module exemption. The rule carries no allow-list for module pairs. The parser dependency is supported by its declared parse seam and the published pure calls to the boundaryless chooser and tree walker in the same distribution. Retire the temporary check-to-parse deferral when the full affected gate confirms those declarations.
 
 HC-REF012 is the rule the other seam rules stand on. It reads the coupling and insists the declaration name it; HC-REF008 then insists a side-effect seam name the door it enters; HC-REF007 adjudicates where that door may land. For a pure dependency the callability check above plays HC-REF007's part, refusing a landing on an interior or side-effecting function. Without HC-REF012 the later rules judge only the couplings someone happened to write down.
 
@@ -1105,7 +1144,7 @@ Detection: any `if` node of the four kinds above, except the single `if __name__
 
 Honest Code principle *Faults as Values, Exceptions Only at a Boundary*: business logic neither raises nor catches. A function that cannot do what it was asked returns a `Fault` that says what went wrong and what to do instead, and each caller returns it in turn, up to the orchestrator. The orchestrator decides what happens next: a boundary raises the fault, or an output boundary the orchestrator invokes logs it. Only a boundary that declares what it `raises` may throw. A `try`/`except` inside a non-boundary function is a structural violation — it swallows faults, hides control flow inside the raise/catch pair, and produces a result auto-generation cannot verify, because the caught path is invisible to the manifest. Faults inside business logic must be **data** (rejections, faults), not exceptions.
 
-> **Note.** This rule was formerly "class with mutating methods." That rule was redundant: Honest Code admits no classes (HC-P003 permits only TypedDict / Protocol / ABC / Exception bases, none of which carry mutating behaviour), so there is no "class with mutating methods" to police. The poka-yoke inventory always assigned HC-P002 to *typed faults at the boundary*; the rule now matches the inventory.
+> **Note.** This rule was formerly "class with mutating methods." That rule was redundant: Honest Code admits no classes (HC-P003 permits only TypedDict / Protocol / ABC / Exception / BaseException bases in Python, none of which carry mutating behaviour), so there is no "class with mutating methods" to police. The poka-yoke inventory always assigned HC-P002 to *typed faults at the boundary*; the rule now matches the inventory.
 
 ```
 FUNCTION check_HC_P002(ast):
@@ -1125,12 +1164,11 @@ A `try` with only a `finally` (cleanup, no `except`) is not a catch and does not
 
 #### HC-P003 — Class declaration
 
-A class definition is permitted only when it subclasses one of the framework-approved bases (`TypedDict`, `Protocol`, `ABC`, `Exception`, `BaseException`, `Error`). Both inheriting from a non-approved base AND declaring a class with no explicit base (which implicitly inherits from `object` in Python) are violations — `object` is not an approved base.
+A class definition is permitted only when it subclasses one of the framework-approved bases of its language (section 5.3). In Python these are `TypedDict`, `Protocol`, `ABC`, `Exception` and `BaseException`. Both inheriting from a non-approved base AND declaring a class with no explicit base (which implicitly inherits from `object` in Python) are violations — `object` is not an approved base.
 
 ```
 FUNCTION check_HC_P003(ast):
-    allowed_bases ← {"TypedDict", "Protocol", "ABC", "Exception",
-                      "BaseException", "Error"}  // language-specific
+    allowed_bases ← approved_bases(ast.language)  // the section 5.3 table
 
     FOR EACH class_def IN ast.all_classes:
         IF class_def.bases IS EMPTY:
@@ -1138,7 +1176,7 @@ FUNCTION check_HC_P003(ast):
             EMIT error(HC-P003, class_def.location,
                 f"Class '{class_def.name}' has no declared base. "
                 "Honest Code permits class definitions only as subclasses of "
-                "TypedDict, Protocol, ABC, or a declared Exception. "
+                "TypedDict, Protocol, ABC, Exception, or BaseException. "
                 "Use a TypedDict for data shapes or a pure function.")
             CONTINUE
 
@@ -1149,7 +1187,7 @@ FUNCTION check_HC_P003(ast):
                     "Use composition over inheritance.")
 ```
 
-**Why this matters.** A bare `class Foo:` is the main way non-honest code sneaks in. It can hold hidden state (class attributes and changeable instance state) and stand in for if/elif/else by dispatching through method lookup. Without the empty-bases check, someone could add a class that slips past HC-P003, hide state in it, and defeat the purity and repeat-run guarantees. With the check, every class that is not a data-shape declaration (TypedDict) or a typed error (Exception subclass) fails test generation and the code is turned away as dishonest.
+**Why this matters.** A bare `class Foo:` is the main way non-honest code sneaks in. It can hold hidden state (class attributes and changeable instance state) and stand in for if/elif/else by dispatching through method lookup. Without the empty-bases check, someone could add a class that slips past HC-P003, hide state in it, and defeat the purity and repeat-run guarantees. With the check, every class that is not a data-shape declaration (TypedDict), an interface (Protocol or ABC), or a raised type (Exception or BaseException subclass) fails test generation and the code is turned away as dishonest.
 
 #### HC-P004 — I/O inside non-boundary function
 
@@ -1585,7 +1623,7 @@ Soft rule. Static AST-based duplication detection across orchestrator bodies. Wh
 
 `min_run` is a required parameter with no built-in value. A parameter that defaults cannot distinguish a caller that chose the documented N from one that never knew the setting existed, and the two need different answers: the first is a decision and the second is a bug in the wiring. The setting sat in the configuration file unread for exactly this reason — nothing could thread it without writing the default twice.
 
-The documented N is 3, and `build_context` resolves it. `load_config` reads what the project declared and returns it. `build_context` merges that over the documented values and puts the result in the check context that `check_source` reads. The reader does no merging, and the orchestrator does none; one pure function resolves the value. A run configured with nothing is therefore a run that was handed the documented values explicitly, and it says so.
+The documented N is 3, and the context assembler resolves it. `load_config` reads what the project declared and returns it. The context assembler merges that over the documented values and puts the result in the check context that `check_source` reads. The reader does no merging, and the orchestrator does none; one pure function resolves the value. A run configured with nothing is therefore a run that was handed the documented values explicitly, and it says so.
 
 ```
 FUNCTION check_HC_OR003(ast, min_run):        # required: see above
@@ -1707,13 +1745,24 @@ FUNCTION check_HC_P019(ast):
 | JavaScript | `map.get(key) ?? default`, `obj[key] ?? default`, `obj[key] || default` |
 | Ruby | `h.fetch(key, default)`, `h[key] || default` |
 
-#### HC-P020 — Dispatch read with no reported miss
+#### HC-P020 — Dispatch read not proved safe
 
 A dispatch table maps a key to the function or value that handles it. Read as `TABLE[key]` with a variable key, an unknown key raises a bare `KeyError`: the program stops, and the error names neither the keys the table expected nor a fault a caller can read. The miss halts the run without closing the input (principle P16, Dispatch Tables Close Open Input), the same open input HC-P019 leaves when it swallows the miss with a fallback default. The two rules are the two directions of the one requirement: a dispatch table may neither default the miss (HC-P019) nor leave it to a bare exception (HC-P020).
 
-The honest form reads the table under a guard. Before the subscript, `if key not in TABLE` returns or raises a fault that says the key was not expected and names the keys that are, the way `recognize()` names the accepted recognizer kinds. The guard is the arm that closes the table over its open input.
+The guarded read defined here is Python only; the JavaScript and Ruby rows below are not changed by it. The honest form reads the table under a guard. The exemption belongs to one read, never to a function: a read of `TABLE[key]` is exempt only when every path that reaches it has proved that this `key` is a member of this `TABLE`.
 
-The violation is a subscript whose object is a name bound to a dict literal and whose key is a variable, with no `in` or `not in` test of that name in the same function. A string or other constant key is a fixed row, not a dispatch on an unknown value, and is left alone, the decidable line HC-P019 draws from the other side.
+**A guard** is a statement that branches on the single test `key in TABLE` or `key not in TABLE`, with the same two names as the read. The test is the whole condition of an `if`, or the whole subject of a `match` whose arms are the literals `True` and `False` or a final wildcard, none of them with a condition of its own.
+
+**The read is proved** when both of these hold:
+
+1. Every path from the start of the function to the read passes through a guard and leaves it on the member side.
+2. On each path from the test to the read, nothing can have changed the answer: neither name is bound again or deleted, no entry of the table is assigned or deleted, no method of the table is called, no other call is made, and execution does not pass into a nested function, lambda or class body.
+
+**The miss belongs to the function.** This rule asks only whether the lookup is safe. What the non-member path does is governed by the function's declared outcome: it may raise, return a `Fault`, return plain data such as `NoMatch`, or continue to other work. It need not name the key or the table. A non-member path that reaches the read is not guarded, whatever it does on the way.
+
+A proof does not enter a loop, a `with` block, an exception handler or a `finally` clause from outside it, and no proof survives a loop, `try` or `with` statement. A read inside a comprehension is not proved. Anything the checker cannot establish is not proved, and the read is reported. A conditional expression, a boolean operator, an `assert` and a helper that is passed the test are not guards.
+
+The violation is a subscript whose object is a name bound to a dict literal and whose key is a variable, where the read is not proved. A string or other constant key is a fixed row, not a dispatch on an unknown value, and is left alone, the decidable line HC-P019 draws from the other side.
 
 ```
 FUNCTION check_HC_P020(ast):
@@ -1721,21 +1770,21 @@ FUNCTION check_HC_P020(ast):
     FOR EACH subscript TABLE[key] IN ast:
         IF TABLE IN tables
            AND key is a variable, not a constant
-           AND no 'key in TABLE' / 'key not in TABLE' test in the enclosing function:
+           AND NOT guarded_read(subscript, key, TABLE):   // proved on every reaching path
             EMIT error(HC-P020, subscript.location,
                 "This dispatch read raises a bare KeyError for a key the table does not "
-                "hold, naming neither the expected keys nor a fault. Guard it with "
-                "'if key not in TABLE' that reports the miss and names the expected keys, "
+                "hold, or no guard proves it cannot. Before the read, test this key against "
+                "this table, so that only a member reaches the read, "
                 "or give the absent case its own row.")
 ```
 
-**Severity.** HC-P020 emits an error. A bare dispatch read stops the program on an unknown key and names neither the expected keys nor a fault, so the module does not pass until each one is guarded with a reported miss.
+**Severity.** HC-P020 emits an error. A bare dispatch read stops the program on an unknown key and names neither the expected keys nor a fault, so the module does not pass until each one is a guarded read.
 
 **Language equivalents:**
 
 | Language | Unguarded dispatch read to detect |
 | --- | --- |
-| Python | `TABLE[key]` over a dict literal, key a variable, no `in` guard |
+| Python | `TABLE[key]` over a dict literal, key a variable, not a guarded read |
 | JavaScript | `TABLE[key]` over an object literal, no `in`/`hasOwnProperty` guard |
 | Ruby | `TABLE.fetch(key)` with no block, over a hash literal, no `key?` guard |
 
@@ -1845,7 +1894,7 @@ A `try`/`finally` (or equivalent) with no catch clause is cleanup, not catching,
 
 | Language | Allowed bases | Violations |
 |---|---|---|
-| Python | `TypedDict`, `Protocol`, `ABC`, `Exception` | `class X(Y)` with Y not in allowed; `class X:` with no declared base |
+| Python | `TypedDict`, `Protocol`, `ABC`, `Exception`, `BaseException` | `class X(Y)` with Y not in allowed; `class X:` with no declared base |
 | JavaScript/TypeScript | No `extends` except `Error` | `class X extends Y`; `class X {}` |
 | Ruby | `StandardError`, `RuntimeError` | Any `class X`; any `class X < Y` with Y not in allowed |
 | Go | Go has no class inheritance — HC-P003 does not apply | N/A |

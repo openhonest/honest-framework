@@ -34,6 +34,7 @@ from .decorators import (
     link_declares_emits,
 )
 from .diagnostics import diagnostic, file_diagnostic
+from .dispatch_guards import _guarded_read, _hc_p020, _subscript_key
 from .nodes import (
     _field,
     _text,
@@ -551,7 +552,7 @@ def _hc_p002(ctx):
     ]
 
 
-_APPROVED_BASES = {"TypedDict", "Protocol", "ABC", "Exception"}
+_APPROVED_BASES = {"TypedDict", "Protocol", "ABC", "Exception", "BaseException"}
 
 
 def _has_approved_base(cls):
@@ -565,9 +566,11 @@ def _has_approved_base(cls):
 
 
 # inherits: hd=python/honest-check/honest-check.hd::_hc_p003 -> feature=specs/features/honest-check.feature::_hc_p003 reports implicit object inheritance when no actual Python base is declared -> test=python/honest-check/conformance/probe_p003_implicit_bases.py::probe_p003_implicit_bases
-# inherits: hd=python/honest-check/honest-check.hd::_hc_p003 -> feature=specs/features/honest-check.feature::_hc_p003 accepts the four approved direct Python bases -> test=python/honest-check/conformance/probe_p003_approved_bases.py::probe_p003_approved_bases
+# inherits: hd=python/honest-check/honest-check.hd::_hc_p003 -> feature=specs/features/honest-check.feature::_hc_p003 accepts the five approved direct Python bases -> test=python/honest-check/conformance/probe_p003_approved_bases.py::probe_p003_approved_bases
 # inherits: hd=python/honest-check/honest-check.hd::_hc_p003 -> feature=specs/features/honest-check.feature::_hc_p003 reports each disallowed direct Python base in source order -> test=python/honest-check/conformance/probe_p003_unauthorized_bases.py::probe_p003_unauthorized_bases
-# inherits: hd=python/honest-check/honest-check.hd::_hc_p003 -> feature=specs/features/honest-check.feature::_hc_p003 preserves class-level fallback for disputed and unresolved Python bases -> test=python/honest-check/conformance/probe_p003_disputed_base_fallback.py::probe_p003_disputed_base_fallback
+# inherits: hd=python/honest-check/honest-check.hd::_hc_p003 -> feature=specs/features/honest-check.feature::_hc_p003 preserves class-level fallback for unresolved Python bases -> test=python/honest-check/conformance/probe_p003_disputed_base_fallback.py::probe_p003_disputed_base_fallback
+# inherits: hd=python/honest-check/honest-check.hd::_hc_p003 -> feature=specs/features/honest-check.feature::_hc_p003 accepts BaseException as the only direct Python base -> test=python/honest-check/conformance/probe_p003_base_exception_only.py::probe_p003_base_exception_only
+# inherits: hd=python/honest-check/honest-check.hd::_hc_p003 -> feature=specs/features/honest-check.feature::_hc_p003 rejects an unrelated base although BaseException is approved -> test=python/honest-check/conformance/probe_p003_unrelated_base_rejected.py::probe_p003_unrelated_base_rejected
 # hd: _hc_p003
 def _hc_p003(ctx):
     findings = []
@@ -588,7 +591,7 @@ def _hc_p003(ctx):
                 continue
         identifiers = filter(lambda base: base.type == "identifier", bases)
         names = map(lambda base: base.text.decode("utf-8"), identifiers)
-        disallowed = list(filter(lambda name: name not in _APPROVED_BASES and name != "BaseException", names))
+        disallowed = list(filter(lambda name: name not in _APPROVED_BASES, names))
         findings.extend(
             diagnostic(ctx, "HC-P003", "error", f"unauthorized direct base {name!r}", cls)
             for name in disallowed
@@ -721,34 +724,6 @@ def _hc_p019(ctx):
     ]
 
 
-def _subscript_key(sub):
-    value = _field(sub, "value")
-    others = list(filter(lambda c: c != value, sub.named_children))
-    return pick(len(others) == 0, lambda: None, lambda: others[0])
-
-
-def _is_open_dispatch(sub, dict_names):
-    value = _field(sub, "value")
-    key = _subscript_key(sub)
-    return bool(
-        value is not None
-        and value.type == "identifier"
-        and value.text.decode("utf-8") in dict_names
-        and key is not None
-        and key.type == "identifier"
-    )
-
-
-def _hc_p020(ctx):
-    dict_names = set(module_dict_literals(ctx).keys())
-    subscripts = filter(lambda n: n.type == "subscript", ctx["nodes"])
-    firing = filter(lambda s: _is_open_dispatch(s, dict_names), subscripts)
-    return [
-        diagnostic(ctx, "HC-P020", "error", "dispatch-table subscript with a variable key raises a bare KeyError on a miss", s)
-        for s in firing
-    ]
-
-
 def _hc009(ctx):
     out = []
     for vocab in _calls_named(ctx, "vocabulary"):
@@ -822,9 +797,9 @@ def _hc_hf002(ctx):
     out = []
     for sub in filter(lambda n: n.type == "subscript", ctx["nodes"]):
         value = _field(sub, "value")
-        table_name = pick(value is not None and value.type == "identifier", lambda: value.text.decode("utf-8"), lambda: None)
+        table_name = pick(getattr(value, "type", None) == "identifier", lambda: value.text.decode("utf-8"), lambda: None)
         key = _subscript_key(sub)
-        flag = pick(key is not None and key.type in _CALL_TYPES, lambda: feature_state_flag(ctx, key), lambda: None)
+        flag = pick(getattr(key, "type", None) in _CALL_TYPES, lambda: feature_state_flag(ctx, key), lambda: None)
         states = read_or(features, flag, None)
         table_keys = read_or(tables, table_name, None)
         missing = pick(states is None or table_keys is None, lambda: set(), lambda: states - table_keys)
@@ -849,9 +824,9 @@ _HTTP_RESPONSE_TYPES = {
 
 
 def _annotation_identifiers(annotation):
-    nested = set(n.text.decode("utf-8") for n in filter(lambda n: n.type == "identifier", walk(annotation)))
-    bare = pick(annotation.type == "identifier", lambda: {annotation.text.decode("utf-8")}, lambda: set())
-    return nested | bare
+    # walk includes the root, so it finds bare identifiers as well as nested ones.
+    identifiers = filter(lambda node: node.type == "identifier", walk(annotation))
+    return {_text(node) for node in identifiers}
 
 
 def _returns_http_response(fdef):
@@ -953,23 +928,24 @@ def _roles_from(declaration):
     return {fn["name"]: fn["role"] for fn in declaration["functions"]}
 
 
-def _with_roles(context, declaration):
-    roles = pick(declaration is None, lambda: context["roles"], lambda: _roles_from(declaration))
-    return {**context, "roles": roles}
-
-
-def _run_rules(context, declaration):
-    ctx = _with_roles(context, declaration)
-    combined = check_construction(ctx) + check_per_file(ctx)
-    return apply_suppression(ctx, combined)
-
-
+# inherits: hd=python/honest-check/honest-check.hd::check_source -> feature=specs/features/honest-check.feature::check_source runs per-file rules with exact definition roles -> test=python/honest-check/conformance/probe_check_source_definition_roles.py::probe_check_source_definition_roles
+# hd: check_source
 def check_source(context, declaration):
     """The pure rule-running core (§3.4): the HC-SYN parse gate first, then the two
     rule sub-cores and the suppression pass. A violation returns as a Diagnostic,
     never an exception."""
-    return pick(
-        context["root"].has_error,
-        lambda: [file_diagnostic(context["path"], "HC-SYN", "error", "source does not parse")],
-        lambda: _run_rules(context, declaration),
-    )
+    match context["root"].has_error:
+        case True:
+            return [file_diagnostic(context["path"], "HC-SYN", "error", "source does not parse")]
+
+    match declaration:
+        case None:
+            roles = context["roles"]
+        case {"functions": _}:
+            roles = _roles_from(declaration)
+        case exact_roles:
+            roles = exact_roles
+
+    ctx = {**context, "roles": roles}
+    combined = check_construction(ctx) + check_per_file(ctx)
+    return apply_suppression(ctx, combined)

@@ -83,6 +83,13 @@
       "expected": { "diagnostics": [ { "rule": "HC-P003", "severity": "error", "line": 1 } ] }
     },
     {
+      "id": "HC-P003-003",
+      "description": "A qualified base without a known approved inheritance shape must still receive an explanation",
+      "category": "HC-P003",
+      "input": { "language": "python", "source": "class Widget(framework.Gadget):\n    pass" },
+      "expected": { "diagnostics": [ { "rule": "HC-P003", "severity": "error", "line": 1 } ] }
+    },
+    {
       "id": "HC-P003-100",
       "description": "A TypedDict subclass is a data-shape declaration and fires nothing",
       "category": "HC-P003",
@@ -372,6 +379,14 @@
       "description": "A link that is not a boundary and reads the clock in its body is impure; time.time() is nondeterministic, not I/O, so HC-P004 stays silent and only HC008 fires",
       "category": "HC008",
       "input": { "language": "python", "source": "@link()\ndef step(manifest):\n    return time.time()" },
+      "expected": { "diagnostics": [ { "rule": "HC008", "severity": "warning", "line": 2 } ] }
+    },
+
+    {
+      "id": "HC008-002",
+      "description": "A non-boundary link that reads a process environment variable directly is impure",
+      "category": "HC008",
+      "input": { "language": "python", "source": "@link()\ndef step():\n    return os.environ.get('APP_MODE')" },
       "expected": { "diagnostics": [ { "rule": "HC008", "severity": "warning", "line": 2 } ] }
     },
 
@@ -787,6 +802,151 @@
       "category": "HC-P017",
       "input": { "language": "python", "source": "surface = vocabulary({'status': {'200'}})\n@link(accepts=surface, emits=surface)\ndef serialize(data) -> Response:\n    return data" },
       "expected": { "diagnostics": [] }
+    },
+    {
+      "id": "HC-P010-101",
+      "category": "HC-P010",
+      "description": "A NamedTuple return does not trigger the nonserializable-return rule. The class declaration still triggers HC-P003. # inherits: hd=python/honest-check/honest-check.hd::check_source -> feature=specs/features/honest-check.feature::check_source",
+      "input": {
+        "language": "python",
+        "source": "from typing import NamedTuple\n\nclass Payload(NamedTuple):\n    value: int\n\ndef make():\n    return Payload(1)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P003",
+            "severity": "error",
+            "line": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P017-003",
+      "category": "HC-P017",
+      "description": "Every plain response producer requires a declared link and emits vocabulary. # inherits: hd=python/honest-check/honest-check.hd::check_source -> feature=specs/features/honest-check.feature::check_source",
+      "input": {
+        "language": "python",
+        "source": "def endpoint_0() -> PlainTextResponse:\n    pass\n\ndef endpoint_1() -> RedirectResponse:\n    pass\n\ndef endpoint_2() -> StreamingResponse:\n    pass\n\ndef endpoint_3() -> FileResponse:\n    pass\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P017",
+            "severity": "error",
+            "line": 1
+          },
+          {
+            "rule": "HC-P017",
+            "severity": "error",
+            "line": 4
+          },
+          {
+            "rule": "HC-P017",
+            "severity": "error",
+            "line": 7
+          },
+          {
+            "rule": "HC-P017",
+            "severity": "error",
+            "line": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC008-110",
+      "category": "HC008",
+      "description": "Reading environment through os.environ.get makes a link impure. # inherits: hd=python/honest-check/honest-check.hd::check_source -> feature=specs/features/honest-check.feature::check_source",
+      "input": {
+        "language": "python",
+        "source": "@link()\ndef step():\n    return os.environ.get('KEY')\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC008",
+            "severity": "warning",
+            "line": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC008-111",
+      "category": "HC008",
+      "description": "Browser network calls and host state reads make inline links impure. # inherits: hd=python/honest-check/honest-check.hd::check_source -> feature=specs/features/honest-check.feature::check_source",
+      "input": {
+        "language": "javascript",
+        "source": "const probe0 = link({}, () => XMLHttpRequest());\nconst probe1 = link({}, () => WebSocket());\nconst probe2 = link({}, () => EventSource());\nconst probe3 = link({}, () => process.pid);\nconst probe4 = link({}, () => process.argv);\nconst probe5 = link({}, () => process.platform);\nconst probe6 = link({}, () => process.version);\nconst probe7 = link({}, () => document.cookie);"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC008",
+            "severity": "warning",
+            "line": 1
+          },
+          {
+            "rule": "HC008",
+            "severity": "warning",
+            "line": 2
+          },
+          {
+            "rule": "HC008",
+            "severity": "warning",
+            "line": 3
+          },
+          {
+            "rule": "HC008",
+            "severity": "warning",
+            "line": 4
+          },
+          {
+            "rule": "HC008",
+            "severity": "warning",
+            "line": 5
+          },
+          {
+            "rule": "HC008",
+            "severity": "warning",
+            "line": 6
+          },
+          {
+            "rule": "HC008",
+            "severity": "warning",
+            "line": 7
+          },
+          {
+            "rule": "HC008",
+            "severity": "warning",
+            "line": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P011-003",
+      "category": "HC-P011",
+      "description": "Connection and disconnection callbacks both trigger the lifecycle rule. # inherits: hd=python/honest-check/honest-check.hd::check_source -> feature=specs/features/honest-check.feature::check_source",
+      "input": {
+        "language": "python",
+        "source": "def mount():\n    connectedCallback()\n    disconnectedCallback()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P011",
+            "severity": "error",
+            "line": 2
+          },
+          {
+            "rule": "HC-P011",
+            "severity": "error",
+            "line": 3
+          }
+        ]
+      }
     }
   ]
 }

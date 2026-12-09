@@ -132,31 +132,30 @@ def check_hc_ref007(module, declarations, path):
     return out
 
 
-def _ref012_one(dependency, seam_modules, workspace, path):
-    skip = dependency not in workspace
+def _ref012_one(dependency, covered_names, workspace, path, missing_coverage_message):
     return pick(
-        skip,
+        dependency not in workspace or dependency in covered_names,
         lambda: [],
-        lambda: pick(
-            dependency in seam_modules,
-            lambda: [],
-            lambda: [
-                _seam_diagnostic(
-                    "HC-REF012", path,
-                    f"the manifest depends on workspace module {dependency}, which the declaration names no seam onto",
-                )
-            ],
-        ),
+        lambda: [
+            _seam_diagnostic(
+                "HC-REF012", path,
+                f"the manifest depends on workspace module {dependency}, {missing_coverage_message}",
+            )
+        ],
     )
 
 
 def check_ref012(module, manifest_deps, workspace_module_names, path):
-    """HC-REF012: a workspace module the manifest depends on but the declaration names
-    no cross-module seam onto is an undeclared coupling (§HC-REF012)."""
-    seam_modules = set(s["module"] for s in declared_seams(module))
+    """Check manifest dependencies against a declaration or resolved coverage."""
+    match module:
+        case set() as covered_names:
+            message = "which has no resolved side-effect seam or resolved pure_call"
+        case declaration:
+            covered_names = {seam["module"] for seam in declared_seams(declaration)}
+            message = "which the declaration names no seam onto"
     out = []
     for dependency in manifest_deps:
-        out.extend(_ref012_one(dependency, seam_modules, workspace_module_names, path))
+        out.extend(_ref012_one(dependency, covered_names, workspace_module_names, path, message))
     return out
 
 
@@ -321,6 +320,32 @@ def distribution_pure_dependencies(module_name, paths, calls_by_module, dist_roo
     }
 
 
+# inherits: hd=python/honest-check/honest-check.hd::distribution_seam_targets -> feature=specs/features/honest-check.feature::distribution_seam_targets includes only valid input boundaries from the caller distribution -> test=python/honest-check/conformance/probe_run_seam_rules_resolved_seam_evidence.py::probe_run_seam_rules_resolved_seam_evidence
+# hd: distribution_seam_targets
+def distribution_seam_targets(module_name, declarations, paths, dist_roots):
+    """Collect resolved side-effect targets from the manifest owner's distribution."""
+    members = filter(
+        lambda member: _same_distribution(module_name, member[0], paths, dist_roots),
+        declarations.items(),
+    )
+    seams = (
+        seam
+        for name, declaration in members
+        for seam in filter(
+            lambda seam: seam["door"] and seam["module"] != name and seam["module"] in declarations,
+            declared_seams(declaration),
+        )
+    )
+    landings = filter(
+        lambda seam: any(
+            function["name"] == seam["door"] and function["role"] == "boundary_in"
+            for function in declarations[seam["module"]]["functions"]
+        ),
+        seams,
+    )
+    return {seam["module"] for seam in landings}
+
+
 # inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules checks scoped pure calls alongside I/O seams -> test=python/honest-check/conformance/probe_run_seam_rules_scoped_pure_calls.py::probe_run_seam_rules_scoped_pure_calls
 # inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules -> test=python/honest-check/conformance/probe_run_seam_rules.py::probe_run_seam_rules
 # hd: run_seam_rules
@@ -341,14 +366,19 @@ def run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope):
         module = declarations[name]
         path = read_or(paths, name, "")
         dependencies = read_or(manifest_deps, name, [])
-        pure_dependencies = distribution_pure_dependencies(name, paths, calls_by_module, dist_roots)
-        dependencies_without_pure_evidence = list(
-            filter(lambda dependency: dependency not in pure_dependencies, dependencies)
+        targets = distribution_pure_dependencies(name, paths, calls_by_module, dist_roots)
+        targets.update(distribution_seam_targets(name, declarations, paths, dist_roots))
+        covered_names = set(
+            filter(
+                lambda dependency: dependency in targets
+                or any(_same_distribution(dependency, target, paths, dist_roots) for target in targets),
+                dependencies,
+            )
         )
         out.extend(check_hc_ref006(module, declarations, path))
         out.extend(check_hc_ref007(module, declarations, path))
         out.extend(pure_call_findings(calls_by_module[name], path))
-        out.extend(check_ref012(module, dependencies_without_pure_evidence, workspace, path))
+        out.extend(check_ref012(covered_names, dependencies, workspace, path))
     return out
 
 

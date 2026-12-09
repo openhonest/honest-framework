@@ -1,3 +1,5 @@
+# scenario: build_context
+# inherits: hd=python/honest-check/honest-check.hd::build_context -> feature=specs/features/honest-check.feature::build_context
 """Honest probe for honest-check's build_context (feature Scenario: build_context).
 
 build_context is the one pure builder of the per-file CheckContext (section 3.4).
@@ -16,20 +18,12 @@ resolved rule_config always carries {"HC-OR003": {"min_run": N}}: N = 3 when the
 project declared nothing (the documented value merged in), the project's override
 otherwise. The alias map is the resolve_aliases result — {"v": "vocabulary"} for a
 direct framework import, the empty map when nothing framework is imported (the
-explicit absence case). The node list is the full honest-parse walk of the same
-source, computed here from a real honest-parse parse as the oracle, never from
-build_context itself. A stub returning the seven keys with empty or pass-through
-values fails every non-empty case: the empty input rule_config must come back as
-{"HC-OR003": {"min_run": 3}}, not {}, and the source/path/aliases must round-trip.
+explicit absence case). The root is a clean Python module over the supplied
+source, and the node list is the full honest-parse walk from that root.
 """
+from itertools import compress
+
 import honest_parse
-
-
-def _oracle_node_types(source, path):
-    """The sorted node-type multiset of a real honest-parse walk of source."""
-    parsed = honest_parse.parse_source(source, path)
-    root = parsed["ok"].root_node
-    return sorted(node.type for node in honest_parse.walk(root))
 
 
 # Each case: the bytes, path and project-declared rule_config handed to
@@ -89,16 +83,20 @@ def probe_build_context():
                 f"build_context({case['source']!r}).aliases -> {ctx['aliases']!r}, "
                 f"expected {case['expect_aliases']!r}"
             )
-        got_types = sorted(node.type for node in ctx["nodes"])
-        want_types = _oracle_node_types(case["source"], case["path"])
-        if not got_types:
-            bad.append(
-                f"build_context({case['source']!r}).nodes is empty, "
-                f"expected the full honest-parse walk ({len(want_types)} nodes)"
-            )
-        elif got_types != want_types:
-            bad.append(
-                f"build_context({case['source']!r}).nodes types -> {got_types}, "
-                f"expected {want_types}"
-            )
+        root = ctx["root"]
+        expected_nodes = honest_parse.walk(root)
+        root_failures = [
+            f"build_context({case['source']!r}).root -> "
+            f"type={root.type!r}, has_error={root.has_error}, "
+            "expected type='module', has_error=False",
+            f"build_context({case['source']!r}).root.text -> {root.text!r}, "
+            f"expected {case['source']!r}",
+            f"build_context({case['source']!r}).nodes differs from "
+            f"the full walk from its root ({len(expected_nodes)} nodes)",
+        ]
+        bad.extend(compress(root_failures, (
+            (root.type, root.has_error) != ("module", False),
+            root.text != case["source"],
+            ctx["nodes"] != expected_nodes,
+        )))
     return bad

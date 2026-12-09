@@ -306,7 +306,7 @@
       "firing_time": "Static",
       "startup": false,
       "lsp": true,
-      "description": "Dispatch read with no reported miss (bare TABLE[key])",
+      "description": "Dispatch read not proved safe (TABLE[key] without proof of membership)",
       "prevents": "Cannot enumerate the miss \u2014 a dispatch table read without a guard lets an unknown key stop the program with a bare KeyError, so no generated case covers the unknown-key path",
       "enforced_by": "honest-check",
       "deferred_cases": [],

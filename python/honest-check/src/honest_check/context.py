@@ -4,7 +4,7 @@ once, resolves aliases once, and hands the record to check_source."""
 
 from honest_parse import language_of, parse, walk
 
-from ._util import choose, pick, read_or
+from ._util import choose, pick
 from .nodes import _field, _text
 
 _FRAMEWORK_MODULES = {
@@ -67,6 +67,9 @@ def _import_aliases(statement):
     return out
 
 
+# inherits: hd=python/honest-check/honest-check.hd::resolve_aliases -> feature=specs/features/honest-check.feature::resolve_aliases -> test=python/honest-check/conformance/probe_resolve_aliases.py::probe_resolve_aliases
+# inherits: hd=python/honest-check/honest-check.hd::resolve_aliases -> feature=specs/features/honest-check.feature::resolve_aliases returns the exact map for the closed Python module set -> test=python/honest-check/conformance/probe_resolve_aliases_closed_modules.py::probe_resolve_aliases_closed_modules
+# hd: resolve_aliases
 def resolve_aliases(root, source):
     """The import-alias map from each local name a framework import bound to that
     import's canonical framework name (§3.3)."""
@@ -79,18 +82,63 @@ def resolve_aliases(root, source):
     return out
 
 
-def _resolve_min_run(rule_config):
-    project = read_or(rule_config, "HC-OR003", {})
-    return read_or(project, "min_run", 3)
-
-
+# inherits: hd=python/honest-check/honest-check.hd::build_context -> feature=specs/features/honest-check.feature::build_context -> test=python/honest-check/conformance/probe_build_context.py::probe_build_context
+# inherits: hd=python/honest-check/honest-check.hd::build_context -> feature=specs/features/honest-check.feature::build_context preserves Python fallback and a recovered root -> test=python/honest-check/conformance/probe_build_context_recovered.py::probe_build_context_recovered
+# hd: build_context
 def build_context(source, path, rule_config):
-    """The one pure builder of the per-file CheckContext (§3.4): parse under the
-    grammar the path selects, resolve aliases, walk the nodes, and merge the
-    documented HC-OR003 min_run over the project's config."""
-    language = read_or(language_of(path), "ok", "python")
-    root = parse(source, language).root_node
-    resolved = {**rule_config, "HC-OR003": {"min_run": _resolve_min_run(rule_config)}}
+    return context_from_source(source, path, rule_config)
+
+
+# inherits: hd=python/honest-check/honest-check.hd::context_from_source -> feature=specs/features/honest-check.feature::context_from_source assembles a recovered context -> test=python/honest-check/conformance/probe_context_from_source_recovered.py::probe_context_from_source_recovered
+# hd: context_from_source
+def context_from_source(source, path, rule_config):
+    grammar = grammar_for_path(path)
+    parsed = read_parsed_tree(source, grammar)
+    return advance_parse(parsed, source, path, rule_config)["value"]
+
+
+# inherits: hd=python/honest-check/honest-check.hd::advance_parse -> feature=specs/features/honest-check.feature::advance_parse prepares the context for an intact tree -> test=python/honest-check/conformance/probe_advance_parse.py::probe_advance_parse
+# inherits: hd=python/honest-check/honest-check.hd::advance_parse -> feature=specs/features/honest-check.feature::advance_parse prepares the context for a recovered tree -> test=python/honest-check/conformance/probe_advance_parse.py::probe_advance_parse
+# inherits: hd=python/honest-check/honest-check.hd::advance_parse -> feature=specs/features/honest-check.feature::advance_parse preserves the failure for an explicit unknown grammar -> test=python/honest-check/conformance/probe_advance_parse.py::probe_advance_parse
+# hd: advance_parse
+def advance_parse(parsed, source, path, rule_config):
+    match parsed:
+        case {"err": _}:
+            return {"value": parsed, "ready": []}
+    context = assemble_context(root_of(parsed), source, path, rule_config)
+    return {"value": context, "ready": [context]}
+
+
+# inherits: hd=python/honest-check/honest-check.hd::read_parsed_tree -> feature=specs/features/honest-check.feature::read_parsed_tree keeps grammar recovery and parser failures distinct -> test=python/honest-check/conformance/probe_read_parsed_tree_contract.py::probe_read_parsed_tree_contract
+# hd: read_parsed_tree
+def read_parsed_tree(source, grammar):
+    return parse(source, grammar)
+
+
+# inherits: hd=python/honest-check/honest-check.hd::grammar_for_path -> feature=specs/features/honest-check.feature::grammar_for_path -> test=python/honest-check/conformance/probe_grammar_for_path.py::probe_grammar_for_path
+# hd: grammar_for_path
+def grammar_for_path(path):
+    language = language_of(path)
+    match language:
+        case {"err": _}:
+            return "python"
+    return language["ok"]
+
+
+# inherits: hd=python/honest-check/honest-check.hd::root_of -> feature=specs/features/honest-check.feature::root_of -> test=python/honest-check/conformance/probe_root_of.py::probe_root_of
+# hd: root_of
+def root_of(tree):
+    return tree.root_node
+
+
+# inherits: hd=python/honest-check/honest-check.hd::assemble_context -> feature=specs/features/honest-check.feature::assemble_context preserves byte spans on a recovered tree -> test=python/honest-check/conformance/probe_assemble_context_recovered.py::probe_assemble_context_recovered
+# hd: assemble_context
+def assemble_context(root, source, path, rule_config):
+    min_run = 3
+    match rule_config:
+        case {"HC-OR003": {"min_run": configured_min_run}}:
+            min_run = configured_min_run
+    resolved = {**rule_config, "HC-OR003": {"min_run": min_run}}
     return {
         "root": root,
         "nodes": walk(root),

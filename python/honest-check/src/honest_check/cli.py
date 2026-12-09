@@ -1,18 +1,18 @@
-"""The console-script shim and module entry (§2.1). Both `python -m honest_check.cli`
-and the `honest-check` script land here; entry_point hands argv to the main door and
-turns its ExitCode into the process exit. The one `if __name__ == "__main__"` guard
-is the single `if` HC-P001 exempts (§4.2 §HC-P001)."""
+"""The console-script and module entry for honest-check (§2.1)."""
 
 import sys
 
-from .orchestrate import main
+from .orchestrate import _run_command
 
 
-def entry_point():
-    """Run the CLI door over the process argv and return its exit code as an int.
-    main raises HonestCheckError on the declaration-read fault, which the door
-    discharges as exit code 2 (§2.1)."""
-    return int(main(sys.argv[1:]))
+# inherits: hd=python/honest-check/honest-check-command.hd::entry_point -> feature=specs/features/honest-check.feature::entry_point reports declaration admission failure through the shell in either mode -> test=python/honest-check/conformance/probe_cli_declaration_exit.py::probe_cli_declaration_exit
+# inherits: hd=python/honest-check/honest-check-command.hd::entry_point -> feature=specs/features/honest-check.feature::entry_point returns exact integer status for completed shell calls -> test=python/honest-check/conformance/probe_cli_completed_exit.py::probe_cli_completed_exit
+# hd: entry_point
+def entry_point() -> int:
+    plan = _run_command(sys.argv[1:], "shell")
+    for exception in plan["exceptions"]:
+        raise exception
+    return plan["value"]
 
 
 if __name__ == "__main__":

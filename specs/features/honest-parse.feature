@@ -116,12 +116,23 @@ Feature: honest-parse — the shared parsing boundary
     Then it returns the syntax tree for that source
     But a grammar this module does not carry is refused by name, saying which grammars it has
 
+  # hd: python/honest-parse/honest-parse-language.hd::language_of
   Scenario: language_of names the grammar a path is read under
     Given a file path
     When language_of reads its extension
     Then it returns the grammar declared for that extension
-    But an extension the table does not carry is refused, never read as the commonest grammar
+    But a path with no matching extension returns LanguageSelectionFailure with err.code "unplaceable_extension" and err.message containing the literal lowercase substring "extension"
 
+  # hd: python/honest-parse/honest-parse-language.hd::language_of
+  Scenario: language_of publishes the boundaryless chooser through honest_parse
+    Given path: str is the original source path supplied to the chooser
+    When language_of is called
+    Then the existing honest_parse.language_of binding is a direct re-export of the function owned by honest-parse-language
+    And a case-sensitive path ending returns that grammar name in the ok arm for each declared suffix: .py for python, .js or .mjs or .cjs for javascript, .rb for ruby, .php for php, .go for go, .ex or .exs for elixir, .html or .htm for html, .jinja or .j2 for jinja, .css for css, and .hd for hd
+    But a path with no matching ending, including an empty path, returns the err arm with code "unplaceable_extension", category "client", and detail containing only the original path under "path"
+    And the fault message identifies the original path and lists the supported suffixes in sorted order
+
+  # hd: python/honest-parse/honest-parse.hd::place_source
   Scenario: place_source reads source under the grammar its path names
     Given source text and the path it came from
     When place_source asks which grammar the path names and reads the source under it
