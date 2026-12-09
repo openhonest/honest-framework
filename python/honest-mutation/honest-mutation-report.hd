@@ -1,0 +1,348 @@
+# Ownership: this declaration owns python/honest-mutation/src/honest_mutation/report.py. It owns no other file.
+# Launcher: python/mutate_report.py stays at its location, is outside the package and declares no function. It hands sys.argv[1:] to honest_mutation.report.main, exits with the status main answers, and judges nothing (honest-test section 9.6). `python mutate_report.py compare EARLIER LATER`, run from python/, keeps its arguments, output and exit status.
+# Declaration for honest-test section 9.7, Mutation Gate Evidence. The Python unit is python/honest-mutation/src/honest_mutation/report.py, a sibling of python/mutate.py.
+# The two host entries below are the only edges from the gate host (honest-mutation.hd) into this unit.
+# Python shape: every record is a dict whose keys are the declared field names, every key present. NOTHING is None. A list<> is a list. There are no classes.
+# The section 9.6 rules on faults and unparsable source bind the gate on every run. They are stated here as the host contract on RunCapture and are not decided by this unit.
+
+module honest-mutation-report
+
+  layer tooling
+
+  note "The opt-in mutation gate report and the comparison of two reports (section 9.7). The gate host runs the mutants and reaches its verdict as before. This unit freezes input digests, turns what the host observed into a versioned report, writes it, and compares two reports. It reads no set-aside decision back into the gate. A harness or infrastructure fault, a gate failure and a failure to produce the report are three separate things: an observation cause, gate status 1 and status 3."
+
+  inputs = { "honest-parse" : "the published parser", "argv" : "the arguments of the compare command", "file:run-inputs" : "the sources, conformance files, set-aside record and configuration files of one run", "process:runtime" : "the identity of the running Python implementation and its loaded parser bindings", "file:report" : "a report written by an earlier run" }
+  outputs = { "file:report" : "the requested report file", "stderr" : "the notice that a requested report was not written", "stdout" : "the comparison result" }
+
+  set report_error_causes = { "bad_option" : "the report option is bare, empty or repeated", "selector_count" : "a report was requested with other than one module selector", "input_unreadable" : "a run input could not be read", "set_aside_malformed" : "the set-aside record is not a UTF-8 JSON object of unique keys with string values", "write_failed" : "the report or comparison could not be written in full", "bad_arguments" : "the compare command did not receive exactly two paths" }
+  vocabulary ReportErrorCause = { report_error_causes }
+
+  set baseline_outcomes = { "passed", "failed", "undecided" }
+  vocabulary BaselineOutcome = { baseline_outcomes }
+
+  set incomplete_causes = { "baseline_failed", "baseline_undecided", "inventory_unavailable", "interrupted", "inputs_changed", "harness_fault", "artifact_identity_unverified" : "a required parser binary could not be identified; missing evidence, not a fault" }
+  vocabulary IncompleteCause = { incomplete_causes }
+
+  set observations = { "caught", "survived", "undecided", "unspliced", "not_run" }
+  vocabulary Observation = { observations }
+
+  set undecided_causes = { "time_bound" : "the run was stopped by the alarm or the deadline", "memory_bound" : "the run was stopped by the memory limit", "storage_bound" : "the run exhausted storage, an infrastructure failure", "harness_fault" : "the worker or harness failed to prepare, run, collect or clean up the change, or stopped without a verdict" }
+  set unspliced_causes = { "stale_source", "unknown_site", "invalid_span", "original_mismatch", "no_change" }
+  vocabulary ObservationCause = { undecided_causes, unspliced_causes }
+
+  set gate_verdicts = { "passed", "failed" }
+  vocabulary GateVerdict = { gate_verdicts }
+
+  set input_kinds = { "mutated_source", "loaded_source", "suite", "set_aside", "configuration", "parser_artifact" : "a compiled parser or grammar binding loaded by the interpreter" }
+  vocabulary InputKind = { input_kinds }
+
+  set match_rules = { "exact", "moved_unit", "moved_definition" }
+  vocabulary MatchRule = { match_rules }
+
+  set entry_results = { "held", "revived", "unknown", "unaccounted" }
+  vocabulary EntryResult = { entry_results }
+
+  set comparison_answers = { "held", "revived", "unproven", "not_comparable" }
+  vocabulary ComparisonAnswer = { comparison_answers }
+
+  type Fault = {
+    problem: ReportErrorCause
+    remedy: str
+  } note "A structured report error. It is carried as a field and printed to stderr as `mutate: report not written: <problem>: <remedy>` followed by one newline. remedy is one nonempty line whose wording is not part of the contract. It never holds an exception message, a traceback or source text. An operating system error on read or write becomes this record at the reader or writer that met it."
+
+  type ReportRequest = {
+    requested: bool
+    path: str | NOTHING
+    selectors: list<str>
+    fault: Fault | NOTHING
+  } note "requested is true when any argument starts with --evidence-report. The one accepted form is --evidence-report=PATH. selectors is every other argument in its original order, so a run without the option receives its arguments unchanged. With no option, requested is false, path is None and fault is None. A valid request has requested true, a path and fault None. A faulted request has requested true, path None, the Fault, and the same selectors. A requested report needs exactly one selector, written module or module:filename-substring; no selector and two or more selectors are both unsupported. A request whose fault is present is an invalid request (section 9.7.1): the command prints one diagnostic and nothing else, runs no suite, writes no report and gives no gate verdict."
+
+  type ByteSpan = {
+    start_byte: int
+    end_byte: int
+  } note "A half-open range of UTF-8 byte offsets."
+
+  type FileDigest = {
+    path: str
+    kind: InputKind
+    sha256: str | NOTHING
+  } note "path is relative to the declared root, the python directory, with forward slashes. For kind parser_artifact it is instead the role label artifact: followed by the import name, such as artifact:tree_sitter_python._binding, and holds no file path. sha256 is 64 lowercase hexadecimal characters over the exact file bytes. It is NOTHING only for a parser artifact that is not required and could not be identified, which records it as unknown."
+
+  type Node = foreign "honest-parse-tree"
+  type Json = foreign "json"
+
+  set json_defects = { "not_utf8", "not_json" : "the text is not a JSON document or holds a number the runtime refuses", "repeated_key" : "an object repeats a key", "too_deep" : "nesting exceeds the runtime's limit" }
+  vocabulary JsonDefect = { json_defects }
+
+  set parse_gaps = { "not_utf8", "parse_failure" : "the parser answered ParseFailure", "syntax_error" : "the parser recovered a tree that holds an error or a missing node" }
+  vocabulary ParseGap = { parse_gaps }
+
+  type JsonRead = {
+    value: Json | NOTHING
+    defect: JsonDefect | NOTHING
+  } note "The outcome of decoding external bytes. Exactly one of value and defect states the result: a defect means value is NOTHING. A document that is the JSON word null has value NOTHING and defect NOTHING. The reader that holds the bytes does the decoding and catches only the decoding errors of that step."
+
+  type UnitTree = {
+    root: Node | NOTHING
+    gap: ParseGap | NOTHING
+  } note "A clean parse has a root and no gap. Otherwise there is no root, and the recovered tree is not kept."
+
+  type ReportRead = {
+    data: bytes | NOTHING
+    document: JsonRead | NOTHING
+  } note "A report file as read. data and document are NOTHING when the file cannot be read."
+
+  type Definition = {
+    sha256: str
+    span: ByteSpan
+  } note "One Python function_definition or class_definition node, by the digest of its exact bytes. Decorators are outside the node. The name is not recorded."
+
+  type Unit = {
+    path: str
+    sha256: str
+    in_scope: bool
+    definitions: list<Definition> | NOTHING
+  } note "One source file of the module under test, whether or not the selector includes it. definitions is NOTHING when the file did not parse cleanly, which is different from the empty list of a file with no definition."
+
+  type RunFiles = {
+    contents: dict<str, bytes>
+    kinds: dict<str, InputKind>
+    set_aside: bytes | NOTHING
+    set_aside_read: JsonRead | NOTHING
+    unverified_artifacts: list<str>
+    fault: Fault | NOTHING
+  } note "The exact bytes of every run input, held in memory only. The inputs are every .py file under honest-*/src, every file under the module's conformance directory except __pycache__, conformance/mutants_setaside.json, the module pyproject.toml, the workspace pyproject.toml and uv.lock. They also include the runner and grammar sources the run loads and does not change, as kind loaded_source: mutate.py and every mutate_*.py file directly under root, which are the two launchers, and for tree-sitter-honest-hd and tree-sitter-honest-jinja their grammar.js, setup.py, pyproject.toml and every file under src/ and bindings/ except __pycache__ and compiled .so, .pyd and .o files. The harness sources are under root/honest-mutation/src and enter by the honest-*/src rule: kind loaded_source, or mutated_source when the module of the run is mutation. A listed file that is absent from the tree is not an input; one that is present and unreadable is input_unreadable. contents and kinds also carry each identified parser artifact under its role label. A parser artifact that is not required and could not be read has its label in kinds and none in contents. unverified_artifacts holds only the sorted labels of required artifacts that could not be identified. The set-aside record is the one optional input. set_aside holds its bytes, which contents and kinds also carry under its path. With no fault, set_aside NOTHING states that the file does not exist. With a fault, set_aside states nothing about the file. set_aside_read is the decoding of those bytes, and NOTHING exactly when set_aside is NOTHING."
+
+  type Runtime = {
+    implementation: str
+    version: str
+  } note "sys.implementation.name and the three-part interpreter version."
+
+  type Bounds = {
+    timeout_seconds: int
+    deadline_seconds: int
+    memory_bytes: int
+  } note "The host's per-run alarm, its hard deadline and its per-worker resident memory cap."
+
+  type Frozen = {
+    module: str
+    only: str | NOTHING
+    files: list<FileDigest>
+    units: list<Unit>
+    generator_sha256: str
+    runtime: Runtime
+    dependency_sha256: str
+    approvals: dict<str, str> | NOTHING
+    unverified_artifacts: list<str>
+  } note "The run's inputs as they stood before the baseline. The generator is honest_test.mutate_source, identified by one digest over the sorted path and digest pairs of the honest_test sources. dependency_sha256 is the digest of uv.lock. approvals is the set-aside record from the frozen bytes, label to authored reason. It stays in memory and no label or reason is encoded. approvals is empty when RunFiles.set_aside is NOTHING and NOTHING when the record is malformed. generator_sha256 is the SHA-256 of the UTF-8 compact JSON array of the sorted [path, digest] pairs of the honest_test sources."
+
+  type ReportSession = {
+    request: ReportRequest
+    root: str
+    bounds: Bounds
+    frozen: Frozen | NOTHING
+    fault: Fault | NOTHING
+  } note "What the host holds between the two doors. When request.fault is present the request is invalid: fault holds that same Fault, frozen is NOTHING and the host stops before any suite. Any other fault here is an input fault of a valid request. It does not stop the gate. It makes the final status the report failure status."
+
+  type ObservedChange = {
+    unit: str
+    change_kind: str
+    span: ByteSpan | NOTHING
+    location: str | NOTHING
+    original: str | NOTHING
+    replacement: str | NOTHING
+    label: str
+    observation: Observation
+    cause: ObservationCause | NOTHING
+    law: str | NOTHING
+  } note "law is the failing law of section 9.6, set only for caught. One generated change as the host saw it, including a change it never applied or never started. change_kind is honest-test's own word. location, original and replacement are exactly what the generator emitted, NOTHING for a value it did not emit. They and label can hold source text: they are used to compute digests and to match approvals and are never encoded. span is set only when the host verified that range against the source bytes. It is NOTHING otherwise, and the host never estimates one. caught means the suite itself failed on the changed source, including while loading it. A harness fault is undecided with harness_fault, never caught. cause is set only for undecided and unspliced."
+
+  type RunCapture = {
+    baseline: BaselineOutcome
+    changes: list<ObservedChange>
+    gate_status: int
+    stopped: IncompleteCause | NOTHING
+    unparsed: list<str>
+  } note "What the host observed. The gate host builds this record and ObservedChange to the shapes declared here, and mutate.py builds Bounds from its own constants. changes holds every generated change for the units in scope, built before the first is judged, also when the baseline did not pass. gate_status is the status the legacy command would return. stopped names a host fault or interruption that ended the run early. unparsed names each source unit in scope that could not be parsed; such a unit has no changes and the others are still listed and judged. gate_status is not 0 when unparsed is not empty, or when any change is undecided with harness_fault or storage_bound, or when one located identity (section 9.7.6) occurs more than once, whatever the set-aside record says. A repeated identity does not by itself set stopped and changes no observation. A set-aside record excuses only a survivor, or a change whose run was stopped by time_bound or memory_bound and that a person has declared non-halting under the existing policy."
+
+  type Identity = {
+    unit: str
+    unit_sha256: str | NOTHING
+    change_kind: str
+    span: ByteSpan | NOTHING
+    generator_evidence_sha256: str | NOTHING
+    original_sha256: str | NOTHING
+    replacement_sha256: str | NOTHING
+  } note "The identity of section 9.7.6. A located entry has a span and no generator evidence digest. An unlocated entry has no span and has the digest. unit_sha256 is NOTHING only for a unit that was not among the frozen inputs, which only an incomplete report holds."
+
+  type Anchor = {
+    definition_sha256: str
+    span: ByteSpan
+  } note "The smallest enclosing definition and the replaced range counted from its start."
+
+  type Approval = {
+    reason_sha256: str
+  } note "reason_sha256 is over the UTF-8 bytes of the decoded reason string and is a sufficient reference. No identifier is carried, because no input supplies one. Section 9.7.7 makes it optional, and adding it later is a new minor version. The present set-aside record needs no change. An entry the record names is marked even when its cause cannot be excused, and the mark excuses nothing."
+
+  type Entry = {
+    identity: Identity
+    anchor: Anchor | NOTHING
+    observation: Observation
+    cause: ObservationCause | NOTHING
+    approval: Approval | NOTHING
+    shared_run: int | NOTHING
+    law: str | NOTHING
+  } note "law is optional in the file (section 9.7.5): absent decodes as NOTHING, and no matching or comparison reads it. format_minor is one higher than before this field. One inventory line. shared_run is NOTHING while the host runs each change on its own."
+
+  type UnitRef = {
+    path: str
+    sha256: str | NOTHING
+  } note "A source unit in scope for which no inventory exists. The report does not estimate its missing changes."
+
+  type Report = {
+    format_major: int
+    format_minor: int
+    complete: bool
+    incomplete_cause: IncompleteCause | NOTHING
+    baseline: BaselineOutcome | NOTHING
+    module: str
+    only: str | NOTHING
+    files: list<FileDigest>
+    units: list<Unit>
+    generator_sha256: str
+    runtime: Runtime
+    dependency_sha256: str
+    bounds: Bounds
+    unverified_artifacts: list<str>
+    units_without_inventory: list<UnitRef>
+    entries: list<Entry>
+    unmatched_approvals: list<Approval>
+    gate_verdict: GateVerdict | NOTHING
+  } note "Format 1.0. NOTHING encodes as JSON null and also stands for a value the harness could not determine. An incomplete report carries the verdict passed only when its cause is artifact_identity_unverified."
+
+  type WriteResult = {
+    written: bool
+    fault: Fault | NOTHING
+  } note "The answer of a write. written is true only after the whole content is in place."
+
+  type Decoded = {
+    report: Report | NOTHING
+    sha256: str | NOTHING
+  } note "report is NOTHING for a missing, unreadable, truncated, repeated-key, wrongly typed or unsupported-major document. sha256 is the lowercase hexadecimal SHA-256 of the exact bytes read, present also for a refused document and NOTHING only when no bytes were read. It takes no part in matching."
+
+  type Pairing = {
+    earlier: Identity
+    later: Entry
+    rule: MatchRule
+  } note "One earlier caught entry matched to one later entry."
+
+  type Verdict = {
+    identity: Identity
+    result: EntryResult
+    rule: MatchRule | NOTHING
+  } note "The result for one earlier caught entry."
+
+  type Difference = {
+    field: str
+    earlier: str | NOTHING
+    later: str | NOTHING
+  } note "One frozen input or configuration value that differs. field is one of module, only, generator_sha256, runtime.implementation, runtime.version, dependency_sha256, bounds.timeout_seconds, bounds.deadline_seconds, bounds.memory_bytes, or file: followed by a root-relative path or an artifact role label, or scope: followed by a unit path. Integers are written in decimal. A file value is its digest. A scope value is in_scope or left_out. A side that lacks the value is NOTHING."
+
+  type Comparison = {
+    answer: ComparisonAnswer
+    not_held: list<Verdict>
+    differences: list<Difference>
+  } note "The comparison result of section 9.7.8. not_held keeps the order of the earlier report's entries, whatever pass or result each came from."
+
+  type CompareArgs = {
+    earlier: str | NOTHING
+    later: str | NOTHING
+    fault: Fault | NOTHING
+  } note "The two paths of `compare EARLIER LATER` with fault None, or both paths None with the fault bad_arguments."
+
+  # ---- exceptions ----
+  # External data is turned into values where it enters: file access and JSON decoding in the readers, stream writes in the sinks. Each catches only the errors named on its card.
+  # Internal invariants are not handled. Breaking one is a defect and raises: apply_approvals given entries and changes of different length; freeze_inputs given files with a fault or without uv.lock; generator text that cannot be encoded as UTF-8, since it comes from sources decoded as UTF-8.
+  # No function catches Exception or BaseException to turn it into a value. write_report removes its temporary file in a finally block.
+
+  # ---- doors ----
+
+  boundary_in fn open_report : (args: list<str>, root: str, bounds: Bounds) -> ReportSession invokes begin_report note "The host's first call, before any baseline. With no report option it returns the arguments as selectors and the unit reads and writes nothing. For an invalid request it returns a session with the request fault and the unit reads and writes nothing; the host then runs no suite and does not call finish_report."
+
+  boundary_in fn finish_report : (session: ReportSession, capture: RunCapture) -> int invokes publish_report note "The host's last call. It returns the command's exit status: capture.gate_status when no report was requested or the report was written in full, otherwise 3. 3 differs from success 0 and gate failure 1."
+
+  boundary_in fn main : (argv: list<str>) -> int invokes compare_files side_effect reads "argv" note "The compare command. Status 0 held, 10 revived, 11 unproven, 12 not_comparable, 3 when the arguments are wrong or the result cannot be written. The values avoid 1 and 2, which Python uses for an uncaught error and a usage error."
+
+  # ---- orchestrators ----
+
+  orchestrator fn begin_report : (args: list<str>, root: str, bounds: Bounds) -> ReportSession invokes parse_report_option, read_run_files, read_trees, read_runtime, freeze_inputs, placeholder_report, encode_report, write_report note "For an invalid request, one for which parse_report_option gives a Fault, it returns a session whose fault is that Fault and whose frozen is NOTHING, and calls no reader and no writer. It prints nothing; the host prints the one diagnostic. For a valid request it freezes the inputs and writes an incomplete report with cause interrupted to the requested path before the baseline runs. A killed run therefore leaves an incomplete report, and an older complete report at that path is gone. The session fault holds only a request or input fault. With an input fault the gate still runs. A read fault, including input_unreadable for a present set-aside record, is kept as the session fault and neither read_trees nor freeze_inputs is called. A malformed set-aside record is the input fault set_aside_malformed: the session keeps no frozen record, no placeholder is written, and an older report can remain at the path. A failed first write is not kept, because only the final write decides the status. If the process dies after a failed first write, an older report can remain at the path."
+
+  orchestrator fn publish_report : (session: ReportSession, capture: RunCapture) -> int invokes read_run_files, build_entries, apply_approvals, assemble_report, encode_report, write_report, report_status, write_notice note "With no request it returns capture.gate_status and calls nothing else. With a session fault it prints the notice and returns 3, because there is no frozen record to report. Otherwise it reads the inputs a second time, builds the report and writes it over the placeholder, and prints the notice if the write fails. The host has already printed its gate verdict."
+
+  orchestrator fn compare_files : (argv: list<str>) -> int invokes parse_compare_args, read_report, decode_report, compare_reports, encode_comparison, write_comparison, comparison_status, write_notice note "Reads the two report files and nothing else. Wrong arguments print the notice and return 3 without a read."
+
+  # ---- readers ----
+
+  reader fn read_run_files : (root: str, module: str) -> RunFiles side_effect reads "file:run-inputs" side_effect reads "process:runtime" note "Reads every run input as bytes and decodes the set-aside bytes as JSON. Only a file-not-found answer for the set-aside record is absence: set_aside is NOTHING and there is no fault. A record that is present and cannot be read is the fault input_unreadable. It catches OSError around file access and, around decoding only, ValueError and RecursionError. It does not judge the record's shape. For parser artifacts it imports honest_parse and takes exactly the loaded modules named tree_sitter or tree_sitter_*, or beneath one, whose origin is a compiled extension file, and reads the bytes of that file wherever it is installed. The units in scope are Python, so exactly tree_sitter._binding and tree_sitter_python._binding are required. A required name that is not loaded as such a file or cannot be read goes to unverified_artifacts. Any other taken file that cannot be read is recorded as unknown. Neither is a fault. It reads no environment variable, search path or other module. The labels carry no directory or file name. It identifies the files that the report process resolved, as present when it reads them. No claim is made that a worker or any other process resolved the same files, and none that a file was not replaced between loading and reading."
+
+  reader fn read_trees : (files: RunFiles, module: str) -> dict<str, UnitTree> side_effect reads "honest-parse.parse" note "Parses each source of the module under test, by path. Bytes that are not UTF-8, a ParseFailure and a tree that holds an error or a missing node each give a gap and no root."
+
+  reader fn read_runtime : () -> Runtime side_effect reads "process:runtime" note "Reads the interpreter identity. It reads no environment variable."
+
+  reader fn read_report : (path: str) -> ReportRead side_effect reads "file:report" note "Reads a report file's bytes and decodes them as JSON. A file that cannot be read gives NOTHING twice. It catches OSError around the read and, around decoding only, ValueError and RecursionError."
+
+  # ---- capture ----
+
+  fn parse_report_option : (args: list<str>) -> ReportRequest note "Separates the report option from the selectors. A bare --evidence-report, an empty path, a path holding a NUL character or a repeated option gives a Fault with problem bad_option. Otherwise a selector count other than one gives selector_count. Either gives no path."
+
+  fn freeze_inputs : (request: ReportRequest, files: RunFiles, runtime: Runtime, trees: dict<str, UnitTree>) -> Frozen invokes list_definitions note "Digests every input, giving NOTHING for a label that has a kind and no contents, and lists every source unit of the module, calling list_definitions for a unit with a root and recording definitions NOTHING otherwise. It is given only files with no fault, so uv.lock and every listed path are present. The set-aside record is malformed when its JsonRead has a defect, its value is not an object of string values, or a key or value holds a surrogate code point; approvals is then NOTHING. set_aside NOTHING gives empty approvals. It handles no exception."
+
+  fn list_definitions : (source: bytes, root: Node) -> list<Definition> pure_call "honest-parse-tree.walk" note "Lists every function and class definition node under a clean root, with its byte span and digest."
+
+  fn build_entries : (frozen: Frozen, changes: list<ObservedChange>) -> list<Entry> invokes digest_generator_evidence note "Computes identity and anchor for every change, in the order given, and copies its observation and cause. A change with no span gets the generator evidence digest and no anchor. A change in a unit whose definitions are NOTHING has no anchor. A change whose unit is not among the frozen units gets unit_sha256 NOTHING and no anchor and is still listed. It reads no approval and drops no change."
+
+  fn digest_generator_evidence : (change: ObservedChange) -> str note "SHA-256 over change_kind, location, original and replacement in that order. A present value is the byte 0x01, its UTF-8 byte length as 8 big-endian bytes, then those bytes. An absent value is the single byte 0x00."
+
+  # ---- approval ----
+
+  fn apply_approvals : (entries: list<Entry>, changes: list<ObservedChange>, approvals: dict<str, str>) -> list<Entry> note "Takes the entries in the order of changes and marks each whose host label is a set-aside record key. It changes no observation and copies no label or reason."
+
+  # ---- report ----
+
+  fn placeholder_report : (frozen: Frozen, bounds: Bounds) -> Report note "The incomplete report written before the run: cause interrupted, no entries, no baseline, no verdict. It carries the frozen unverified_artifacts."
+
+  fn assemble_report : (frozen: Frozen, after: RunFiles, bounds: Bounds, capture: RunCapture, entries: list<Entry>) -> Report note "Decides completeness. A readable second read that lacks a file or holds a new one is inputs_changed. The first cause that applies is stopped from the capture, baseline_failed, baseline_undecided, inventory_unavailable when capture.unparsed is not empty, harness_fault when after.fault is present because the second read could not confirm the inputs, inputs_changed when any digest or the file set differs, or a change or unparsed path names a unit that was not frozen, harness_fault when two located entries share one identity, then interrupted when any entry is not_run, and last artifact_identity_unverified when frozen or after holds an unverified artifact. An entry is located when its span is not NOTHING. Two located entries share one identity when their unit, unit digest, change kind, span, original digest and replacement digest are equal; generator_evidence_sha256, anchor, observation, cause, approval and shared_run are not compared. Every entry is kept in order with its own observation, whichever cause is named. The digest comparison leaves out every label in either unverified list, so a required artifact that could not be read is not counted as a changed input. Unlocated entries are each listed even when equal. unverified_artifacts is the sorted union of the frozen and after labels. An unverified artifact changes no observation, gate status or exit status, and is never harness_fault. units_without_inventory is every unparsed path with its frozen digest, or NOTHING for a path that was not frozen, listed whichever cause comes first. It lists set-aside records that match no entry. gate_verdict is passed for gate_status 0 and failed otherwise. An incomplete report with status 0 carries NOTHING, except one whose cause is artifact_identity_unverified, which keeps passed."
+
+  fn encode_report : (report: Report) -> bytes note "UTF-8 of json.dumps with sort_keys true, separators comma and colon with no spaces, ensure_ascii true and allow_nan false, followed by one newline. Record field names are the JSON keys, except that format_major and format_minor encode as the object format with keys major and minor."
+
+  fn report_status : (session: ReportSession, gate_status: int, result: WriteResult) -> int note "gate_status when no report was requested, or when the session has no fault and the final write succeeded. Otherwise 3."
+
+  # ---- comparison ----
+
+  fn parse_compare_args : (argv: list<str>) -> CompareArgs note "Accepts exactly the word compare and two paths without a NUL character: earlier and later are those two strings and fault is NOTHING. Every other argv, the empty list included, gives earlier NOTHING, later NOTHING and the fault bad_arguments. Every call returns a CompareArgs."
+
+  fn decode_report : (read: ReportRead) -> Decoded note "Checks the shape of one decoded report and digests its bytes. It handles no exception. It refuses unread bytes, a JSON defect, a surrogate code point in any string, a missing required field, a wrong type, a word outside its vocabulary and a major version other than 1. It ignores unknown fields of any minor version of major 1. definitions may be null. It also refuses a complete report that names an unverified artifact, the cause artifact_identity_unverified with no named artifact, and the verdict passed on an incomplete report with any other cause. A file digest may be null only for kind parser_artifact. unit_sha256 and a units_without_inventory digest may be null only in an incomplete report. It refuses a report marked complete, and a report whose cause is artifact_identity_unverified, in which two located entries share one identity: section 9.7.6 allows each located identity once, and section 9.7.3 names that cause only when no other cause applies. Two located entries share one identity when their unit, unit digest, change kind, span, original digest and replacement digest are equal, whatever their generator_evidence_sha256, anchor, observation or approval. Unlocated entries may repeat. A report incomplete for any other cause keeps its duplicates and every observation and stays readable. Every call returns a Decoded of one of three kinds. When data is NOTHING, report and sha256 are NOTHING. When data is present and the document is NOTHING or refused for any reason above, report is NOTHING and sha256 is the digest of data. Otherwise both are present."
+
+  fn compare_reports : (earlier: Decoded, later: Decoded) -> Comparison invokes match_exact, match_moved_unit, match_moved_definition note "Answers not_comparable for an absent or incomplete report or different modules, including a report incomplete only for artifact_identity_unverified whose verdict is passed. Otherwise applies the three rules in order to the earlier caught entries, each rule seeing only what is still unmatched on both sides. A pair proved by an earlier rule is final. Entries a rule left ambiguous are still unmatched for the next rule. Only a proved pair gives held, revived or unknown, so a later survivor competed for by two earlier entries is not revived through either of them. not_held follows the order of the earlier entries. An entry with no span, on either side, is given to no rule, and equal generator evidence digests prove nothing. Whenever both reports decoded, including not_comparable ones, differences lists every value named on Difference that differs, sorted by field. It is empty when either report is NOTHING, and not_held is empty for not_comparable. A matched later caught is held, survived is revived, any other observation is unknown, and no match is unaccounted. The answer is revived if any entry is revived, else unproven if any is unknown or unaccounted, else held."
+
+  fn match_exact : (earlier: list<Entry>, later: list<Entry>) -> list<Pairing> note "Pairs located entries whose six located identity values are equal: unit, unit digest, change kind, span, original digest and replacement digest. A pair is returned only when it is one to one among the entries given: that earlier entry fits no other later entry and that later entry is fitted by no other earlier entry. Two earlier entries that fit one later entry are both left unpaired."
+
+  fn match_moved_unit : (earlier: list<Entry>, later: list<Entry>, earlier_units: list<Unit>, later_units: list<Unit>) -> list<Pairing> note "Pairs across a changed path when exactly one unit on each side has the unit digest and the unit digest, change kind, span, original digest and replacement digest are equal. The pair must also be one to one among the entries given, as in match_exact."
+
+  fn match_moved_definition : (earlier: list<Entry>, later: list<Entry>, earlier_units: list<Unit>, later_units: list<Unit>) -> list<Pairing> note "Pairs entries with equal anchor, change kind, original digest and replacement digest when exactly one definition on each side, over all units, has the anchor digest. The pair must also be one to one among the entries given, as in match_exact. It pairs nothing when any unit in either list has definitions NOTHING, because uniqueness over all units cannot then be shown."
+
+  fn encode_comparison : (comparison: Comparison) -> bytes note "The same JSON encoding as encode_report."
+
+  fn comparison_status : (comparison: Comparison, result: WriteResult) -> int note "When result.written is true: 0 for held, 10 for revived, 11 for unproven and 12 for not_comparable. When result.written is false: 3 for every answer. Every call returns an int."
+
+  # ---- writes ----
+
+  boundary_out fn write_report : (path: str | NOTHING, content: bytes) -> WriteResult side_effect writes "file:report" note "Writes a temporary file in the target's directory, flushes it and replaces the target with os.replace. The temporary file is created with owner read and write only, mode 0600 where the platform has POSIX permissions, and the target keeps that mode. No later step widens it, whatever mode an older file at the path had and whatever the umask is. On a platform without those permissions nothing is claimed. An operating system error or an absent path is a write_failed result."
+
+  boundary_out fn write_comparison : (content: bytes) -> WriteResult side_effect writes "stdout" note "Writes and flushes the comparison bytes."
+
+  boundary_out fn write_notice : (fault: Fault | NOTHING) -> WriteResult side_effect writes "stderr" note "Prints the notice line declared on Fault, and nothing for NOTHING, which counts as written. It encodes the line as UTF-8 with the backslashreplace error handler, whatever encoding and error handler sys.stderr has, so encoding does not fail. It flushes sys.stderr and writes the bytes to its file descriptor until none remain, so nothing of a lost notice stays buffered to change the exit status at interpreter shutdown. A stderr object whose fileno is unsupported is written and flushed through the object. A stderr that is NOTHING or closed, and an OSError from the flush or a write, give written false with write_failed; nothing is raised, and the notice is not retried or moved to stdout. No caller changes its status for it: a status that carries a fault is already 3."
+
+  entry "python/honest-mutation/src/honest_mutation/run.py:open_session, before the baseline" -> open_report
+  entry "python/honest-mutation/src/honest_mutation/run.py:end_session, after the gate verdict" -> finish_report
+  entry "cli:python mutate_report.py compare EARLIER LATER" -> main

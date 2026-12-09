@@ -1,0 +1,50 @@
+module honest-mutation-workspace
+  layer tooling
+  note "The temporary workspace of the conformance probes that run the harness in a second interpreter from a copy of its source."
+  inputs = { "file:package" : "the source files of the package under test", "file:workspace" : "the workspace, its copy and what the second interpreter wrote" }
+  outputs = { "file:workspace" : "the copy, the digests and the probe's files", "process" : "one second interpreter per call" }
+
+  type Pin = {
+    digests: dict<str, str>
+  } note "File name to sha256 of the bytes that were copied."
+
+  type Loaded = {
+    modules: dict<str, list<str>>
+  } note "Module name to its file and the sha256 of that file."
+
+  type Outcome = {
+    before: Loaded | NOTHING
+    after: Loaded | NOTHING
+    result: str | NOTHING
+  } note "What the second interpreter wrote: its proof before and after the program, and the program's result file."
+
+  type Launch = {
+    exit: int | NOTHING
+    stdout: str
+    stderr: str
+  } note "exit is NOTHING when the bounded wait ran out."
+
+  entry "import:_workspace" -> build_tree
+  entry "import:_workspace" -> child
+
+  boundary_in fn build_tree : (root: str, files: dict<str, str>) -> NOTHING invokes make_workspace raises "workspace.refused" note "The probes' call to make a workspace. It hands root and files to make_workspace and adds nothing: no check, no default, and no change to the answer or to a refusal."
+
+  orchestrator fn make_workspace : (root: str, files: dict<str, str>) -> NOTHING invokes read_sources_of_package, pin_of, write_workspace raises "workspace.refused" note "A new workspace at root. Refuses a root that is not a directory of the user inside the system temporary directory, or that already holds a workspace."
+
+  reader fn read_sources_of_package : () -> dict<str, str> side_effect reads "file:package" note "The text of every .py file of the package under test."
+
+  fn pin_of : (sources: dict<str, str>) -> Pin note "The sha256 of each source as it will be written."
+
+  boundary_out fn write_workspace : (root: str, sources: dict<str, str>, pin: Pin, files: dict<str, str>) -> NOTHING side_effect reads_writes "file:workspace" raises "workspace.refused" note "Writes the copy under root/.harness/src/honest_mutation, the digests beside it and the files under root. The folder of the copy is created exclusively."
+
+  fn child_search_path : (copy: str, search: list<str>, excluded: list<str>) -> list<str> note "The copy first, then the entries of search that are not excluded."
+
+  fn proof_faults : (loaded: Loaded, copy: str, pin: Pin) -> list<str> note "A fault for nothing imported, a module of the older layout, a file outside the copy and a file whose digest differs from the pin."
+
+  boundary_in fn child : (root: str, script: str, payload: dict<str, str>, cwd: str, environment: dict<str, str>, timeout: int) -> tuple<dict<str, str> | NOTHING, str> invokes run_in_workspace note "The probes' call to run a program in a workspace. It hands its six arguments to run_in_workspace and adds nothing: no check, no default, and no change to the answer or to a fault."
+
+  orchestrator fn run_in_workspace : (root: str, script: str, payload: dict<str, str>, cwd: str, environment: dict<str, str>, timeout: int) -> tuple<dict<str, str> | NOTHING, str> invokes launch, read_outcome, proof_faults, child_search_path note "Runs script in a second interpreter with the payload and the result path as its arguments. The answer is the result only when both proofs have no fault; otherwise NOTHING and the reason. A caller may not set PYTHONPATH."
+
+  boundary_out fn launch : (root: str, script: str, payload: dict<str, str>, cwd: str, environment: dict<str, str>, timeout: int) -> Launch side_effect writes "process" note "Removes the proof and result files of an earlier call in this workspace, then starts one interpreter with a bounded wait. TMPDIR is inside the workspace unless the caller sets it."
+
+  reader fn read_outcome : (root: str) -> Outcome side_effect reads "file:workspace" note "A proof or result file that is absent answers NOTHING."

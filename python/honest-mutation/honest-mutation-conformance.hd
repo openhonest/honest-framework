@@ -1,0 +1,33 @@
+module honest-mutation-conformance
+  layer tooling
+  note "The default conformance command of honest-mutation: synthetic probes only, against the imported package."
+  inputs = { "argv" : "the gate command and its arguments", "file:conformance" : "the conformance folder and its probe list" }
+  outputs = { "process" : "one child process per probe", "stdout" : "the result lines" }
+
+  set probe_endings = { "passed", "failed", "refused", "timed_out", "foreign_import" }
+  vocabulary ProbeEnding = { probe_endings } note "refused: the probe asked for a PostgreSQL program outside its own temporary directory. foreign_import: honest_mutation was executed from a file outside the package under test and outside the probe's temporary directory."
+
+  type Inventory = {
+    listed: list<str>
+    present: list<str>
+  } note "listed is the lines of synthetic.txt. present is the probe_*.py files of the folder."
+
+  type ProbeResult = {
+    name: str
+    ending: ProbeEnding
+    detail: str
+  }
+
+  boundary_in fn main : (argv: list<str>) -> int invokes run_inventory side_effect reads "argv" note "Takes no option: any argument answers 2 and runs nothing. There is no switch that admits a live probe."
+
+  orchestrator fn run_inventory : (argv: list<str>) -> int invokes read_inventory, inventory_faults, run_probe, judge, print_result note "Reads the inventory of its own folder. With any inventory fault it runs no probe. Otherwise it runs the listed probes one at a time."
+
+  reader fn read_inventory : () -> Inventory side_effect reads "file:conformance" note "Reads synthetic.txt and the file names of this folder only. It never opens conformance_live."
+
+  fn inventory_faults : (inventory: Inventory) -> list<str> note "A fault for an empty list, a repeated line, a listed probe with no file and a probe file that is not listed."
+
+  boundary_out fn run_probe : (name: str) -> ProbeResult side_effect writes "process" note "Runs one probe in a new interpreter with a new temporary directory as TMPDIR and a bounded wait. The probe file name.py defines name(), and the probe passes only when that answers an empty list. The package under test is ../src/honest_mutation beside this folder, and ../src is first on the probe's import path. Every Python interpreter of the probe that loads sitecustomize carries an audit hook on the subprocess launch event. It raises before the subprocess module launches a file named initdb, pg_ctl, psql or postgres from outside that directory, and it records each refusal and each honest_mutation file executed. This is a check of the runner and not confinement by the operating system: it does not watch os.system, os.exec, os.posix_spawn, a program that another program starts, or an interpreter started without site. A recorded refusal ends the probe refused even when the probe caught the error."
+
+  fn judge : (faults: list<str>, results: list<ProbeResult>) -> int note "0 only with no fault, at least one result and every ending passed. Otherwise 1."
+
+  boundary_out fn print_result : (faults: list<str>, results: list<ProbeResult>) -> NOTHING side_effect writes "stdout" note "One line per fault and per probe that did not pass, then the counts."

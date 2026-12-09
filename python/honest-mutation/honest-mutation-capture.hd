@@ -1,0 +1,71 @@
+# Ownership: this declaration owns python/honest-mutation/src/honest_mutation/capture.py. It owns no other file.
+# The capture seam between the gate host and honest-mutation-report (honest-test sections 9.6 and 9.7). The Python unit is python/honest-mutation/src/honest_mutation/capture.py.
+#
+# Direction: honest_mutation/run.py imports this unit. Neither this unit nor honest-mutation-report imports mutate.py, and neither imports the other. Values go in and values come back.
+#
+# The host that calls these is declared in honest-mutation.hd.
+
+# Conformance launcher. This is test tooling and declares no function and no product behavior.
+#   The package suite is python/honest-mutation/conformance/run_conformance.py, which runs the probes of all three declarations. It runs every probe, prints each failure and exits nonzero when any probe fails or cannot be imported.
+#   The probes stay in python/mutate_capture_conformance, python/mutate_report_conformance, python/mutate_report_comparison_conformance and python/mutate_report_run_conformance, so their trace paths do not change.
+#   They import honest_mutation.capture, honest_mutation.report and honest_mutation.run. No forwarding module republishes an earlier module name (honest-test section 9.6).
+
+module honest-mutation-capture
+
+  layer tooling
+
+  note "Pure functions that turn what the mutation host saw into the records honest-mutation-report takes. They touch nothing outside their arguments. The host keeps every process, signal, file, clock and print. In Python every record here, and every foreign record from honest-mutation-report, is a plain dict whose keys are exactly the declared field names, with every field present. NOTHING is None, both as a field value and as a returned value. A vocabulary member is its declared word as a str, a list is a list, and dict<int, Outcome> is a dict keyed by the candidate's zero-based position. errno is the platform's integer error number."
+
+  type ObservedChange = foreign "honest-mutation-report"
+  type RunCapture = foreign "honest-mutation-report"
+  type Observation = foreign "honest-mutation-report"
+  type ObservationCause = foreign "honest-mutation-report"
+  type BaselineOutcome = foreign "honest-mutation-report"
+  type IncompleteCause = foreign "honest-mutation-report"
+  type ByteSpan = foreign "honest-mutation-report"
+
+  set suite_endings = { "returned" : "the runner ran to its end", "exit_zero" : "SystemExit with no code or zero", "exit_nonzero" : "SystemExit with another code", "alarm" : "the host's own alarm fired, told apart from a TimeoutError the suite raised", "memory_error" : "MemoryError reached the host", "os_error" : "OSError reached the host", "suite_exception" : "any other exception out of the executed suite", "worker_exception" : "an exception from the worker outside the executed suite, including preparation and restore", "cleanup_failed" : "the fixture cleanup after the run failed", "fixture_fault" : "a suite that was given replication addresses exited with status 2" }
+  vocabulary SuiteEnding = { suite_endings }
+
+  type Outcome = {
+    observation: Observation
+    cause: ObservationCause | NOTHING
+  } note "One observation of section 9.7.5 with its cause."
+
+  type Candidate = {
+    unit: str
+    change_kind: str
+    location: str | NOTHING
+    original: str | NOTHING
+    replacement: str | NOTHING
+    label: str
+    span: ByteSpan | NOTHING
+    splice: Outcome | NOTHING
+  } note "One change the generator produced, kept whether or not it can run. label is the host's existing set-aside key. splice is NOTHING for a change that can run."
+
+  fn splice_outcome : (equal_text: bool, location_known: bool, text_matched: bool) -> Outcome | NOTHING note "equal_text gives unspliced no_change, else an unknown location gives unknown_site, else unmatched text gives original_mismatch, else NOTHING. The three values are what _mutants and _apply learned while placing one change. The present host cannot produce stale_source or invalid_span."
+
+  fn suite_outcome : (ending: SuiteEnding, errno: int | NOTHING) -> Outcome note "returned and exit_zero are survived. exit_nonzero and suite_exception are caught. alarm is undecided time_bound. memory_error is undecided memory_bound. os_error with ENOSPC or EDQUOT is undecided storage_bound, and any other os_error is caught, as today. worker_exception, the e25081a case, cleanup_failed and fixture_fault are undecided harness_fault. A cleanup failure replaces whatever the run had observed. An exhaustion that the suite catches and reports as its own failure arrives as exit_nonzero and cannot be told apart here. No exception message or traceback is passed in. errno is the OSError's own number for os_error and NOTHING when that OSError carries none, which is caught like any other number outside ENOSPC and EDQUOT. Every ending other than os_error ignores errno. Every word that is not a member of suite_endings is undecided harness_fault (sections 9.6 and 9.7.5: a fault in the worker or harness is never caught and never survived). Every call returns an Outcome."
+
+  fn parent_outcome : (has_result: bool, alive: bool, channel_failed: bool, over_memory: bool, past_deadline: bool) -> Outcome | NOTHING note "What the parent concludes about one busy worker when it polls. NOTHING means the parent records no verdict of its own on this poll. The five arguments are decided in this order and the first that applies wins. One: has_result and not channel_failed is NOTHING, so a result the worker actually delivered stands even when the process has since ended or a bound has passed. Two: channel_failed is undecided harness_fault, also when the worker is alive and inside its bounds and also when has_result is true. Three: not alive is undecided harness_fault. Four: over_memory is undecided memory_bound. Five: past_deadline is undecided time_bound. Otherwise the worker is alive on a sound channel inside its bounds and the answer is NOTHING. has_result says a result is waiting to be received. alive is the process's own liveness. channel_failed says a failure is already known: a failed send of the task, an EOFError or OSError on receive, or a received message whose ending is not a SuiteEnding member. over_memory and past_deadline say the memory cap or the hard deadline has been passed. Liveness is asked before the bounds because the parent holds the send end of the result pipe, so a dead worker raises no end-of-file and would otherwise be recorded as time_bound."
+
+  fn new_candidate : (unit: str, change_kind: str, location: str | NOTHING, original: str | NOTHING, replacement: str | NOTHING, label: str, span: ByteSpan | NOTHING, splice: Outcome | NOTHING) -> Candidate note "The record of one generated change, built for every change including those that cannot run."
+
+  fn baseline_outcome : (outcome: Outcome) -> BaselineOutcome note "survived is passed, caught is failed, undecided is undecided."
+
+  fn excuses : (outcome: Outcome, declared: bool) -> bool note "True only when a person declared the change and it survived, or it is undecided with time_bound or memory_bound under the existing non-halting declaration. storage_bound and harness_fault are infrastructure faults and are never excused. A bound alone proves no nontermination: the declaration does."
+
+  fn repeats_located : (candidates: list<Candidate>) -> bool note "True when one located identity (honest-test section 9.7.6) occurs more than once among the candidates of one run. A candidate is located when its span is not NOTHING; span is set only when the host verified that range against the source bytes. The six identity values are unit, unit digest, change kind, span, original digest and replacement digest. Candidate carries them as unit, change_kind, span, original and replacement: within one run one unit path has one set of source bytes, so equal unit gives equal unit digest, and equal original or replacement text gives equal digest of its bytes. Two located candidates are one identity when unit, change_kind, span start and end, original and replacement are all equal; a difference in any one of them makes two. location, label and splice are not identity values, so candidates that differ only there still repeat, and a candidate that cannot run counts like any other. An unlocated candidate never repeats, even when another has the same values. An empty list is false. It changes and drops no candidate and no observation."
+
+  fn capture_change : (candidate: Candidate, outcome: Outcome | NOTHING, law: str | NOTHING) -> ObservedChange note "law is kept only when the resulting observation is caught and is NOTHING otherwise. Copies the candidate. The splice outcome wins when present. Otherwise the run's outcome is used, and NOTHING is not_run. caught changes are kept like every other."
+
+  fn capture_run : (baseline: BaselineOutcome, candidates: list<Candidate>, outcomes: dict<int, Outcome>, laws: dict<int, str>, unparsed: list<str>, gate_status: int, stopped: IncompleteCause | NOTHING) -> RunCapture invokes capture_change note "laws is keyed by candidate position; an absent position is NOTHING. One entry for every candidate in inventory order, keyed by position because labels can repeat. unparsed names the units with no inventory."
+
+  entry "internal honest-mutation" -> splice_outcome
+  entry "internal honest-mutation" -> new_candidate
+  entry "internal honest-mutation" -> suite_outcome
+  entry "internal honest-mutation" -> parent_outcome
+  entry "internal honest-mutation" -> baseline_outcome
+  entry "internal honest-mutation" -> excuses
+  entry "internal honest-mutation" -> repeats_located
+  entry "internal honest-mutation" -> capture_run

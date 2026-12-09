@@ -1,0 +1,67 @@
+# scenario: search_places lists PATH entries before the fixed directories
+# inherits: hd=python/honest-mutation/honest-mutation.hd::search_places -> feature=specs/features/honest-mutation.feature::search_places lists PATH entries before the fixed directories
+"""search_places lists PATH entries before the fixed directories."""
+
+import json, os, pathlib, shutil, stat, subprocess, sys, tempfile, time
+import honest_mutation.run as unit
+from _support import canonical
+
+def check(bad, label, got, expect):
+    if got != expect:
+        bad.append(f"{label}: got {got!r}, expected {expect!r}")
+
+JOB_PW, ADMIN_PW = "5e" * 16, "ad" * 16
+def facts(**over):
+    return {"identity": {"uid": 501, "pid": 42}, "binaries": ["/b1", "/b2"], "run_token": "0a1b2c3d", "admin_password": ADMIN_PW, "started": "Mon Jan 1", **over}
+TOKENS = {"name": "0123456789abcdef", "password": JOB_PW, "directory": "89abcdef"}
+GOOD_BASE = {"is_directory": True, "owner": 501, "mode": 0o700}
+SETUP = ["make_base", "read_base", "write_owner_record", "make_run_directories", "write_password_file", "run_initdb", "remove_password_file", "append_config", "start_server", "revoke_connect", "revoke_connect"]
+def answer(ok=True, status=None, base=None):
+    return {"succeeded": ok, "status": status, "base": base}
+def drive(progress, f=None, fail=(), status=3, pgrep=1, base=GOOD_BASE):
+    """Runs a cluster start. fail holds step names answered false. Returns (steps with phase, final progress)."""
+    f, steps = f or facts(), []
+    while progress["step"] is not None and len(steps) < 40:
+        step = progress["step"]
+        steps.append((step, progress["phase"]))
+        if step == "read_base":
+            a = answer(step not in fail, base=base)
+        elif step == "read_server_status":
+            a = answer(status is not None, status=status)
+        elif step == "read_server_processes":
+            a = answer(pgrep is not None, status=pgrep)
+        else:
+            a = answer(step not in fail)
+        progress = unit.advance_cluster_start(progress, a, f)
+    return steps, progress
+def at(step, f=None):
+    f = f or facts()
+    progress = unit.begin_cluster_start(f)
+    while progress["step"] != step:
+        progress = unit.advance_cluster_start(progress, answer(base=GOOD_BASE), f)
+    return progress
+def names(steps):
+    return [s for s, _ in steps]
+def cluster():
+    return unit.begin_cluster_start(facts())["cluster"]
+def fx(progress, advance, fail=()):
+    """Runs a fixture unit. fail holds statement or step names. Returns (asked, passwords carried for, final)."""
+    asked, carried = [], []
+    while progress["step"] is not None and len(asked) < 30:
+        word = progress["statement"] if progress["step"] == "run_job_statement" else progress["step"]
+        asked.append(word)
+        if progress["password"] is not None:
+            carried.append(word)
+        progress = advance(progress, {"succeeded": word not in fail, "status": None, "base": None})
+    return asked, carried, progress
+SIX = ["make_job_directory", "create_role", "create_database", "revoke_connect", "grant_connect", "own_schema", "open_database"]
+THREE = ["drop_database", "drop_role", "remove_job_directory"]
+
+
+def probe_search_places_lists_path_entries_before_the_fixed_dire():
+    bad = canonical()
+    fixed = ["/opt/homebrew/opt/postgresql@17/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/lib/postgresql/17/bin", "/usr/lib/postgresql/16/bin", "/usr/bin"]
+    check(bad, "listed", unit.search_places("/a::/b"), ["/a", "/b", *fixed])
+    for v in ("", None):
+        check(bad, repr(v), unit.search_places(v), fixed)
+    return bad

@@ -1303,6 +1303,32 @@ Implementations may omit the multi-tenant manager, the type abstractions of sect
 
 ---
 
+### 11.1 Replication conformance fixture
+
+This section applies to an implementation that declares a replication channel.
+
+**Local only.** Every replication law runs against a disposable primary that the fixture starts on the loopback address. No automated path uses another primary. Automated paths are a direct suite run, a full or affected test run, a coverage run, a commit hook and a mutation campaign. The fixture reads no credential, no environment file and no vendor account, and it has no fallback that does. The runner removes the engine vendor's settings from the environment of the suite and points the home and configuration directories at a private directory, before it loads the driver. A server, driver or probe process that the fixture starts receives only an explicit environment: the program search path, private home, configuration and temporary directories, and a fixed locale. It inherits nothing else. No path falls back to a credential when a local step fails. A replication address is `http://127.0.0.1:<port>` with an empty token. A refusal case uses a loopback address with no listener or a name under `.invalid`.
+
+**Configured server program.** The operator names the server program in `HONEST_SYNC_SERVER` as an absolute path. The fixture starts that file and no other. It does not search the program search path, a home directory or a vendor install directory, and it neither adopts nor starts a server it was not configured to start. Preflight refuses an unset value, and refuses a value that is not an absolute path to an executable regular file whose help names the sync server option. The check proves what the file offers and does not pin its content. Until the listener assumptions are verified, the fixture runs no configured program, not even for its help, and refuses with a fixture fault.
+
+**One primary per law and per job.** The suite lists its replication laws by identifier in `conformance/replication_laws.json`. Each listed law gets its own primary and its own data directory. No two laws and no two jobs share a primary, a data directory or primary data. A replication law that is not listed receives no primary and fails.
+
+**Owned endpoint.** A free port and a successful connection do not prove ownership. An endpoint is owned when the process that the fixture started is still running and is the only process listening on the port, as reported by the operating system. The fixture checks this before it hands out the address and again before it stops the server. When the first check finds another listener or an exited process, the fixture stops its own process and tries another port, at most five times. When the fixture cannot read the listeners, it hands out no address.
+
+**Preflight.** Before the first law of any kind runs, the fixture finds the replication driver, verifies the configured server program, starts one primary, proves ownership, sends one row from one replica through the primary to a second replica and removes the primary. Preflight calls the engine's replication driver and calls no function of the module under test. When preflight fails, no law runs and nothing is reported as skipped or passed.
+
+**Law list.** The suite hands the fixture every law it has, each with its identifier. `replication_laws.json` alone decides which of them replicate. An empty list, a repeated identifier or a listed name with no law is a fixture fault, and no law runs.
+
+**Interrupted standalone run.** SIGINT or SIGTERM ends a running law, runs no further law, stops every server and exits 2. SIGKILL is the stated limit.
+
+**Campaign job.** Inside a mutation job the suite starts no server. Before any law it accepts its addresses only when there is exactly one distinct loopback address for each replication law and a place to name the current law. Each law is handed its own address and no other. The runner names a law before it runs it and does not run a law it could not name. A refused intake or a failed naming exits 2. A standalone run started in mutation mode also exits 2 and runs nothing.
+
+**Failure classes.** A standalone run exits 0 when every law passed, 1 when a law failed and 2 for a fixture fault. A fixture fault is a failed preflight, a primary that could not be started or owned, an owned endpoint that was lost, or a failed removal. A fixture fault outranks a law failure. In a mutation campaign the rules of honest-test section 9.6 apply.
+
+**Failing law.** Each law has a stable identifier of 1 to 128 characters from `a-z`, `0-9` and `_`. The runner names the law before it runs it, and every failure line names that identifier.
+
+**Required coverage.** The local fixture keeps these observations, each made with the real driver and the module's own channel functions: a first push on an empty copy brings down the primary's schema and rows; a row written on one replica is pushed and then pulled by a fresh replica; an open with a primary holds a channel and registers for shutdown; a free turn whose push succeeds goes on to pull; a shutdown pushes each registered database; an unreachable primary yields a refused push and a refused pull; an unmakeable local path yields a refused open. A replication law is never skipped.
+
 ## 12. What This Spec Does Not Cover
 
 - The exact SQL generation for each dialect (dialect-specific, not language-agnostic) — including the exact SQL of table reconstruction (section   5.5) and of the abstraction expansions (section 6); their *strategies* are   language-agnostic and in-spec, only the SQL is dialect-specific

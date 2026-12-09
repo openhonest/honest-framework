@@ -1,0 +1,133 @@
+# The local replication fixture of honest-persist section 11.1. The Python unit is python/honest-persist/conformance/replication_fixture.py.
+# Two callers: run_conformance.py for every standalone path, and honest-mutation for a campaign.
+
+module honest-persist-fixture
+
+  env HONEST_MUTATION : str | Absent
+  env HONEST_REPLICATION_PRIMARIES : str | Absent
+  env HONEST_LAW_FILE : str | Absent
+  env HONEST_SYNC_SERVER : str | Absent
+
+  layer tooling
+
+  note "Starts disposable loopback primaries, proves each endpoint is owned by the process it started, runs preflight before any law and classifies fixture faults apart from law failures. It reads no credential and no environment file."
+
+  inputs = { "process:caller" : "the conformance runner or the campaign parent", "file:programs" : "the configured sync server program and the replication driver", "process:listeners" : "which processes listen on a port, as the operating system reports", "process:server" : "whether a started server is still running", "random:port" : "a candidate loopback port", "clock" : "the monotonic clock", "file:law-list" : "replication_laws.json beside the suite", "process:signals" : "SIGINT and SIGTERM sent to a standalone run" }
+  outputs = { "process:server" : "starting and stopping a server", "file:data" : "the data directory of one primary", "database:primary" : "the preflight row and what a law writes", "process:environment" : "what a law may see", "file:law" : "the identifier of the law about to run", "stdout" : "failure lines and the summary", "process:handlers" : "the signal handlers of a standalone run" }
+
+  type FixtureFault = {
+    code: FaultCode
+    advice: str
+  } note "A fixture fault, never a law failure. advice says what to install or free, and carries no exception text."
+
+  set fault_codes = { "no_driver", "no_server_program", "server_program_refused", "listeners_unreadable", "server_not_ready", "endpoint_not_owned", "round_trip_failed", "endpoint_lost", "removal_failed", "law_list_unreadable", "data_not_made", "server_not_started", "stop_failed", "intake_refused", "announce_failed", "fixture_unloadable", "law_list_mismatch", "binding_refused", "interrupted", "listener_unverified" }
+  vocabulary FaultCode = { fault_codes }
+
+  set listener_capabilities = { "verified", "unverified" }
+  vocabulary ListenerCapability = { listener_capabilities }
+
+  set endpoint_states = { "owned" : "the started process is running and is the one listener", "waiting" : "running and nobody listens yet", "lost" : "it exited or another process listens", "unreadable" : "the listeners could not be read" }
+  vocabulary EndpointState = { endpoint_states }
+
+  set open_steps = { "make_data", "draw_port", "start_server", "observe", "stop_server", "remove_data" }
+  vocabulary OpenStep = { open_steps }
+
+  type Primary = {
+    law: str
+    directory: str
+    port: int
+    address: str
+    server: handle
+  } note "One owned primary. address is http://127.0.0.1:<port> and the token is empty."
+
+  type Opening = {
+    step: OpenStep | NOTHING
+    directory: str
+    port: int | NOTHING
+    server: handle | NOTHING
+    attempts: int
+    deadline: float | NOTHING
+    fault: FixtureFault | NOTHING
+  } note "One open in flight. step is NOTHING when finished. attempts is at most 5. deadline is 10 seconds after a start."
+
+  type Observed = {
+    running: bool
+    listeners: list<int> | NOTHING
+    pid: int
+    now: float
+  } note "One look at a started server. listeners is every process id listening on the port on any address, or NOTHING when unreadable."
+
+  type Intake = {
+    addresses: dict<str, str>
+    law_file: str
+  } note "What a campaign job was given and has accepted: one loopback address for each replicating law and the file that takes the current law."
+
+  type Probe = {
+    name: str
+    run: handle
+  } note "One entry the suite hands over: its identifier and its callable. A replicating probe takes the address as its one argument. Every other probe takes none. Each answers its failure messages."
+
+  type Law = {
+    name: str
+    replicates: bool
+    run: handle
+  } note "One law of the suite in suite order."
+
+  type LawResult = {
+    name: str
+    failures: list<str>
+  }
+
+  boundary_in fn preflight : (server_program: str | NOTHING, search_path: str | NOTHING) -> FixtureFault | NOTHING invokes serve_preflight side_effect reads "process:caller" note "The campaign parent's preflight door. NOTHING means a primary was owned, carried a row and was removed."
+  boundary_in fn open_primary : (law: str, directory: str, server_program: str | NOTHING, search_path: str | NOTHING) -> Primary | FixtureFault invokes serve_open side_effect reads "process:caller" note "Answers one owned primary for one law, or the fault."
+  boundary_in fn close_primary : (primary: Primary) -> bool invokes serve_close side_effect reads "process:caller" note "True only when the endpoint was still owned and the server and directory are gone."
+  boundary_in fn run_laws : (probes: list<Probe>, suite_dir: str, search_path: str | NOTHING) -> int invokes run_fixtured side_effect reads "process:caller" side_effect reads "env:HONEST_MUTATION" side_effect reads "env:HONEST_SYNC_SERVER" note "The standalone door of every non-campaign path. It reads HONEST_SYNC_SERVER once, NOTHING when absent, and hands it to run_fixtured as server_program. An empty value is present. 0 passed, 1 a law failed, 2 a fixture fault. When HONEST_MUTATION is 1 it answers 2, starts no server and runs no law."
+  boundary_in fn run_job_laws : (probes: list<Probe>, suite_dir: str) -> int invokes run_job side_effect reads "process:caller" side_effect reads "env:HONEST_REPLICATION_PRIMARIES" side_effect reads "env:HONEST_LAW_FILE" note "The campaign job door. It removes both variables from the environment first, so no law can read another law's address. It decodes HONEST_REPLICATION_PRIMARIES as JSON, because a decode failure is an exception and only a boundary may catch one, and hands run_job the decoded object, or NOTHING when the variable is absent, is not JSON or is not an object. 0 passed, 1 a law failed, 2 a fixture fault."
+
+  orchestrator fn serve_preflight : (server_program: str | NOTHING, search_path: str | NOTHING) -> FixtureFault | NOTHING invokes clean_environment, verify_server, find_driver, make_scratch, begin_open, advance_open, judge_endpoint, make_data, draw_port, start_server, observe_server, read_clock, stop_server, remove_data, round_trip, judge_preflight note "Opens one primary by the planner, sends one row through it with the driver, closes it. It calls no function of the module under test."
+  orchestrator fn serve_open : (law: str, directory: str, server_program: str | NOTHING, search_path: str | NOTHING) -> Primary | FixtureFault invokes clean_environment, verify_server, begin_open, advance_open, judge_endpoint, make_data, draw_port, start_server, observe_server, read_clock, stop_server, remove_data, primary_of note "Performs each step the planner names until it is finished."
+  orchestrator fn serve_close : (primary: Primary) -> bool invokes observe_server, judge_endpoint, stop_server, remove_data, judge_close note "Observes before stopping, then stops and removes whatever the observation was."
+  orchestrator fn run_fixtured : (probes: list<Probe>, suite_dir: str, server_program: str | NOTHING, search_path: str | NOTHING) -> int invokes read_law_names, build_laws, trap_signals, read_interrupt, restore_signals, clean_environment, verify_server, find_driver, make_scratch, begin_open, advance_open, judge_endpoint, make_data, draw_port, start_server, observe_server, read_clock, stop_server, remove_data, round_trip, judge_preflight, primary_of, judge_close, scrub_environment, announce_law, run_law, suite_status, print_results note "It first reads the law names and builds the laws; a FixtureFault there starts nothing, runs no law and answers 2. It then traps signals for its whole duration, reads the interrupt before each open and each law, and after an interrupt runs no further law, closes what it holds, restores the handlers and answers 2 with interrupted. It makes a scratch directory and calls scrub_environment with it before it imports a driver or starts a child. announce_law receives the path NOTHING. An announce_law that answers false is a fault for that law, which is then not run. Preflight completes before the first announce_law or run_law. A preflight fault runs no law. Then each law in order: for a replicating law open its own primary, announce, run, observe, close. A fault on one law is recorded, that law's result is discarded, and later laws still run. Every started server is stopped on every way out, including an exception and an interrupt."
+
+  orchestrator fn run_job : (probes: list<Probe>, suite_dir: str, addresses: dict<str, str> | NOTHING, law_file: str | NOTHING) -> int invokes read_law_names, build_laws, admit_intake, announce_law, run_law, suite_status, print_results note "A campaign job. A FixtureFault from build_laws runs no law and answers 2. It starts no server and opens no primary. A refused intake runs no law and answers 2. Then each law in suite order: announce it, and only when that answered true run it, handing a replicating law its own address and any other law NOTHING. A false announcement stops the run with announce_failed and status 2. It stops at the first law failure."
+
+  reader fn verify_server : (server_program: str | NOTHING, environment: dict<str, str>) -> str | FixtureFault invokes listener_capability side_effect reads "file:programs" note "server_program is the one program this fixture may start. NOTHING answers no_server_program and runs nothing. server_program_refused, with nothing run, unless it is an absolute path to a regular file that the user may execute. listener_unverified, with nothing run, unless listener_capability answers verified. It then runs [server_program, --help] once by subprocess.run, under a 10 second bound, with environment and nothing else; server_program_refused unless that exits 0 and its output names --sync-server. Otherwise it answers server_program unchanged. It looks at no other path: not the search path, the account record, the home directory or an install directory of the vendor. It does not look for a server that is already running."
+  reader fn find_driver : (environment: dict<str, str>) -> FixtureFault | NOTHING side_effect reads "file:programs" note "Whether the replication driver imports, asked of a new interpreter that receives environment and nothing else."
+  reader fn draw_port : () -> int side_effect reads "random:port" note "A port that was free when asked. It proves nothing about ownership."
+  reader fn observe_server : (server: handle, port: int) -> Observed side_effect reads "process:listeners" side_effect reads "process:server" side_effect reads "clock" note "One reading of the child's liveness, every listener on the port and the clock."
+  reader fn read_law_names : (suite_dir: str) -> list<str> | FixtureFault side_effect reads "file:law-list" note "The names in <suite_dir>/replication_laws.json in file order. An absent file is an empty list. An unreadable file, a value that is not a list of distinct identifiers, is law_list_unreadable."
+  reader fn read_interrupt : (trap: handle) -> bool side_effect reads "process:signals" note "Whether SIGINT or SIGTERM arrived since trap_signals."
+  boundary_out fn trap_signals : () -> handle side_effect writes "process:handlers" note "One handler for SIGINT and SIGTERM. It records the signal. While a law is running it also raises an interrupt, so a hung law ends; at any other time it raises nothing, so no start or stop is cut short."
+  boundary_out fn restore_signals : (trap: handle) -> NOTHING side_effect writes "process:handlers" note "Puts the earlier handlers back."
+
+  reader fn read_clock : () -> float side_effect reads "clock" note "The monotonic clock."
+
+  boundary_out fn make_scratch : () -> str | FixtureFault side_effect writes "file:data" note "A new private temporary directory."
+  boundary_out fn make_data : (directory: str) -> bool side_effect writes "file:data" note "A new directory of mode 0700; an existing one is refused."
+  boundary_out fn remove_data : (directory: str) -> bool side_effect writes "file:data" note "Removes that directory and no other path. True only when it is gone."
+  boundary_out fn start_server : (program: str, port: int, directory: str, environment: dict<str, str>) -> handle | FixtureFault side_effect writes "process:server" note "tursodb --sync-server 127.0.0.1:<port> <directory>/primary.db, as a child that is not reaped until stop_server. The child receives environment and inherits no other variable. It starts in its own session, so a terminal interrupt does not reach it. When an exception follows the start and precedes the answer, it stops the child before the exception leaves."
+  boundary_out fn stop_server : (server: handle) -> bool side_effect writes "process:server" note "Terminates, waits 2 seconds, kills, waits 2 seconds. It signals only the child it holds."
+  boundary_out fn round_trip : (address: str, directory: str, environment: dict<str, str>) -> FixtureFault | NOTHING side_effect writes "database:primary" note "Two replicas through the driver itself: write and push on one, pull and read on the other. It runs in a new interpreter that receives environment and nothing else, so the calling process never loads the driver for preflight."
+  boundary_out fn scrub_environment : (home: str) -> NOTHING side_effect writes "process:environment" note "Removes every variable whose name starts with TURSO_ or LIBSQL_ and sets HOME and XDG_CONFIG_HOME to home, so no vendor settings file of the user is found."
+  boundary_out fn announce_law : (path: str | NOTHING, name: str) -> bool side_effect writes "file:law" note "With a path, replaces its content with name and answers true only when the whole name was written. With NOTHING it writes nothing and answers true. An OSError answers false."
+  boundary_out fn run_law : (law: Law, address: str | NOTHING) -> LawResult side_effect writes "database:primary" note "Calls law.run with address when law.replicates, and with no argument otherwise. An exception from the law becomes one failure that names its type. In a standalone run the interrupt raised by trap_signals leaves this card unchanged."
+  boundary_out fn print_results : (results: list<LawResult>, faults: list<FixtureFault>) -> NOTHING side_effect writes "stdout" note "PREFLIGHT FAIL or FIXTURE FAULT lines, then LAW FAIL: <name>: <message> lines, then the counts."
+
+  fn listener_capability : () -> ListenerCapability note "Whether assumptions A1 to A5 about the sync server have been verified. It answers unverified until they are, and no environment value or argument changes the answer."
+  fn build_laws : (probes: list<Probe>, listed: list<str> | FixtureFault) -> list<Law> | FixtureFault note "One Law per probe, in order; replicates is true exactly when the name is listed. law_list_mismatch when probes is empty, a probe name is repeated or is not an identifier, or a listed name belongs to no probe. A FixtureFault handed in is answered unchanged."
+
+  fn begin_open : (directory: str) -> Opening note "The first step is make_data, with no attempt yet."
+  fn advance_open : (opening: Opening, state: EndpointState | NOTHING, succeeded: bool, now: float) -> Opening note "make_data, draw_port, start_server, observe. waiting observes again until the deadline and then ends server_not_ready. A failed make_data ends data_not_made. A failed start_server ends server_not_started. lost stops the server and draws again, at most 5 attempts, then endpoint_not_owned. unreadable ends listeners_unreadable. Every failed ending stops a started server and removes the directory first."
+  fn judge_endpoint : (observed: Observed) -> EndpointState note "listeners NOTHING is unreadable. Not running, or any listener other than pid, is lost. Exactly [pid] is owned. Empty while running is waiting."
+  fn primary_of : (law: str, opening: Opening) -> Primary | FixtureFault note "The Primary of a finished opening, or its fault."
+  fn judge_preflight : (open_fault: FixtureFault | NOTHING, trip_fault: FixtureFault | NOTHING, stopped: bool, removed: bool) -> FixtureFault | NOTHING note "The first of: the open fault, the round trip fault, stop_failed, removal_failed. NOTHING when none applies."
+  fn clean_environment : (search_path: str | NOTHING, home: str) -> dict<str, str> note "The whole environment of a server, driver or probe child: PATH from search_path when present, HOME, XDG_CONFIG_HOME and TMPDIR set to home, and LANG set to C. It copies no other ambient value."
+  fn admit_intake : (laws: list<Law>, addresses: dict<str, str> | NOTHING, law_file: str | NOTHING) -> Intake | FixtureFault note "intake_refused unless: law_file is present; every law name is a distinct identifier; addresses is present and its keys are exactly the replicating law names; every value is http://127.0.0.1:<port> with a port from 1 to 65535 and no other part; and no two values are equal."
+  fn judge_close : (state: EndpointState, stopped: bool, removed: bool) -> FixtureFault | NOTHING note "The first of: unreadable gives listeners_unreadable; lost or waiting gives endpoint_lost; not stopped gives stop_failed; not removed gives removal_failed. NOTHING when none applies. close_primary answers true exactly for NOTHING."
+  fn suite_status : (results: list<LawResult>, faults: list<FixtureFault>) -> int note "2 with any fault, else 1 with any failure, else 0."
+
+  entry "run_conformance.py __main__ when HONEST_MUTATION is not 1" -> run_laws
+  entry "run_conformance.py __main__ when HONEST_MUTATION is 1" -> run_job_laws
+  entry "internal honest-mutation" -> preflight
+  entry "internal honest-mutation" -> open_primary
+  entry "internal honest-mutation" -> close_primary

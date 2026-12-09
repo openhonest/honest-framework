@@ -1,0 +1,522 @@
+# Ownership: this declaration owns python/honest-mutation/src/honest_mutation/run.py. Honest Check also reads it for __init__.py, which defines no function, and for every other file of the package that has no sibling declaration (section 3.6).
+# Seams: honest-mutation-report.open_report and finish_report, honest-test.mutate_source, honest-parse.parse, honest-parse-tree.walk, and the honest-mutation-capture functions named by pure_call.
+# Launcher: python/mutate.py stays at its location and is outside the package. It keeps ROOT, the bound constants, the worker count and the exit status, copies ROOT/honest-mutation/src to a private directory it removes at exit, puts that copy first on the import path, and imports run_report from honest_mutation.run, so the controller never resolves from the file a selector varies. It makes no check of its own: preflight refusal is schedule_report's.
+# A standalone suite invocation, outside a run of this unit, is not declared here. Section 9.6 allows it its own cluster only with proven removal after a pass, a failure, an exception, SIGINT and SIGTERM, with the cleanup evidence rule. SIGKILL and a host stop are the stated limit.
+# The mutation gate run, on both ends of the worker pipe. The Python unit is python/honest-mutation/src/honest_mutation/run.py. The name is historical: it serves runs with and without a report.
+# python/mutate.py is the entry point and holds only ROOT, the bound constants, the worker count and a main that hands every invocation to run_report. It is a launcher with no declaration of its own; the entry line at the end is that edge.
+# Direction: mutate.py imports this unit. This unit imports honest-mutation-capture and honest-mutation-report and never imports mutate.py, which is why the worker is here.
+# Where today's mutate.py goes: the loader, finder, _init_worker, _alarm, _purge, the stdlib snapshot, _suite_verdict and _worker_main become the cards of the job process; _Worker and _rss_bytes become the process effects; _spans, _apply, _mutants, _src_files, _fqmn, _set_aside, _baseline_verdict, _adequacy, _run_module and the printing in main become the readers, pure functions, sinks and schedule_report.
+
+module honest-mutation
+
+  env PATH : str | Absent
+  env HONEST_SYNC_SERVER : str | Absent
+
+  layer tooling
+
+  note "The one run of the mutation gate, with or without a report: keeps the whole inventory, starts one new process for each job through single process effects, owns the disposable PostgreSQL cluster and the per-job database, role and directory of a suite that needs them, serves that one job inside it and prints the gate lines. Isolation (sections 9.6 and 9.7.4): each job, the unchanged source and every change alike, runs in a new operating system process that runs no other job, so no interpreter, module, hook or working directory is carried from one job to the next. In this declaration a worker is such a process, and a worker number is a scheduling slot that successive processes reuse. At most workers processes are live at once. For a report request it also refuses an invalid request before any suite, and ends the session with the report. Decisions are pure. A run without the option writes no report and prints the lines it printed before section 9.7, except where section 9.6 changed the judgment: a harness fault, an exhausted memory or storage bound, an unparsed unit, a repeated located identity and a set-aside record that is malformed or cannot be read. Delivery rule (section 9.6), followed by print_refusal, print_record_fault, print_module, print_repeat and print_closing: one message is the text and newline of one print call. The card takes the named stream of this process, flushes that stream object, encodes the message with the stream's own encoding and error handler and writes the bytes to the stream's file descriptor until none remain, so a delivered message has the same text as before and nothing of a lost one stays buffered. A stream object whose fileno is unsupported, such as an in-memory one, is written and flushed through the object. The buffer matters because bytes left in it make the interpreter's exit flush replace the status with 120, and make the flush multiprocessing performs before starting a worker raise. Delivery fails when the stream object is NOTHING (its descriptor was closed at start), is closed or cannot encode the message, or when a flush or a write raises OSError. A failed delivery raises nothing; these OSError and ValueError cases and the absent stream are the only ones absorbed. The message is not retried and not moved to the other stream; an absent stream is checked for, because print with a file of NOTHING writes to stdout. The stream is not closed, replaced or redirected, so each later message is attempted. Part of a lost message may have arrived. A stream that blocks without failing blocks the run. write_notice in honest-mutation-report follows the same rule except for encoding, which its own card states."
+
+  inputs = { "process:table" : "the operating system's list of processes and their start times", "honest-test" : "the published change generator", "honest-parse" : "the published parser", "argv" : "module selectors and the report option", "file:run-inputs" : "module sources and the set-aside record", "process:workers" : "worker liveness, result pipes and resident memory", "clock" : "the monotonic clock", "process:tasks" : "the jobs a worker receives", "file:postgresql-binaries" : "the installed initdb, pg_ctl and psql", "process:alarm" : "SIGALRM sent to the worker when its suite exceeds its bound", "process:signals" : "SIGINT and SIGTERM sent to the parent", "process:identity" : "the effective user id and process id", "process:parent" : "the start time of the parent", "random:token" : "names and passwords", "file:run" : "the base of the runs", "process:server" : "the status and processes of the run own server", "file:replication-laws" : "the list of replication laws of a module and the law a job last announced", "file:replication-fixture" : "the fixture module of the suite under the workspace root", "file:job-directory" : "the job directory and the record beside it, as they are on disk" }
+  outputs = { "honest-mutation-report" : "the session opening and the finished capture", "process:workers" : "spawn, task, kill and reap", "stdout" : "the existing gate lines", "stderr" : "the existing diagnostics, the repeated-identity diagnostic and the set-aside record diagnostic", "process:state" : "the environment, import path, finder and signal handlers of one worker process", "process:results" : "the message a worker sends for each job", "database:cluster" : "the server of the one disposable cluster of a run and its catalog grants", "file:run" : "the base, owner record, run, socket and data directories, password file and configuration", "database:job" : "the database and login role of one job", "file:job-directory" : "the temporary directory of one job", "honest-persist-fixture" : "preflight and the owned primaries of one job" }
+
+  type ReportSession = foreign "honest-mutation-report"
+  type Fault = foreign "honest-mutation-report"
+  type RunCapture = foreign "honest-mutation-report"
+  type Bounds = foreign "honest-mutation-report"
+  type IncompleteCause = foreign "honest-mutation-report"
+  type Candidate = foreign "honest-mutation-capture"
+  type Outcome = foreign "honest-mutation-capture"
+  type SuiteEnding = foreign "honest-mutation-capture"
+
+  type Mutant = foreign "honest-test"
+  type Tree = foreign "honest-parse"
+  type Primary = foreign "honest-persist-fixture"
+  type FixtureFault = foreign "honest-persist-fixture"
+
+  type Binding = {
+    addresses: dict<str, str>
+    fault: FixtureFault | NOTHING
+  } note "The addresses of one job, or the fault. addresses is empty when fault is present. The two never share a key space, so a law may have any identifier."
+
+  type Loaded = {
+    fixture: handle | NOTHING
+    fault: FixtureFault | NOTHING
+  } note "The fixture module loaded by file, or why it could not be."
+
+  type JobPrimaries = {
+    primaries: list<Primary>
+    fault: FixtureFault | NOTHING
+  } note "The primaries held for one job, one for each listed law. With a fault, primaries holds those already started, so they can be closed."
+
+  type Source = {
+    unit: str
+    fqmn: str
+    path: str
+    text: str
+  } note "One source file in scope as the host reads it today."
+
+  type Parsed = {
+    changes: dict<str, list<Mutant>>
+    trees: dict<str, Tree>
+    unparsed: list<str>
+  } note "The generator's changes and the clean tree of each unit that parsed, and the units that did not."
+
+  type Job = {
+    position: int
+    fqmn: str
+    path: str
+    source: str
+  } note "The changed source for one run. position is the inventory position, or -1 for the unchanged source."
+
+  type Inventory = {
+    candidates: list<Candidate>
+    jobs: list<Job>
+    unparsed: list<str>
+  } note "Every generated change in generator order, a job for each one that can run, and the units that did not parse."
+
+  type WorkerMessage = {
+    ending: SuiteEnding
+    errno: int | NOTHING
+    reason: str | NOTHING
+    law: str | NOTHING
+  } note "law is the failing law of section 9.6; on the pipe the dict also has the key law. The one message a worker sends for one job, in every run. On the pipe it is a plain dict with exactly the keys ending, errno and reason. errno is set only for os_error. reason is the text the parent prints for an undecided change and is NOTHING for returned, exit_zero, exit_nonzero and suite_exception. It is never handed to honest-mutation-report. Diagnostic reasons are a closed list, and none holds exception text, suite output, a connection target or a password: 'did not finish within <timeout_seconds>s', 'the suite ran out of memory', 'the suite stopped on operating system error <errno>', 'the worker raised outside the suite', 'the replication fixture failed in the job' and 'PostgreSQL fixture cleanup failed' from worker_message; 'killed at the <deadline_seconds>s deadline', 'killed at the worker memory ceiling' and 'the worker or its channel failed' from advance_schedule; 'the worker cleanup failed' from apply_reaps; and 'the unmutated source did not finish within <deadline_seconds>s' from schedule_report. The only values placed in a reason are those integers. The parent sends a Job to the worker as a plain dict with exactly the keys position, fqmn, path and source, and sends NOTHING to stop it."
+
+  type JobTree = { top: str
+                   runner_path: str }
+  type Owner = { pid: int
+                 start: str | NOTHING }
+  type Claim = {
+    path: str
+    kind: str
+    mine: bool
+    owner: Owner
+    workers: list<Owner>
+    leases: list<float>
+    held: bool
+  } note "One directory of the harness found in the temporary directory: its path, kind (job or controller), whether the user running owns it, the record of its owner and the records of the workers that registered in it and the expiry time of each lease held in it, and whether anything holds its lock."
+  type Suite = {
+    runner_path: str
+    runner_code: handle
+    package: str
+    finder: handle
+    tree_base: str | NOTHING
+  } note "What one job process holds after it is prepared: root/honest-<module>/conformance/run_conformance.py, its compiled code, the package name honest_<module> and the finder that serves one module's source from memory."
+
+  type SuiteRun = {
+    ending: SuiteEnding
+    errno: int | NOTHING
+  } note "How one execution of the suite ended, before fixture cleanup."
+
+  type Sight = {
+    worker: int
+    alive: bool
+    has_result: bool
+    channel_failed: bool
+    message: WorkerMessage | NOTHING
+    resident_bytes: int | NOTHING
+  } note "One busy worker as observed once."
+
+  type Cluster = {
+    directory: str
+    socket: str
+    binaries: str
+    admin_password: str
+    connections_per_job: int
+  } note "The disposable PostgreSQL cluster the parent owns (section 9.6). Path rule (section 9.6), which an external cleaner can apply with no memory of the run: the base is <run_parent>/honest-mutation-<uid>, where uid is the effective user id and run_parent is the value schedule_report was handed. The command door hands the literal /tmp, so every run of the command uses /tmp/honest-mutation-<uid>; no argument, option, environment variable or file changes it, and TMPDIR does not move it. Only a caller of schedule_report in the same process, which is how a test fixture reaches it, hands another directory. The cleaner rule below covers the /tmp base only, so such a caller owns the cleanup of what it makes. A run name is <pid>-<token>: pid is the parent process and token is 8 random hexadecimal digits, so concurrent runs differ. directory is <base>/<run name>. Its data directory is directory/data, its log directory/log, its socket directory directory/s and each job directory directory/job-<token> with a new 8 digit token. The owner record is the file <base>/<run name>.owner, beside directory and not inside it. It is one JSON object with the keys pid, started and directory, where started is what 'ps -o lstart= -p <pid>' answers for the parent, so a reused pid is told apart. data/postmaster.pid is written by PostgreSQL and names the server, never the harness. A cleaner treats a run as abandoned when no process has both pid and started; it then stops the server named by data/postmaster.pid, removes directory and then the record. This unit never removes another run's files. The base, directory, data, socket and job directories have mode 0700 and the record mode 0600, set explicitly whatever the umask. socket is directory/s, with no TCP listener. binaries is the one directory that holds initdb, pg_ctl and psql, found as search_places states. admin_password is the superuser password, held in parent memory and never passed to a job process, in an argument, in the environment it inherits. The one file that holds it is <directory>/password, which the cluster start unit removes. When that removal fails the start fails and remove_run removes the whole directory. When that also fails, the file stays with mode 0600 inside the 0700 directory, the owner record stays and print_retained names both, so the person or cleaner who removes the directory and then the record removes the password. No server was started on that directory by this run. Secrets: the superuser password, a job password, Fixture.target, and every record that holds one (Cluster, Fixture, FixtureProgress, RunFacts, JobTokens). No card or function of this unit puts a secret, or the text of such a record, into an output stream, a log, a report, a WorkerMessage or an exception it raises. An exception that a library raises leaves unchanged, and this declaration makes no claim about its content. This rule does not cover what suite code writes itself. The server log <directory>/log follows append_config. connections_per_job is 5, the connection limit of each job role. The superuser name is postgres and the port, which only names the socket file, is 5432. connections_per_job is 5 and the parent reserve is 3. Established sessions of job roles cannot take the 3 reserved slots, and a job role holds at most 5 established sessions. A role limit does not isolate jobs from each other's connection attempts: an attempt that the server goes on to reject can occupy a slot until the rejection ends, so it can cause another job's attempt to be refused. No claim is made for the parent while such attempts are in progress. Every PostgreSQL command of this unit starts in its own session, so a terminal interrupt does not reach it. Password authentication is scram-sha-256 for every connection. The server loads no code under mutation. Authority: no door takes a command, a program name, SQL text or a free path. A door takes a Cluster, a Fixture, the run base that run_base built or a closed word, and derives its program and path from them. The types do not bound the strings inside Cluster and Fixture, so scenarios on the begin functions assert that every directory is under the base and every name comes from a token."
+
+  type Fixture = {
+    database: str
+    role: str
+    directory: str
+    target: str
+  } note "What one job process owns for one job: a database, a login role and a temporary directory, none used by another job. target is the connection string of that role to that database, with its own password. It is the only PostgreSQL credential the job process is given."
+
+  set cluster_steps = { "make_base", "read_base", "write_owner_record", "make_run_directories", "write_password_file", "run_initdb", "remove_password_file", "append_config", "start_server", "revoke_connect", "stop_server", "read_server_status", "read_server_processes", "remove_run", "print_retained" }
+  vocabulary ClusterStep = { cluster_steps } note "Every effect a cluster planner can ask schedule_report for. The member names are the door and reader names, except revoke_connect, which is run_cluster_revoke."
+
+  set cluster_phases = { "setup", "stopping", "verifying", "removing", "done" }
+  vocabulary ClusterPhase = { cluster_phases }
+
+  set catalogs = { "postgres", "template1" }
+  vocabulary Catalog = { catalogs } note "The two databases whose CONNECT is revoked from PUBLIC at startup. No other name reaches run_cluster_revoke."
+
+  set fixture_steps = { "make_job_directory", "run_job_statement", "remove_job_directory" }
+  vocabulary FixtureStep = { fixture_steps }
+
+  set job_statements = { "create_role", "create_database", "revoke_connect", "grant_connect", "own_schema", "open_database", "drop_database", "drop_role" }
+  vocabulary JobStatement = { job_statements } note "The whole of the SQL that can be written to database:job. The first six are setup, in this order. The last two are teardown, in this order."
+
+  type Identity = {
+    uid: int
+    pid: int
+  } note "The effective user id and process id of the parent."
+
+  set removal_verdicts = { "delete", "record_only", "refuse" }
+  vocabulary RemovalVerdict = { removal_verdicts }
+
+  type OwnerRecord = {
+    pid: int
+    directory: str
+    identity: str | NOTHING
+  } note "What read_run keeps of the owner record. identity is NOTHING until make_run_directories has written it."
+
+  type RunEntry = {
+    present: bool
+    is_directory: bool
+    owner: int | NOTHING
+    identity: str | NOTHING
+  } note "One lstat of cluster.directory."
+
+  type RunSeen = {
+    uid: int
+    pid: int
+    parent: ParentFacts | NOTHING
+    base: BaseFacts | NOTHING
+    entry: RunEntry | NOTHING
+    record_present: bool
+    record: OwnerRecord | NOTHING
+    job_entries: list<str> | NOTHING
+  } note "job_entries names everything in the directory that begins with job-, is empty when the directory is absent and is NOTHING when it cannot be listed. What removal is decided on. entry is NOTHING when the lstat fails for any reason other than absence."
+
+  type JobRecord = {
+    directory: str
+    identity: str
+  } note "What make_job_directory writes beside the directory."
+
+  type JobEntry = {
+    entry: RunEntry | NOTHING
+    record_present: bool
+    record: JobRecord | NOTHING
+  } note "What read_job finds. remove_job_directory joins it to the RunSeen of the folder holding the job directory, as JobSeen."
+
+  type JobSeen = {
+    run: RunSeen
+    entry: RunEntry | NOTHING
+    record_present: bool
+    record: JobRecord | NOTHING
+  } note "What the removal of a job directory is decided on."
+
+  type BaseFacts = {
+    is_directory: bool
+    owner: int
+    mode: int
+  } note "One lstat of the base."
+
+  type ParentFacts = {
+    resolved: str
+    entry: BaseFacts
+    target: BaseFacts
+    target_identity: str
+    resolved_identity: str
+    ancestors: list<BaseFacts>
+  } note "What read_parent saw of one run parent. entry describes the path as named, so a link is not a directory there. target describes what following it reaches."
+
+  type RunFacts = {
+    identity: Identity
+    binaries: list<str>
+    base: str | NOTHING
+    run_token: str
+    admin_password: str
+    started: str | NOTHING
+  } note "What schedule_report pulls before the one cluster start. binaries lists, in search order, the searched directories that hold all of initdb, pg_ctl and psql. run_token is 8 hexadecimal digits and admin_password 32."
+
+  type JobTokens = {
+    name: str
+    password: str
+    directory: str
+  } note "name is 16 hexadecimal digits, password 32 and directory 8."
+
+  type Answer = {
+    succeeded: bool
+    status: int | NOTHING
+    base: BaseFacts | NOTHING
+  } note "What schedule_report hands back to a planner after one effect. status is set only for the two server readers. base is set only for read_base."
+
+  type ClusterProgress = {
+    step: ClusterStep | NOTHING
+    phase: ClusterPhase
+    cluster: Cluster | NOTHING
+    catalog: Catalog | NOTHING
+    recorded: bool
+    launched: bool
+    server_status: int | NOTHING
+    initialized: bool
+    succeeded: bool
+    start_unproven: bool
+  } note "A cluster start or stop in flight. start_unproven is true when start_server was asked for and never answered true. begin_cluster_start and begin_cluster_stop set it false. initialized is false until run_initdb answers true. It then carries that answer across remove_password_file. succeeded is the result of the unit and carries no step answer. step is the next effect and is NOTHING when the unit is finished. recorded and launched are set when the planner asks for write_owner_record or start_server, before the answer, so an interrupted effect is treated as done."
+
+  type FixtureProgress = {
+    step: FixtureStep | NOTHING
+    statement: JobStatement | NOTHING
+    cluster: Cluster
+    fixture: Fixture
+    password: str | NOTHING
+    removing: bool
+    failed: bool
+    succeeded: bool
+  } note "A fixture preparation or removal in flight. schedule_report holds fixture from the moment the planner asks for make_job_directory. password is set only while the preparation needs it."
+
+  set action_kinds = { "spawn", "send", "kill", "reap" }
+  vocabulary ActionKind = { action_kinds }
+
+  type Action = {
+    kind: ActionKind
+    worker: int
+    job: Job | NOTHING
+  } note "One process effect the schedule asks for, and one the orchestrator performs. job is set for send. On a reap advance_schedule lists, job is the job that process held. On a reap of a process that schedule_report disposes of on its own, and on every kill and spawn, job is NOTHING."
+
+  type Busy = {
+    job: Job
+    since: float
+  } note "The job a worker holds and when it was sent."
+
+  type Schedule = {
+    pending: list<Job>
+    idle: list<int>
+    busy: dict<int, Busy>
+    outcomes: dict<int, Outcome>
+    reasons: dict<int, str>
+    laws: dict<int, str>
+    actions: list<Action>
+    done: bool
+  } note "The scheduler's whole state and the effects it wants next. Workers are slot numbers here. idle lists the slots whose new process has not been sent its job. The handles stay with the orchestrator."
+
+  type Reaped = {
+    outcomes: dict<int, Outcome>
+    reasons: dict<int, str>
+    stopped: IncompleteCause | NOTHING
+  } note "The outcomes, reasons and run-level fault after failed worker cleanups are taken into account."
+
+  type Closing = {
+    status: int
+    advise: bool
+  } note "The gate status of the whole run, and whether print_closing is called."
+
+  type UndecidedLine = {
+    position: int
+    line: str
+    excused: bool
+  } note "One undecided change as the host prints it. line is the change kind, two spaces and the label. position finds its reason, because labels can repeat. excused says the declaration excuses it."
+
+  type Tally = {
+    total: int
+    caught: int
+    set_aside: int
+    undeclared: list<str>
+    undecided: list<UndecidedLine>
+    unspliced: list<str>
+    gate_status: int
+  } note "The existing counts, with the host's present meaning. total counts the changes that can run. set_aside counts excused survivors only. undecided holds every undecided change, excused or not, so the printed count and lines are those of a run without a report. undeclared and unspliced lines are the change kind, two spaces and the label, in inventory order. A no_change candidate is in neither total nor unspliced, as today."
+
+  boundary_in fn run_report : (argv: list<str>, root: str, bounds: Bounds, workers: int) -> int invokes schedule_report side_effect reads "env:PATH" side_effect reads "env:HONEST_SYNC_SERVER" side_effect reads "argv" note "The command's door, for every invocation. root is the workspace root of section 9.6: the directory that holds the gate entry point, mutate.py's ROOT. The caller's working directory and a report request do not change it, and the host passes no other: a module's sources are under root/honest-<module>/src, its suite is root/honest-<module>/conformance/run_conformance.py and its set-aside record is beside that suite. bounds is mutate.py's constants, timeout_seconds 30, deadline_seconds 45 and memory_bytes 512 MiB. workers is mutate.py's _WORKERS, already clamped to at least 1. This unit computes and defaults none of them. It returns the status schedule_report answers. It hands schedule_report the literal /tmp as run_parent. It reads PATH once, NOTHING when absent, and hands it to schedule_report as search_path. It reads HONEST_SYNC_SERVER once, NOTHING when absent, and hands it unchanged to schedule_report as server_program. It does not look for a program."
+
+  set isolated_replication = { "persist" : "its suite holds replication laws, so its files cannot declare that it has none" }
+  fn required_laws : (module: str, listed: list<str> | NOTHING) -> list<str> | NOTHING note "NOTHING when module is in isolated_replication and listed is empty. Otherwise listed unchanged. schedule_report passes every answer of read_replication_laws through it before any other use, so an absent or empty list of such a module is a failed preflight and its fixture is not loaded."
+  fn law_fault : (read: list<str> | NOTHING, listed: list<str> | NOTHING, holds_primaries: bool) -> FixtureFault | NOTHING note "Why the law list alone refuses the module. read is the answer of read_replication_laws and listed the answer of required_laws. replication_laws_unusable when read is NOTHING; replication_laws_missing when listed is NOTHING and read is not; replication_laws_unsupported when listed holds a law and holds_primaries is false. Otherwise NOTHING. Each answer holds code and advice."
+  boundary_out fn print_replication_refusal : (module: str, unparsed: list<str>, fault: FixtureFault) -> NOTHING side_effect writes "stderr" note "Writes the unparsed lines of print_module, then one line naming the module, that it was refused before any database work, and the fault's code and advice. A failed delivery changes nothing. schedule_report calls it in place of print_module for a refused module."
+  orchestrator fn schedule_report : (argv: list<str>, root: str, bounds: Bounds, workers: int, search_path: str | NOTHING, server_program: str | NOTHING, run_parent: str) -> int invokes law_fault, print_replication_refusal, required_laws, read_parent, run_base, load_fixture, print_primaries_retained, bind_addresses, read_replication_laws, run_preflight, open_job_primaries, close_job_primaries, open_session, print_refusal, catch_signals, read_signal, release_signals, needs_postgres, run_facts, job_tokens, effect_answer, base_answer, status_answer, read_identity, read_binaries, read_started, read_token, read_base, read_server_status, read_server_processes, search_places, begin_cluster_start, advance_cluster_start, abandon_cluster_start, begin_cluster_stop, advance_cluster_stop, begin_fixture_prepare, advance_fixture_prepare, abandon_fixture_prepare, begin_fixture_remove, advance_fixture_remove, make_base, write_owner_record, make_run_directories, write_password_file, remove_password_file, run_initdb, append_config, start_server, run_cluster_revoke, run_job_statement, stop_server, remove_run, make_job_directory, remove_job_directory, print_retained, read_sources, read_changes, build_inventory, read_set_aside, start_schedule, read_clock, spawn_worker, send_job, read_worker, kill_worker, reap_worker, advance_schedule, wait_tick, apply_reaps, tally_gate, only_repeat_fails, close_run, build_capture, print_record_fault, print_module, print_repeat, print_closing, end_session pure_call "honest-mutation-capture.repeats_located" note "First it opens the session, which for an argument list without the option reads and writes nothing and gives the arguments as selectors. When session.request.fault is present the request is invalid (section 9.7.1): it calls print_refusal exactly once with that Fault and returns 3. It then reads no source or set-aside record, parses nothing, spawns no worker, runs no suite, and calls neither print_record_fault, print_module, print_repeat, print_closing nor end_session, so there is one diagnostic, no report and no gate verdict. A valid request has exactly one selector; a run without the option has any number, judged in order, and a failed module does not stop the later ones. A session.fault on a valid request is an input fault and the run goes on. Each selector is split at the first colon into module and only, where an absent or empty second part is NOTHING. For each it builds the inventory, runs the unchanged source of the first Source as a job at position -1, runs the other jobs only when that survived, tallies and prints. With no Source it runs no job and the baseline is survived. Each time read_set_aside answers NOTHING it calls print_record_fault with that module exactly once, before it spawns a worker for that module, whether or not a report is requested and whatever the baseline, the observations and any other failure. A report that cannot be written in full does not withdraw that line. When read_set_aside answers a record, including the empty one of an absent file, it does not call it. The call replaces no other call and changes no status. It performs exactly the actions a Schedule lists, in order, and hands workers to start_schedule unchanged. spawn_worker receives root, the module, the worker number, bounds and the slot's Fixture, or NOTHING. A slot has a process only when spawn_worker answered a handle. NOTHING is the start failure of section 9.6: it keeps no handle for the slot, keeps the slot's Fixture when there is one, and goes on to the next Action. A slot without a process, whether its setup or its start failed, is handled the same way: when the slot is listed a send Action it calls no send_job and names the slot in refused, which advance_schedule judges undecided harness_fault, also for the unchanged source at position -1; it calls no read_worker, kill_worker or reap_worker for it; and at its reap Action it runs the fixture removal unit when the slot has a Fixture. The slot's next spawn Action is a new attempt, for the next job. A start failure is never caught and does not by itself set stopped. Fixtures (section 9.6): for a selector whose module needs_postgres, it runs the cluster start unit once in the whole run, before the first spawn of the first such selector, and never again, also when it failed. For each spawn Action of such a selector it runs the fixture preparation unit first and then spawn_worker. When the cluster start or the preparation failed it spawns no process for that slot, so no suite is executed. For a reap Action it calls reap_worker when the slot has a process and then the fixture removal unit when the slot has a Fixture, so a process is joined before its database is dropped. A false answer from either keeps that reap Action, with its job, for apply_reaps. After the jobs of the last selector that needs_postgres, and before that selector's tally_gate, it runs the cluster stop unit when it holds a Cluster. A failed unit sets that module's stopped to harness_fault, alters no outcome and adds no candidate. Every Fixture it holds is removed and a Cluster it holds is stopped on every way out of this orchestrator, including an exception and KeyboardInterrupt, after the processes are reaped. Signals (section 9.6): for a valid request it calls catch_signals once, before the first cluster start or spawn_worker. Command checkpoints: it calls read_signal before each selector, on every schedule tick, immediately before each cluster start unit and preparation unit, after read_started, inside those two units after each effect once the advance function has answered and before the next step is performed, immediately before and after each spawn_worker and send_job, and immediately before each tally_gate. The publication cutoff is one further read_signal after the last module and immediately before close_run. A number there is handled as any observed signal. After NOTHING there, close_run, print_closing, build_capture and end_session run and read_signal is not called again. It performs no setup step, spawn_worker or send_job after read_signal has answered a number. A cluster stop unit or fixture removal unit that has begun runs to its end. Once read_signal answers a number it starts no cluster, fixture, process or job, judges nothing more, and calls no tally_gate, print_module, print_repeat, print_closing, build_capture or end_session, so a requested report stays the incomplete placeholder. It then calls kill_worker and reap_worker for every live process, hands an unfinished start or preparation to its abandon function and drains it, then runs the fixture removal unit for every other held Fixture and the cluster stop unit for a held Cluster, in that order, attempting each whatever the earlier ones answered. It calls release_signals last, on every way out after catch_signals, including an exception. On a way out without an exception, a number from release_signals makes the status 128 plus that number, in place of 0, 1 or 3. On an exception the exception leaves unchanged. A signal that arrives during a command takes effect when that command returns or reaches its bound. The recovery steps then run, each under its own bound. Limit: SIGKILL and a host stop cannot be caught, and nothing here runs after them; the cluster, directories, owner record and processes can remain. SIGHUP, SIGQUIT and every other signal are not handled and have the same result. When the unchanged source did not survive, the module's outcomes are empty. It passes the unchanged source's outcome to tally_gate as baseline. A done Schedule has already listed a reap for every slot it listed a spawn for. Any process still live then is reaped as a reap Action whose job is NOTHING. It keeps every reap Action for which reap_worker answered false and, after each Schedule, hands that Schedule's outcomes and reasons with those Actions to apply_reaps; it judges the unchanged source by the outcomes apply_reaps answers. When the parent stopped the unchanged source at the deadline, the reason it hands print_module at position -1 is 'the unmutated source did not finish within <deadline_seconds>s', the line the host printed before. The module's stopped is harness_fault when either Schedule's Reaped says so, otherwise NOTHING, and it is passed to tally_gate, build_capture and print_module. A cleanup fault does not stop the remaining jobs. A Schedule's own actions give no reap Action without a job. Every process spawn_worker answered a handle for is reaped on every way out. After print_module it calls print_repeat exactly once when honest-mutation-capture.repeats_located of inventory.candidates is true, whatever the baseline and the observations, and not otherwise. For each module whose tally gate_status is 1 it appends that module's only_repeat_fails answer to one list, in selector order; a module with gate_status 0 appends nothing. After the last module it hands that list to close_run exactly once, also when it is empty. The run's status is Closing.status. It calls print_closing exactly once with that status when Closing.advise is true, and not otherwise. With a report requested it then builds the capture of the one module and returns the status end_session answers; without one it calls neither build_capture nor end_session and returns the status. The status of end_session does not choose the closing line. A failed delivery of human output (section 9.6) is not visible to it: no print card raises or answers for it, so every later required print call is made, the gate status is unchanged, end_session is still called for a requested report, and its status, or 3 for an invalid request, is returned and survives to process exit. A failure it does not handle leaves the incomplete placeholder. When a valid request's report cannot be written in full, whether from an input fault or a failed write, the suites still run, the gate verdict is still stated, and end_session answers 3. Effect dispatch (the planners decide and this orchestrator performs; no planner and no door calls a door). A unit is one cluster start, cluster stop, fixture preparation or fixture removal. Every Answer is built by effect_answer, base_answer or status_answer, RunFacts by run_facts and JobTokens by job_tokens. A unit runs as: begin, then while progress.step is not NOTHING, one match on the step with one arm for each member, then the matching advance with the Answer. No arm is a default, and a step outside the match raises. Cluster setup arms: make_base calls make_base(facts.base); read_base calls read_base(facts.base); write_owner_record calls write_owner_record(cluster, facts.identity.pid, facts.started); make_run_directories, write_password_file, run_initdb, remove_password_file, start_server call the card of that name with the cluster; append_config calls append_config(cluster, workers); revoke_connect calls run_cluster_revoke(cluster, progress.catalog). Cluster teardown arms, used by a failed start and by a stop: stop_server, read_server_status, read_server_processes, remove_run and print_retained, each with the cluster. Fixture setup arms: make_job_directory(fixture) and run_job_statement(cluster, fixture, progress.statement, progress.password). Fixture teardown arms: run_job_statement for drop_database and drop_role, and remove_job_directory(fixture). Facts: before the one cluster start it calls read_identity, read_parent(run_parent), run_base(run_parent, parent, identity.uid), search_places, read_binaries, read_token for the run name (4 bytes) and the superuser password (16), and read_started, and read_started is not called when read_binaries answered empty. Before each preparation it calls read_token for the name (8), password (16) and directory (4). The finally path: after every process is reaped it first hands an unfinished start or preparation to its abandon function and drains it, and then holds neither the Cluster of that start nor the Fixture of that preparation. It then drains begin_fixture_remove for every held Fixture, then begin_cluster_stop for a held Cluster. Cleanup order follows two dependencies only: a job process is reaped before its Fixture is removed, and every Fixture removal is attempted before the cluster stop, because the removal needs the server. No Fixture depends on another, so no order among them is promised; each removal unit finishes before the next begins, and a failed one does not stop the others. This path holds only teardown arms. The two matches therefore repeat the teardown arms; an orchestrator may not call a second orchestrator to share them. No signal is read inside a cluster stop or fixture removal unit. It drops a held Fixture or Cluster when that removal or stop unit finishes, whatever the answer, so the finally path does not repeat a finished unit. A failed stop unit asks print_retained before it finishes, on the ordinary path and on the finally path, so the line is written before release_signals and before an exception leaves. Its answer changes no stopped value, status or exception. Replication primaries (section 9.6): for each selector it calls read_replication_laws. With a non-empty list it calls run_preflight once, before the first spawn of that module. The preflight, the reading of the law list and the loading of the fixture are decided before the cluster of the run is prepared for that module, so a failed preflight prepares no cluster, makes no job directory, opens no primary and spawns no process for it. After a preflight fault it opens no primary and spawns no process for that module, so every slot is handled as a slot without a process. Otherwise, for each spawn Action, after the fixture preparation unit succeeded it calls open_job_primaries and then spawn_worker with the address of each law. When JobPrimaries.fault is present it spawns no process for the slot. At the reap Action, after reap_worker and before the fixture removal unit, it calls close_job_primaries for the primaries the slot holds; a false answer keeps that reap Action for apply_reaps, so the change becomes undecided harness_fault. Every held primary is closed on every way out, before its job directory is removed. read_signal is checked immediately before run_preflight and open_job_primaries. advance_schedule copies the law of a delivered message into Schedule.laws, and build_capture receives those laws. A module with listed laws for which needs_postgres is false has no job directory and is handled as a failed preflight. Before each spawn it calls bind_addresses with the law list, the held primaries and the job directory; when Binding.fault is present it spawns no process for the slot and still closes the primaries. A slot's addresses go to that slot's spawn_worker call and to no other. Seam: with a non-empty list it calls load_fixture(root, module) once, before run_preflight; Loaded.fault is a failed preflight. The loaded handle is the first argument of run_preflight, open_job_primaries and close_job_primaries. run_preflight and open_job_primaries receive server_program unchanged. Cleanup: a slot holds at most one JobPrimaries, and it is closed before that slot opens again. A refused binding, a failed spawn and a signal seen after an open leave the primaries held, and they are closed at the slot reap Action or on the way out. The way out reaps every process first, then closes every held primary, then removes the fixtures, then stops the cluster; each close is attempted whatever the others answered. A false close on any path calls print_primaries_retained with those primaries; at a reap Action it also makes the change undecided harness_fault. When an exception is leaving, it leaves unchanged."
+
+  reader fn read_replication_laws : (root: str, module: str) -> list<str> | NOTHING side_effect reads "file:replication-laws" note "The identifiers in root/honest-<module>/conformance/replication_laws.json, in file order. Empty when the file is absent. NOTHING when it cannot be read, is not a JSON list of distinct identifiers or holds a value that is not an identifier; schedule_report treats NOTHING as a failed preflight."
+
+  boundary_out fn run_preflight : (fixture: handle, server_program: str | NOTHING, search_path: str | NOTHING) -> FixtureFault | NOTHING side_effect writes "honest-persist-fixture.preflight" note "Calls fixture.preflight(server_program, search_path) and answers it unchanged."
+
+  boundary_out fn open_job_primaries : (fixture: handle, laws: list<str>, directory: str, server_program: str | NOTHING, search_path: str | NOTHING) -> JobPrimaries side_effect writes "honest-persist-fixture.open_primary" note "Calls fixture.open_primary once for each law, with <directory>/primary-<law>, server_program and search_path, and stops at the first fault. All or nothing on an exception: when one leaves a later call, it first closes every primary it opened, each whatever the others did, and then lets the same exception leave."
+
+  boundary_out fn close_job_primaries : (fixture: handle, held: JobPrimaries) -> bool side_effect writes "honest-persist-fixture.close_primary" note "Calls fixture.close_primary for every held primary, each whatever the others did. True only when every call answers true. An Exception from a call counts as false and is not raised."
+
+  reader fn load_fixture : (root: str, module: str) -> Loaded side_effect reads "file:replication-fixture" note "Loads root/honest-<module>/conformance/replication_fixture.py by file path under the module name honest_replication_fixture, registered before it executes, with no change to the import path. That file imports only the standard library at module level. A missing file, an exception while it executes, or a module lacking a callable preflight, open_primary or close_primary is fixture_unloadable."
+
+  boundary_out fn print_primaries_retained : (held: JobPrimaries) -> NOTHING side_effect writes "stderr" note "One line by the delivery rule of this module: 'mutate: replication primary cleanup is incomplete: ports <ports>.' The only variable text is the port numbers."
+
+  reader fn read_law : (directory: str) -> str | NOTHING side_effect reads "file:replication-laws" note "The content of <directory>/law when it is one identifier of 1 to 128 characters from a-z, 0-9 and underscore. NOTHING otherwise, including an absent file."
+
+  boundary_out fn open_session : (argv: list<str>, root: str, bounds: Bounds) -> ReportSession side_effect writes "honest-mutation-report.open_report" note "Calls the first door, which can write the placeholder report."
+
+  boundary_out fn print_refusal : (fault: Fault) -> NOTHING side_effect writes "stderr" note "The one diagnostic of an invalid request (section 9.7.1). fault is session.request.fault, whose problem is bad_option for wrong option syntax or selector_count for a selector count other than one. It writes to stderr the one notice line declared on Fault in honest-mutation-report, followed by one newline, and writes nothing to stdout. It follows the delivery rule of the module note: a write or flush failure raises nothing, the line is not moved to stdout and the status stays 3, also at process exit."
+
+  boundary_out fn end_session : (session: ReportSession, capture: RunCapture) -> int side_effect writes "honest-mutation-report.finish_report" note "Calls the last door, which writes the report, and answers its status."
+
+  reader fn read_sources : (root: str, module: str, only: str | NOTHING) -> list<Source> side_effect reads "file:run-inputs" note "Reads the source files in scope."
+
+  reader fn read_changes : (sources: list<Source>) -> Parsed side_effect reads "honest-test.mutate_source" side_effect reads "honest-parse.parse" note "Asks the generator and the parser about each source. A Fault from the generator, a ParseFailure or a tree with an error or missing node puts the unit in unparsed with no changes and no tree."
+
+  reader fn read_set_aside : (root: str, module: str) -> dict<str, str> | NOTHING side_effect reads "file:run-inputs" note "Empty when the file is absent and NOTHING when it cannot be read or is malformed. It is malformed when its bytes are not UTF-8, are not a JSON document or hold a number the runtime refuses, nest past the runtime limit, repeat a key in an object, are not an object of string values, or hold a surrogate code point in a key or value."
+
+  reader fn read_clock : () -> float side_effect reads "clock" note "The monotonic clock."
+
+  reader fn wait_tick : () -> NOTHING side_effect reads "clock" note "Waits the host's short poll interval."
+
+  boundary_out fn catch_signals : () -> handle side_effect writes "process:state" note "Installs one handler for SIGINT and SIGTERM, the two supported requests (section 9.6), and answers a handle holding the previous handlers and the first number received. The handler only records that number. It raises nothing, so no effect is interrupted between making a thing and handing it to the orchestrator, and a second signal cannot stop cleanup. A signal that was ignored when this card ran stays ignored."
+
+  reader fn read_signal : (trap: handle) -> int | NOTHING side_effect reads "process:signals" note "The first SIGINT or SIGTERM received since catch_signals, or NOTHING. It does not block or clear it."
+
+  boundary_out fn release_signals : (trap: handle) -> int | NOTHING side_effect reads "process:signals" side_effect writes "process:state" note "Restores the previous handlers, then reads the first number recorded in trap. It calls no function of this unit, and it reads after the restore so that no recorded signal is missed. When a signal was recorded it then raises that number against this process, so SIGINT leaves as KeyboardInterrupt and an unhandled SIGTERM ends the process with that signal. The run therefore does not pass. It answers NOTHING when no signal was recorded, and the number when the raise returns. A signal recorded after the publication cutoff leaves the verdict and report as published."
+
+  fn addresses_admitted : (listed: list<str> | NOTHING, addresses: dict<str, str>, fixture: Fixture | NOTHING) -> bool note "False when listed is NOTHING; when the keys of addresses are not exactly the listed names; when a value is not http://127.0.0.1:<port> with a port from 1 to 65535; when two values are equal; or when addresses is not empty and fixture is NOTHING."
+
+  fn bind_addresses : (laws: list<str>, held: JobPrimaries, directory: str) -> Binding note "The address of each law for one job. A Binding with held.fault when that is present, and with binding_refused unless held has no fault and exactly one primary for each law, each primary's law matches, its directory is <directory>/primary-<law>, its address is http://127.0.0.1:<its port> and no two ports are equal. It answers addresses only from primaries the parent opened for this job, each of which open_primary verified as owned."
+
+  fn needs_postgres : (module: str) -> bool note "True exactly for module persist, the one suite that needs a PostgreSQL server."
+
+  reader fn read_identity : () -> Identity side_effect reads "process:identity" note "The effective user id and the process id."
+
+  reader fn read_binaries : (places: list<str>) -> list<str> side_effect reads "file:postgresql-binaries" note "Answers, in the order given, the places that hold initdb, pg_ctl and psql, each a regular executable file. It makes nothing."
+
+  reader fn read_started : (pid: int) -> str | NOTHING side_effect reads "process:parent" note "The stripped answer of ps -o lstart= -p <pid> under a 10 second bound. NOTHING when ps cannot be started, times out or exits other than 0."
+
+  reader fn read_token : (size: int) -> str side_effect reads "random:token" note "size random bytes as hexadecimal digits. Every name and password of a cluster or fixture comes from here."
+
+  reader fn read_base : (base: str) -> BaseFacts | NOTHING side_effect reads "file:run" note "One lstat of base. NOTHING when it fails."
+
+  reader fn read_server_status : (cluster: Cluster) -> int | NOTHING side_effect reads "process:server" note "The exit status of <binaries>/pg_ctl -D <directory>/data status, in its own session, standard input an empty pipe, output discarded, under a 10 second bound. At the bound it kills the process group and answers NOTHING. A command that cannot be started answers NOTHING. It changes nothing."
+
+  reader fn read_server_processes : (cluster: Cluster) -> int | NOTHING side_effect reads "process:server" note "The exit status of /usr/bin/pgrep -f <directory>/data, run and bounded as read_server_status states. It changes nothing."
+
+  fn run_facts : (identity: Identity, base: str | NOTHING, binaries: list<str>, run_token: str, admin_password: str, started: str | NOTHING) -> RunFacts note "Collects the pulled values."
+
+  reader fn read_parent : (run_parent: str) -> ParentFacts | NOTHING side_effect reads "file:run" note "The lstat of run_parent, the stat that follows it, its fully resolved path, the lstat of that path, and the lstat of every folder above it. Identities are <device>:<inode>. NOTHING when any of these fails."
+
+  fn run_base : (run_parent: str, parent: ParentFacts | NOTHING, uid: int) -> str | NOTHING note "run_base answers a path only for a verified parent, and otherwise NOTHING. run_parent is absolute and equal to its own normal form. Either parent.resolved equals run_parent and the entry is a directory, so no component is a link; or run_parent is /tmp, parent.resolved is /private/tmp and root owns the /tmp entry, which is the one system alias and requires a root-owned target with the sticky bit. The target is a directory and target_identity equals resolved_identity. The target is owned by root with the sticky bit, or owned by uid and not writable by group or others. Every folder above the resolved path is a directory owned by root or uid that is not writable by group or others unless it has the sticky bit. This holds for every folder above and not only the nearest, because renaming any of them substitutes the parent. A user who passes the rule can be displaced only by root or by that same user, so one check at the start suffices against other users. Only owner and mode are read: an access control list that grants write is not seen. The path is <run_parent>/honest-mutation-<uid> and no other name. It is the only value make_base and read_base receive, through RunFacts.base. A server socket path is limited in length by the system, so a caller that starts a real server hands a short run_parent."
+
+  fn job_tokens : (name: str, password: str, directory: str) -> JobTokens note "Collects the three tokens."
+
+  fn effect_answer : (succeeded: bool) -> Answer note "The Answer of a door. print_retained is answered with succeeded true."
+
+  fn base_answer : (base: BaseFacts | NOTHING) -> Answer note "The Answer of read_base. succeeded is false only for NOTHING."
+
+  fn status_answer : (status: int | NOTHING) -> Answer note "The Answer of a server reader. succeeded is false only for NOTHING."
+
+  fn search_places : (listed: str | NOTHING) -> list<str> note "Binary search, the order of postgres_fixture._pg_binary: each directory of PATH in order, then /opt/homebrew/opt/postgresql@17/bin, /opt/homebrew/bin, /usr/local/bin, /usr/lib/postgresql/17/bin, /usr/lib/postgresql/16/bin and /usr/bin. The planner takes the first directory that holds all of initdb, pg_ctl and psql, so one run never mixes installations, and runs every PostgreSQL command from there. When no directory holds all three it makes nothing and answers NOTHING. This function answers the places in that order and drops empty PATH entries. NOTHING stands for an absent PATH."
+
+  fn begin_cluster_start : (facts: RunFacts) -> ClusterProgress note "With no entry in facts.binaries, or with facts.base NOTHING, it answers a finished, failed progress and no effect is performed. Otherwise the first step is make_base and cluster holds the Cluster of the path rule: base /tmp/honest-mutation-<uid>, directory <base>/<pid>-<run_token>, socket <directory>/s, the first binaries entry, facts.admin_password and connections_per_job 5."
+
+  fn advance_cluster_start : (progress: ClusterProgress, answer: Answer, facts: RunFacts) -> ClusterProgress invokes begin_cluster_stop, advance_cluster_stop note "Setup order: make_base, read_base, write_owner_record, make_run_directories, write_password_file, run_initdb, remove_password_file, append_config, start_server, revoke_connect for postgres, revoke_connect for template1. read_base fails the start unless base is a directory, owned by uid, with mode 0700. facts.started NOTHING fails the start before write_owner_record. remove_password_file follows run_initdb whatever it answered, and initialized holds that answer. A false initialized or a false remove_password_file then fails the start, and neither append_config nor start_server is asked. A false write_owner_record sets recorded back to false. A failure before the owner record exists finishes with no further effect, because write_owner_record removes its own draft. A failure with the record present and start_server not yet asked for asks remove_run in phase removing. A failure after start_server was asked for begins the stop of begin_cluster_stop. A failure of start_server sets start_unproven. When stop_server succeeds and remove_run succeeds nothing more happens. With start_unproven true, a failed stop_server asks print_retained, reads neither the status nor the processes and removes nothing. Otherwise, in a start recovery, a print_retained step answered by advance_cluster_stop is not asked: it marks the failed stop that is verified first. When stop_server fails, or it succeeds and remove_run fails, the phase is verifying: read_server_status, then read_server_processes only when the status is 3. Status 3 with pgrep exit 1 asks remove_run. Every other answer asks print_retained and removes nothing. Phase removing is the phase of a remove_run that no server check follows: before start_server was asked for, and after verifying. The remove_run that follows a successful stop_server stays in phase stopping. A false remove_run in phase removing asks print_retained. print_retained is asked at most once. A failed start finishes with succeeded false."
+
+  fn abandon_cluster_start : (progress: ClusterProgress) -> ClusterProgress invokes begin_cluster_stop note "The recovery of a start that an exception left unfinished. With recorded false it is finished. With launched false it asks remove_run in phase removing. With launched true it begins the stop in phase stopping, with the same recovery as a failed start. A start abandoned while its step is start_server sets start_unproven. A progress already in recovery is answered unchanged."
+
+  fn begin_cluster_stop : (cluster: Cluster) -> ClusterProgress note "Phase stopping, first step stop_server."
+
+  fn advance_cluster_stop : (progress: ClusterProgress, answer: Answer) -> ClusterProgress note "stop_server that succeeds asks remove_run in phase stopping, and the unit succeeds only when remove_run does. A false remove_run asks print_retained. stop_server that fails asks print_retained and nothing is removed. The answer to print_retained finishes the unit failed. directory is therefore never removed while the server may run."
+
+  fn begin_fixture_prepare : (cluster: Cluster, tokens: JobTokens) -> FixtureProgress note "Names the fixture: role job_<name>_role, database job_<name>_db, directory <cluster.directory>/job-<directory token>, and target postgresql://<role>:<password>@/<database>?host=<socket>&port=5432. role, password, database and socket are each percent-encoded as UTF-8 with no character left safe beyond the unreserved set (urllib.parse.quote with safe empty), so '/' is %2F, a space is %20 and '+' is %2B. The authority holds no host, so the one address is the socket directory in the host parameter. persist classifies this form as postgresql and asyncpg and libpq both read it. A keyword string is not used: persist classifies it as a SQLite path. The first step is make_job_directory."
+
+  fn advance_fixture_prepare : (progress: FixtureProgress, answer: Answer) -> FixtureProgress invokes begin_fixture_remove, advance_fixture_remove note "A failed make_job_directory finishes the unit failed with no further effect. Then run_job_statement for create_role, create_database, revoke_connect, grant_connect, own_schema and open_database. password is carried for create_role only. A failed statement begins the removal of begin_fixture_remove, whose answer is ignored: the unit finishes failed and schedule_report holds no Fixture afterwards. These privileges keep cluster-wide state out of the job's reach: the role cannot create, alter or drop other roles, databases or tablespaces and cannot run ALTER SYSTEM. What it can change about itself, its password and settings, is removed with the role. It cannot raise its own CONNECTION LIMIT. Stated limit (section 9.6), with no control and no check: the role can read shared catalogs and server statistics, including the names of other job databases and roles, and the job process runs as the operating system user of the server, so it can reach the cluster's files and processes by going around its target. The limit bounds established sessions of the role. It does not stop an attempt that is then rejected from occupying a server slot for a time. Names are never reused."
+
+  fn abandon_fixture_prepare : (progress: FixtureProgress) -> FixtureProgress invokes begin_fixture_remove note "The recovery of a preparation that an exception left unfinished: the removal of begin_fixture_remove. A progress already removing is answered unchanged."
+
+  fn begin_fixture_remove : (cluster: Cluster, fixture: Fixture) -> FixtureProgress note "First step run_job_statement for drop_database."
+
+  fn advance_fixture_remove : (progress: FixtureProgress, answer: Answer) -> FixtureProgress note "drop_database, then drop_role, then remove_job_directory. All three are asked whatever the earlier ones answered. succeeded only when all three succeeded."
+
+  boundary_out fn make_job_tree : (base: str | NOTHING, runner_path: str, job: Job, owner: Owner) -> JobTree | NOTHING side_effect writes "file:run" note "When base is NOTHING it uses the default temporary directory. It first removes a directory of the name honest-mutation-job- and this process number under base that an earlier process of the same number left. Then it makes that directory, writes owner into owner.json inside it, copies every entry of the workspace root whose name does not start with a dot, without __pycache__, and writes job.source at the job's own path inside the copy of the module under test. On macOS it makes each entry by one copy-on-write clone (clonefile), and for any entry the clone refuses, and on every other platform, by a plain copy. An entry that the user cannot read is left out of a plain copy and is carried into a clone with its permissions. Nothing in the directory links to the workspace. It answers the directory and the path of the runner inside the copy. The workspace file is never written. On any failure it removes the directory and answers NOTHING, and run_worker then answers worker_exception for the job without running the suite."
+  boundary_out fn remove_job_tree : (top: str) -> NOTHING side_effect writes "file:run" note "Removes the directory and everything under it, and never follows a symbolic link out of it. A directory that is absent is not a fault."
+  reader fn read_wall_time : () -> float side_effect reads "clock" note "The wall clock, in seconds since the epoch. A lease must outlive the process that wrote it, so the monotonic clock of read_clock cannot serve."
+  reader fn read_owner : () -> Owner side_effect reads "process:table" note "The number of this process and what process_start answers for it."
+  reader fn process_start : (pid: int) -> str | NOTHING side_effect reads "process:table" note "Asks the operating system, with ps and a bound of 10 seconds, for the start time of the process of this number. It answers that text when ps lists the process, the empty text when ps answers that no such process exists, and NOTHING when ps cannot be run or answers anything else."
+  boundary_out fn hold_lock : (directory: str) -> handle | NOTHING side_effect writes "file:run" note "Opens directory/held.lock, creating it with mode 0600, and takes a shared whole-file lock on it without waiting. It answers the open file wrapped so that the spawn start method can hand it to a child process, which holds the same lock by the same open file. It answers NOTHING, and leaves nothing open, when the platform offers no whole-file lock, when the file will not open or when the lock is refused. It raises none of these and never reads the file."
+  boundary_out fn claim_directory : (directory: str, name: str, owner: Owner) -> NOTHING side_effect writes "file:run" note "Writes owner as JSON to directory/name."
+  reader fn read_claims : (base: str) -> list<Claim> side_effect reads "file:run" note "Lists base and answers one Claim for each entry whose name starts with honest-mutation-job- or honest-mutation-controller-, that is not a symbolic link, and whose owner.json and worker-*.json records read as JSON. An entry that does not read is left out. held is true when an exclusive lock on the entry's held.lock is refused without waiting, or fails for any reason but the file being absent, and false when it is granted (and released at once), when the file is absent or when the platform offers no such lock."
+  fn controller_copy : (file: str) -> str | NOTHING note "The launcher's private copy of the harness that holds file: the directory three levels above it when its name starts with honest-mutation-controller-, else NOTHING."
+  fn claim_process_live : (who: Owner, starts: dict<str, str | NOTHING>) -> bool note "The recorded process is live when its observed start is unverifiable, or when it is present and the recorded and observed start agree. A recorded claim with no start remains protected while the process number exists."
+  fn decide_stale : (claims: list<Claim>, starts: dict<str, str | NOTHING>, now: float) -> list<str> invokes claim_process_live note "The paths to remove. A process is live when starts has no answer for its number, or the answer is not empty and the recorded start is NOTHING or equal to it. A claim is removed only when mine is true, its owner is not live, none of its workers is live, held is false and no lease in it expires after now."
+  orchestrator fn sweep_stale : (base: str) -> int invokes read_claims, process_start, read_wall_time, decide_stale, remove_job_tree note "Reads the claims under base, asks process_start once for each owner and worker number, reads the wall time, decides, removes each path decided and answers how many it removed."
+  boundary_out fn make_base : (base: str) -> bool side_effect writes "file:run" note "Creates base with mode 0700 when absent. It does not create a missing parent of base. It does not change the mode of a base that exists. True when the path exists afterwards. An OSError answers false."
+
+  boundary_out fn write_owner_record : (cluster: Cluster, pid: int, started: str) -> bool side_effect writes "file:run" note "Writes <directory>.owner.tmp with exclusive creation and mode 0600, holding one JSON object with the keys pid, started and directory, then renames it to <directory>.owner. When either step fails, or an exception leaves this card, it removes the draft only. An OSError answers false."
+
+  boundary_out fn make_run_directories : (cluster: Cluster) -> bool side_effect reads_writes "file:run" note "Makes directory with mode 0700, adds to the owner record the key identity, holding <device>:<inode> of the directory it just made, through a draft and a rename, and then makes socket with mode 0700. A directory that already exists is never recorded as made by this run. An OSError, or a record that cannot be read, answers false."
+
+  boundary_out fn write_password_file : (cluster: Cluster) -> bool side_effect writes "file:run" note "Writes admin_password to <directory>/password, exclusive creation, mode 0600. An OSError answers false."
+
+  boundary_out fn remove_password_file : (cluster: Cluster) -> bool side_effect writes "file:run" note "Removes <directory>/password and no other path. An OSError answers false."
+
+  boundary_out fn run_initdb : (cluster: Cluster) -> bool side_effect writes "database:cluster" note "Runs <binaries>/initdb -D directory/data --no-locale --encoding=UTF8 -A scram-sha-256 -U postgres --pwfile=<the password file>, under a 60 second process bound. The password file is <directory>/password. The child has its own session, umask 077, the inherited environment, an empty standard input pipe and discarded output. At the bound it kills the process group and waits. A command that cannot be started answers false. True only for exit status 0."
+
+  boundary_out fn append_config : (cluster: Cluster, workers: int) -> bool side_effect writes "file:run" note "Sets <directory>/data to mode 0700. Then these lines are appended to directory/data/postgresql.conf: listen_addresses='', port=5432, unix_socket_directories='<socket>', unix_socket_permissions=0700, max_connections=<workers times 5 plus 3> superuser_reserved_connections=3, log_statement='none', log_min_error_statement='panic', log_min_duration_statement=-1, log_min_duration_sample=-1 and log_transaction_sample_rate=0. The last five keep the text of a statement, including CREATE ROLE with its password, out of the server log in ordinary operation and when the statement fails; the error message itself is still logged. PostgreSQL 17 defaults log_min_error_statement to error, which writes a failed statement. Limit: the server can still write statement text in a crash or deadlock report. An OSError answers false."
+
+  boundary_out fn start_server : (cluster: Cluster) -> bool side_effect writes "database:cluster" note "Runs <binaries>/pg_ctl -D <directory>/data -l <directory>/log -w -t 30 start under a 40 second bound, run as run_initdb states. True only for exit status 0."
+
+  boundary_out fn run_cluster_revoke : (cluster: Cluster, catalog: Catalog) -> bool side_effect writes "database:cluster" note "Runs REVOKE CONNECT ON DATABASE <catalog> FROM PUBLIC in the database postgres. Every SQL statement of this unit runs in its own process, psql -X -q -w -v ON_ERROR_STOP=1 -h <socket> -p 5432 -U postgres -d <database> -f -, which reads the statement from standard input, so no password in a statement is an argument, under a 30 second process bound. The child has its own session, umask 077 and the inherited environment without any variable whose name starts with PG, with PGPASSWORD added. An inherited PGOPTIONS or PGSERVICE could otherwise restore statement logging for the session, and an inherited PGHOSTADDR could send the password to another server. At the bound it kills the process group and waits. A command that cannot be started answers false. True only for exit status 0."
+
+  boundary_out fn run_job_statement : (cluster: Cluster, fixture: Fixture, statement: JobStatement, password: str | NOTHING) -> bool side_effect writes "database:job" note "The one SQL door of database:job. It takes no SQL text and no database name: the statement word selects both, and only the role and database of fixture are written into it. password is read for create_role only. The statements, in order, each run by the psql command and 30 second bound that run_cluster_revoke states, in the database postgres unless another is named: CREATE ROLE <role> LOGIN PASSWORD '<password>' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 5; CREATE DATABASE <database> CONNECTION LIMIT 0; REVOKE CONNECT ON DATABASE <database> FROM PUBLIC; GRANT CONNECT, CREATE ON DATABASE <database> TO <role>; in <database>, ALTER SCHEMA public OWNER TO <role>; ALTER DATABASE <database> CONNECTION LIMIT -1. drop_database is DROP DATABASE <database> WITH (FORCE) and drop_role is DROP ROLE <role>, both in the database postgres. own_schema is the one statement run in <database>. The psql command, standard input, bound and child environment are those run_cluster_revoke states. True only for exit status 0."
+
+  boundary_out fn stop_server : (cluster: Cluster) -> bool side_effect writes "database:cluster" note "Runs <binaries>/pg_ctl -D <directory>/data -m immediate -w -t 5 stop under a 10 second bound, in its own session, standard input /dev/null, output discarded, inherited environment and umask. At the bound it kills the process group and waits. A command that cannot be started answers false. True only for exit status 0. It removes nothing."
+
+  orchestrator fn remove_run : (cluster: Cluster) -> bool invokes read_run, removal_verdict, delete_recorded note "Reads the run, decides, and removes only on the verdict delete or record_only. refuse removes nothing and answers false, which the planners follow with print_retained. True only when the directory and the record are both gone. Nothing is raised. The planners ask for it only when no server was started or none remains."
+  reader fn read_run : (directory: str) -> RunSeen side_effect reads "file:run" note "The effective user id and process id, read_parent of the folder above the base, one lstat of the base, one lstat of directory, the owner record beside it, opened without following a link, and the names in directory that begin with job-. It changes nothing."
+  fn removal_verdict : (cluster: Cluster, seen: RunSeen) -> RemovalVerdict invokes own_run, run_located note "delete only when own_run holds for cluster.directory and job_entries is empty. A job directory without a record is not proved to be the run's, so it holds the run like a refused one. record_only when run_located holds, nothing is at cluster.directory and the record is absent or is this run's. Everything else is refuse."
+  boundary_out fn delete_recorded : (directory: str, identity: str | NOTHING) -> bool side_effect reads_writes "file:run" note "Opens the folder holding directory without following a link and works only relative to it. With an identity it removes the entry only while that entry is a directory with that identity. With NOTHING it requires that nothing is there. It removes <directory>.owner only after the directory is gone. remove_run and remove_job_directory both end here, each after its own verdict."
+
+  boundary_out fn make_job_directory : (fixture: Fixture) -> bool side_effect writes "file:job-directory" note "Makes fixture.directory with mode 0700 set explicitly, then creates <fixture.directory>.owner exclusively with mode 0600, one JSON object with the keys directory and identity, where identity is <device>:<inode> of the directory it just made. A directory that already exists gets no record. An OSError answers false."
+
+  orchestrator fn remove_job_directory : (fixture: Fixture) -> bool invokes read_run, read_job, job_removal_verdict, delete_recorded note "Reads the job directory, decides, and removes only on the verdict delete or record_only. refuse removes nothing and answers false. True only when the directory and its record are both gone. Nothing is raised."
+  reader fn read_job : (fixture: Fixture) -> JobEntry side_effect reads "file:job-directory" note "One lstat of fixture.directory and the record beside it, opened without following a link. It changes nothing."
+  fn own_run : (directory: str, seen: RunSeen) -> bool invokes run_located note "run_located holds, the entry is a directory of the user, the record names this process and directory, and the recorded identity is that of the entry. It says nothing about job entries."
+  fn run_located : (directory: str, seen: RunSeen) -> bool note "The folder holding directory is exactly what run_base builds for its own parent, that base is a directory of the user with mode 0700, and the last name is <pid>-<8 hexadecimal digits> for this process."
+  fn job_removal_verdict : (fixture: Fixture, seen: JobSeen) -> RemovalVerdict note "delete only when own_run holds for the folder holding fixture.directory, the last name is job-<8 hexadecimal digits>, the record names fixture.directory, and the entry is a directory of the user whose <device>:<inode> equals the recorded identity. record_only when own_run holds, nothing is at fixture.directory and the record is absent or names it. Everything else is refuse. Limit: a process of the same user can alter the record and the directory together, or replace the entry after this decision."
+
+  boundary_out fn print_retained : (cluster: Cluster) -> NOTHING side_effect writes "stderr" note "One line and a newline on stderr, by the delivery rule of this module: 'mutate: PostgreSQL cluster cleanup is incomplete: run directory <cluster.directory> and owner record <cluster.directory>.owner are kept. Stop any server on <cluster.directory>/data, remove the directory, then the record.' The only variable text is cluster.directory, and the line holds no secret. A failed delivery raises nothing, changes no file and is not retried."
+
+
+
+
+
+
+
+
+  boundary_out fn spawn_worker : (root: str, module: str, worker: int, bounds: Bounds, fixture: Fixture | NOTHING, addresses: dict<str, str>) -> handle | NOTHING side_effect writes "process:workers" side_effect writes "file:run" note "When this code runs from a launcher's private copy of the harness, it first takes a lock with hold_lock and hands the open file to the worker as the last argument of serve_jobs, then closes its own copy of that file once the process has started; the lock is held without a break from before the worker exists until it exits, so the launch-time sweep cannot remove the copy under it. Only when hold_lock answers NOTHING does it write a lease file lease-<token>.json holding the expiry, 60 seconds ahead on the wall clock, into that copy, and then the lease protects the copy until the worker records itself or the lease expires. addresses maps each listed law to its primary address and is empty for a module with none; it is handed to serve_jobs unchanged. Starts one new operating system process for one job, with the multiprocessing spawn start method on every platform, so it is a new sys.executable interpreter. It never forks the parent, never takes a process from a pool or fork server and never hands out a process twice. Its target is serve_jobs, with one task pipe, one result pipe, the fixture it is handed, the addresses and the lock file or NOTHING. It creates no directory, database or cluster. The job process receives the Fixture and never the Cluster. It hands the worker root unchanged, so a caller that gives another root, such as a fixture tree, gets a worker that loads the suite from that tree. The worker takes no root from the current directory, the environment or the location of any Python file. Start failure (section 9.6, a harness fault and never a failure of the suite): when making either pipe, building the process or starting it raises an Exception, no process is running and the answer is NOTHING. It raises none of these and does not retry. It answers a handle only when the process has started and the parent has closed the two ends the process holds. When that close raises after the start, it kills and joins the process and answers NOTHING. Before it answers NOTHING it attempts to close every pipe end it made, each whatever the others did, and an OSError from such a close is not raised, because the answer already makes the job undecided. A BaseException that is not an Exception is not a start failure and leaves this card after the same cleanup. It does not remove the Fixture, which stays with schedule_report. Open decision: this declaration states no result when the kill or join of a started process fails."
+
+  boundary_out fn send_job : (process: handle, job: Job) -> bool side_effect writes "process:workers" note "False when the pipe refuses the task."
+
+  reader fn read_worker : (process: handle, worker: int) -> Sight side_effect reads "process:workers" note "One look at liveness, the result pipe and resident memory. It does not block. A received WorkerMessage dict is Sight.message. A receive error is channel_failed. A received dict whose ending is not a SuiteEnding member is a harness fault of that job (sections 9.6 and 9.7.5): the Sight has has_result true, channel_failed true and message NOTHING, so its ending, errno and reason go no further."
+
+  boundary_out fn kill_worker : (process: handle) -> NOTHING side_effect writes "process:workers" note "Kills one worker."
+
+  boundary_out fn reap_worker : (process: handle) -> bool side_effect writes "process:workers" note "Disposes of one process: sends the stop NOTHING, waits for at most 2 seconds for it to exit, kills it when it has not, joins it and closes both pipes. It touches no cluster, database or directory. False when disposal failed; nothing is raised."
+
+  fn only_repeat_fails : (inventory: Inventory, tally: Tally, baseline: Outcome, record_readable: bool, stopped: IncompleteCause | NOTHING) -> bool pure_call "honest-mutation-capture.repeats_located" note "True only when repeats_located of inventory.candidates is true and nothing else fails the gate: the baseline survived, record_readable is true (read_set_aside did not answer NOTHING), stopped is NOTHING, inventory.unparsed, tally.undeclared and tally.unspliced are empty, every entry of tally.undecided is excused, and tally.total equals caught plus set_aside plus the lengths of undeclared and undecided, so no runnable change lacks an outcome. An excused undecided entry or a set-aside survivor does not make it false."
+
+  boundary_out fn print_record_fault : (module: str) -> NOTHING side_effect writes "stderr" note "The diagnostic of section 9.6 for a set-aside record that is malformed or cannot be read, the two cases in which read_set_aside answers NOTHING. It is written to stderr as this one line and a newline: 'mutate: honest-<module> — set-aside record honest-<module>/conformance/mutants_setaside.json is malformed or cannot be read, so the run has no usable approvals and the gate does not pass.'. The path is relative to the workspace root. It carries no absolute path, no record content and no exception text. It follows the delivery rule of the module note: a failed delivery raises nothing, and the answer is still NOTHING. The line is then not retried and is not written to stdout or anywhere else. The failed delivery changes no value schedule_report holds, so the gate still does not pass (section 9.6), and end_session alone still decides whether a requested report was published and which status that gives (section 9.7.1)."
+
+  boundary_out fn print_repeat : (module: str) -> NOTHING side_effect writes "stderr" note "The diagnostic of section 9.6, written to stderr as this one line and a newline: 'mutate: honest-<module> — repeated located identity: the generator produced one located identity more than once, so the harness cannot tell those changes apart and the gate does not pass.'. It names no label and no source text. It follows the delivery rule of the module note on stderr."
+
+  fn close_run : (repeat_only: list<bool>) -> Closing note "The end of the run. repeat_only holds one entry for each module whose gate_status is 1: that module's only_repeat_fails answer. status is 0 for an empty list and 1 otherwise. advise is false only when the list is not empty and every entry is true: the diagnostic of print_repeat has then stated the verdict."
+
+  fn build_inventory : (sources: list<Source>, parsed: Parsed) -> Inventory pure_call "honest-parse-tree.walk" pure_call "honest-mutation-capture.splice_outcome" pure_call "honest-mutation-capture.new_candidate" note "The splicing of the existing _mutants over text, changes and trees already read. It drops no change."
+
+  fn start_schedule : (jobs: list<Job>, workers: int) -> Schedule note "All jobs pending. It makes min(workers, number of jobs) workers, numbered from 0 in order, each with one spawn action in that order and listed idle in that order. busy, outcomes and reasons are empty. With no jobs there are no workers and no actions and done is true; otherwise done is false."
+
+  fn advance_schedule : (schedule: Schedule, sights: list<Sight>, refused: list<int>, now: float, bounds: Bounds) -> Schedule pure_call "honest-mutation-capture.parent_outcome" pure_call "honest-mutation-capture.suite_outcome" note "Takes the results, then judges each other busy worker by liveness before memory and deadline. A refused send is a failed channel: every busy worker named in refused is judged on this call, whether or not sights holds a Sight for it, by calling honest-mutation-capture.parent_outcome with channel_failed true, whose order makes that undecided harness_fault whatever else is true. No result is read from, and no observation is assumed for, a worker without a Sight. Such workers are judged after those in sights, in refused order. A busy worker with neither a Sight nor a refusal stays busy. A worker is over its memory cap only when its Sight's resident_bytes is present and greater than bounds.memory_bytes, and past its deadline only when now minus its since is greater than bounds.deadline_seconds; equality is inside the bound, as in the host without a report. The reason it records for time_bound is 'killed at the <deadline_seconds>s deadline' and for memory_bound 'killed at the worker memory ceiling', the host's present texts; the reason it records for harness_fault is 'the worker or its channel failed', the host's present text. A delivered message's reason is recorded when present. A process holds one job, so every worker judged on this call, by a delivered result or by the parent, stops being busy and its process is disposed of. When the parent itself judged it, which is when honest-mutation-capture.parent_outcome answered an outcome (a failed channel, a dead process, the memory cap or the deadline), the actions are kill then reap. When it delivered a result, whatever the ending and whether or not it is still alive, the action is reap alone, so the process can exit and run its own cleanup. Every such reap carries the held job, so a failed cleanup becomes that change's harness fault in apply_reaps. A spawn for the same number follows that reap directly, and the number is listed idle, exactly when pending then holds more jobs than idle holds numbers; otherwise there is no spawn and the number is not listed. So no process is started without a job for it, and no process is ever sent a second job. After all judgments, each idle worker gets a send action with the next pending job. done is true when no job is pending or busy."
+
+  fn apply_reaps : (outcomes: dict<int, Outcome>, reasons: dict<int, str>, failed: list<Action>) -> Reaped pure_call "honest-mutation-capture.suite_outcome" note "failed is the reap Actions whose cleanup failed. For each with a job, the outcome at that job's position, including -1 for the unchanged source, becomes suite_outcome of cleanup_failed, which is undecided harness_fault, replacing the parent's earlier verdict (section 9.6: a fault while cleaning up a change), and its reason is 'the worker cleanup failed'. For each whose job is NOTHING no change is altered and stopped is harness_fault. With no such Action stopped is NOTHING. With an empty failed list outcomes and reasons are returned unchanged."
+
+  fn tally_gate : (inventory: Inventory, outcomes: dict<int, Outcome>, baseline: Outcome, declared: dict<str, str> | NOTHING, stopped: IncompleteCause | NOTHING) -> Tally pure_call "honest-mutation-capture.excuses" pure_call "honest-mutation-capture.repeats_located" note "gate_status is 0 only when none of the following holds. It is 1 for a baseline whose observation is not survived, that is a failed or undecided unchanged source, even with no candidates and whatever is declared; for a candidate that can run and has no outcome at its position, which is counted in total, placed in no list and given no assumed observation; and an unplaceable change, an unparsed unit, a record that is NOTHING or a stopped that is not NOTHING, which no declaration excuses. Whether a declaration excuses a change is honest-mutation-capture.excuses of its outcome and whether its label is declared. gate_status is also 1 when honest-mutation-capture.repeats_located of inventory.candidates is true (section 9.6): a harness fault of the run that no declaration excuses, even when every change was caught. It changes no count, no list and no outcome, and it does not set stopped, so assemble_report still ranks the cause of the incomplete report."
+
+  fn build_capture : (inventory: Inventory, outcomes: dict<int, Outcome>, laws: dict<int, str>, baseline: Outcome, gate_status: int, stopped: IncompleteCause | NOTHING) -> RunCapture pure_call "honest-mutation-capture.baseline_outcome" pure_call "honest-mutation-capture.capture_run" note "The capture for the session ending, also when the unchanged source did not pass. It passes stopped to honest-mutation-capture.capture_run unchanged."
+
+  boundary_out fn print_module : (module: str, baseline: Outcome, tally: Tally, inventory: Inventory, reasons: dict<int, str>, stopped: IncompleteCause | NOTHING) -> NOTHING side_effect writes "stdout" side_effect writes "stderr" note "The lines the host prints today for the same run (section 9.7.1), on the same streams, plus the unparsed-unit and cleanup lines below. Order (section 9.6): first the unparsed-unit lines, then the lines for the baseline, then the cleanup line. For every baseline, passed, failed (caught) or undecided, it writes one stderr line for each entry of inventory.unparsed, in that order: 'mutate: honest-<module> — <unit> did not parse, no mutants', where <unit> is the entry unchanged. The line carries no generator, parser or exception text. With no entry it writes no such line. The card reads only the inventory it is handed, and the lines change neither the baseline outcome nor its message. When the baseline is undecided it is the host's present unmutated-source-is-UNDECIDED line with reasons at position -1, and when the baseline is caught its present suite-does-not-pass line; in both cases no count line, change line or unspliced block follows. After a passing baseline: the present count line, whose undecided number is the length of tally.undecided; a SURVIVED line for each undeclared entry; for each undecided entry its UNDECIDED line, then its reason and the standing 'declared' when excused and the host's present UNDECLARED text otherwise; and the present unspliced block when unspliced is not empty. Plus one stderr line saying a worker cleanup failed when stopped is not NOTHING. Each message follows the delivery rule of the module note on its own stream, in the present order. A lost message does not stop the later ones, including later ones on the same stream."
+
+  boundary_out fn print_closing : (gate_status: int) -> NOTHING side_effect writes "stdout" side_effect writes "stderr" note "The one closing line of the command, as a run without a report prints it (section 9.7.1). For gate_status 0 it writes to stdout the host's present line 'mutate: every mutant is caught or declared equivalent — the suite is mutation-adequate.'. Otherwise it writes to stderr the host's present advice that begins 'mutate: add a conformance case that catches each survivor above', word for word as mutate.py main prints it. It takes the gate verdict, not the report's write status, so the output still states the verdict when the report cannot be written. Runs with and without a report both call it. Neither calls it for a failure that only a repeated located identity causes, because the advice would ask for a catch of a survivor that does not exist. The line follows the delivery rule of the module note on stdout or stderr, so a lost closing line changes no status."
+
+  # ---- the worker end of the pipe ----
+
+  boundary_in fn serve_jobs : (root: str, module: str, worker: int, timeout_seconds: int, tasks: handle, results: handle, fixture: Fixture | NOTHING, addresses: dict<str, str>, held: handle | NOTHING) -> NOTHING invokes run_worker side_effect reads "process:tasks" note "The target of one job process. timeout_seconds is bounds.timeout_seconds. held is the open lock file that spawn_worker handed down, or NOTHING; the job process keeps it open until it exits and never reads it."
+
+  orchestrator fn run_worker : (root: str, module: str, timeout_seconds: int, tasks: handle, results: handle, fixture: Fixture | NOTHING, addresses: dict<str, str>) -> NOTHING invokes read_replication_laws, addresses_admitted, prepare_worker, receive_job, process_start, controller_copy, claim_directory, make_job_tree, run_suite, remove_job_tree, read_law, drop_targets, worker_message, send_message note "Before anything else it calls read_replication_laws and addresses_admitted. On false it returns without preparing, receiving or sending, so the parent judges the job a harness fault and no suite code runs. A module with no replication law has an empty list, is admitted with empty addresses and runs by the non-replication route. A module with replication laws is refused when an address is missing or fails the check of addresses_admitted. That check reads the form of an address; ownership is verified by the parent in open_primary and bind_addresses. fixtured handed to run_suite is true exactly when addresses is not empty. After run_suite, with a fixture it calls read_law(fixture.directory) and hands the answer to worker_message; without one the law is NOTHING. Serves at most one job and has no loop. It prepares, then receives once. On NOTHING it returns without a message. On a Job it runs the suite, then calls drop_targets only when fixture is present and the SuiteRun ending is not worker_exception, sends exactly one WorkerMessage and returns, and the process then ends. It never receives again. The unchanged source and every change go through this same path. It catches nothing: run_suite and drop_targets turn their own faults into values. When drop_targets is not called the cleaned handed to worker_message is true. A worker_exception is therefore sent as it is, with no cleanup attempted in this process, and is never reported as caught. A failure in prepare_worker ends the process without a message, which the parent judges as a harness fault."
+
+  boundary_out fn prepare_worker : (root: str, module: str, fixture: Fixture | NOTHING, addresses: dict<str, str>) -> Suite side_effect writes "process:state" side_effect reads "file:run-inputs" note "It removes every environment variable whose name starts with TURSO_ or LIBSQL_, and any inherited HONEST_REPLICATION_PRIMARIES, HONEST_LAW_FILE and HONEST_SYNC_SERVER, in every job. A job of a module with no replication law has empty addresses and follows the non-replication route: it gets no replication variable and keeps HOME and XDG_CONFIG_HOME. A job of a module with replication laws reaches this card only with addresses that run_worker admitted. When addresses is not empty it also sets HOME and XDG_CONFIG_HOME to fixture.directory, before any suite code or driver is loaded. With a fixture it sets HONEST_LAW_FILE to <fixture.directory>/law, and when addresses is not empty sets HONEST_REPLICATION_PRIMARIES to their JSON object. It checks no address: run_worker has admitted them. Sets the environment variable HONEST_MUTATION to 1 in this process, before any suite code is compiled or run, in every run with or without a report; no parent has to set it. When fixture is present it sets HONEST_MUTATION_POSTGRES_TARGET to fixture.target and makes fixture.directory the temporary directory of this process (TMPDIR and tempfile.tempdir). When fixture is present it also removes every environment variable whose name starts with PG, before it sets these two, so no inherited setting changes where the target connects: libpq lets PGHOSTADDR override the socket. With no fixture it removes no variable whose name starts with PG. With that variable set the persist conformance fixture, postgres_fixture, starts no cluster and runs no CREATE DATABASE, DROP DATABASE or other cluster-wide statement: each postgres_target and postgres_connection call drops schema public of the job database with CASCADE, creates it again and answers a target on that database. persist inspects schema public only, so a fresh schema under another name would not serve. A target is therefore clean only until the next call, and the suite uses its targets one after another. A refused connection or reset is raised, never turned into a skipped check. Puts root/honest-<module>/conformance first on the import path, installs the finder, sets argv to the runner path and compiles run_conformance.py from that directory."
+
+  reader fn receive_job : (tasks: handle) -> Job | NOTHING side_effect reads "process:tasks" note "Blocks for the one task of this process."
+
+  boundary_in fn expire_suite : (number: int, frame: any) -> NOTHING side_effect reads "process:alarm" invokes raise_suite_alarm raises "SuiteAlarm" note "The worker installs this signal handler while a suite runs. The operating system supplies the signal number and frame. The handler always raises the worker's own alarm."
+  orchestrator fn raise_suite_alarm : () -> NOTHING raises "SuiteAlarm" note "Stop the suite with its own alarm so run_suite can record its bounded outcome."
+  boundary_out fn run_suite : (suite: Suite, job: Job, timeout_seconds: int, fixtured: bool) -> SuiteRun side_effect writes "process:state" note "With fixtured true, a SystemExit with code 2 answers ending fixture_fault and not exit_nonzero. With fixtured false, code 2 is exit_nonzero as before. The code is read from the SystemExit alone, so a suite under test that exits 2 itself is also fixture_fault: undecided, never caught. Before anything else it establishes the job context (section 9.6): it asks the operating system for the working directory. When the process has none, the runner is not executed and the answer is ending worker_exception with errno NOTHING. The check stands outside the handling of the suite's own errors, so an OSError the runner raises afterwards, ENOENT included, is os_error with its errno. The error number never decides between the two. It then has the finder serve job.source as the bytes of module job.fqmn under the file name job.path, writing no file. job.position is not read. It discards any loaded module of the target package, which the harness's own imports can have loaded when the target is one of its libraries, and any loaded conformance module. A loaded module is located by its __file__; one whose __file__ is absent or empty is located by the entries of its __path__ when it has one, and otherwise has no location and is not a conformance module. It then executes the runner as __main__ with stdout and stderr discarded under an alarm of timeout_seconds. The standard library state and signal handlers it saved are restored and the finder is cleared afterwards, so that this process can still report its one job. No later job depends on that restore. It answers returned, exit_zero or exit_nonzero for how the runner ended; alarm only when its own alarm fired, raised as a type of its own so a TimeoutError from the suite is suite_exception; memory_error for MemoryError; os_error with errno for OSError; and suite_exception for any other Exception from the executed suite, including one raised while loading job.source. It is also the boundary for every other fault of the job. An exception from establishing the context, preparing the job or restoring after it, and a BaseException from the executed suite that no ending above names, answers ending worker_exception with errno NOTHING, whatever the runner had done. A fault before the runner starts means the runner is not executed. A fault after the saved state is taken still attempts the restore; a step of the restore that itself raises ends the restore there. No BaseException leaves this card."
+
+  boundary_out fn drop_targets : () -> bool side_effect writes "process:state" note "Calls _drop_targets of the loaded postgres_fixture module when there is one. In a campaign that module has created no database, so there is nothing to drop; the parent removes the job database in the fixture removal unit. It answers true when there is nothing to call or the call returns. When looking up or calling _drop_targets raises any BaseException it answers false. It does not read, format or keep the error, which can quote the connection target. No BaseException leaves this card."
+
+  fn worker_message : (run: SuiteRun, cleaned: bool, timeout_seconds: int, law: str | NOTHING) -> WorkerMessage note "law is copied only for exit_nonzero, suite_exception and os_error, the endings that can be caught, and is NOTHING otherwise. A false cleaned gives ending cleanup_failed, errno NOTHING and reason 'PostgreSQL fixture cleanup failed', whatever the run observed. Otherwise ending and errno are copied. The reason for alarm is 'did not finish within <timeout_seconds>s'; for memory_error it is 'the suite ran out of memory', for os_error 'the suite stopped on operating system error <errno>' and for worker_exception 'the worker raised outside the suite' and for fixture_fault 'the replication fixture failed in the job'; for the other endings it is NOTHING."
+
+  boundary_out fn send_message : (results: handle, message: WorkerMessage) -> NOTHING side_effect writes "process:results" note "Sends the dict."
+
+  entry "multiprocessing spawn target set by spawn_worker" -> serve_jobs
+  entry "python/mutate.py:main, every invocation" -> run_report

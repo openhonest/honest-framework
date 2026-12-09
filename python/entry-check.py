@@ -7,7 +7,13 @@ and nothing imports parse_source, so the card was right and the declaration was 
 can check is worse than no entry, because the map reads it as the world arriving.
 
 An import entry is true when some module outside the declaring package imports that name from that
-package. An export entry proves a public door or boundaryless pure binding through the initializer.
+package.
+An `import:<helper>` entry names a conformance helper the declaring package owns. It is true when the
+target is a boundary_in defined in `<package>/conformance/<helper>.py` and some other file of that same
+conformance folder imports the exact name, directly with `from <helper> import <name>` or through the
+alias a verified file exports. It never counts an import from `src/` or from another package, and it
+admits no helper outside `conformance/`.
+An export entry proves a public door or boundaryless pure binding through the initializer.
 Other callsite forms name the
 host loop: the program that runs the framework from outside every module, which no import can reach.
 The checker prints such an entry as unverified and does not fail the commit on it, because the host
@@ -25,6 +31,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent
 IMPORT_CALLSITE = re.compile(r"^import\s+([a-z_][a-z0-9_]*)$")
 EXPORT_CALLSITE = re.compile(r"^export\s+([a-z_][a-z0-9_]*)$")
+CONFORMANCE_CALLSITE = re.compile(r"^import:([A-Za-z_][A-Za-z0-9_]*)$")
 INTERNAL_CALLSITE = re.compile(r"^internal ([a-zA-Z_][a-zA-Z0-9_]*(?:-[a-zA-Z0-9_]+)*)$")
 # Persist §§7.4–7.5 make the executors internal. Keep the published legacy
 # bindings visible while that public API is reconciled with the spec.
@@ -46,6 +53,51 @@ def imported_names(package: str) -> set:
             if isinstance(node, ast.ImportFrom) and node.module == module:
                 found |= {alias.name for alias in node.names}
     return found
+
+
+def conformance_import_fault(package: str, helper: str, target: str, role) -> str | None:
+    """Why an `import:<helper>` entry is false, or None when it is true.
+
+    The helper is `<package>/conformance/<helper>.py`. The target is a boundary_in the helper defines
+    at module level, and a file of the same conformance folder other than the helper imports it by its
+    exact name, directly or through an alias a verified file exports. Nothing outside that folder counts.
+    """
+    folder = ROOT / package / "conformance"
+    source = folder / f"{helper}.py"
+    if role != "boundary_in":
+        return f"needs a boundary_in target, and {target} is declared as {role}."
+    if not source.is_file():
+        return f"names no helper file {package}/conformance/{helper}.py."
+    try:
+        defined = {node.name for node in ast.parse(source.read_text(encoding="utf-8")).body
+                   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    except (SyntaxError, UnicodeDecodeError):
+        return f"cannot read {package}/conformance/{helper}.py."
+    if target not in defined:
+        return f"names {package}/conformance/{helper}.py, which defines no function {target}."
+    trees = {}
+    for path in sorted(folder.glob("*.py")):
+        if path != source:
+            try:
+                trees[path.stem] = ast.parse(path.read_text(encoding="utf-8"))
+            except (SyntaxError, UnicodeDecodeError):
+                continue
+    # exported[module] is the names that module binds to the target, under the name each importer sees.
+    exported = {helper: {target}}
+    settled = False
+    while not settled:
+        settled = True
+        for stem, tree in trees.items():
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in exported:
+                    for alias in node.names:
+                        if alias.name in exported[node.module] and (alias.asname or alias.name) not in exported.setdefault(stem, set()):
+                            exported[stem].add(alias.asname or alias.name)
+                            settled = False
+    importers = sorted(stem for stem in exported if stem != helper)
+    if not importers:
+        return f"says a conformance file imports {target} from {helper}, and none does."
+    return None
 
 
 def published_functions(package: str) -> set:
@@ -122,6 +174,12 @@ def findings(declarations) -> list:
                                "published input boundary or a published function in a boundaryless module.")
                 elif legacy:
                     out.append(f"  DEFERRED {package} [{module}]: published {target} is an output boundary.")
+                continue
+            conformance = CONFORMANCE_CALLSITE.fullmatch(callsite.strip())
+            if conformance:
+                fault = conformance_import_fault(package, conformance.group(1), target, roles.get(target))
+                if fault:
+                    out.append(f"  FALSE {package} [{module}]: entry {callsite!r} -> {target} {fault}")
                 continue
             match = IMPORT_CALLSITE.match(callsite.strip())
             if not match:
