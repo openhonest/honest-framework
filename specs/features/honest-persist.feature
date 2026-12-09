@@ -315,6 +315,7 @@ Feature: honest-persist — Persistence contracts
     Given model: Model and declaration: Declaration
     When refuse_undeclared_columns is called
     Then it refuses a column no model declares, naming the model and its columns, answering NOTHING | Fault
+    And it checks every INSERT or UPDATE assignment key in every row and both inbound paths refuse before compiling, depositing or touching the driver.
 
   Scenario: refuse_some_columns_as_an_object refuses asking for columns and your own model at once
     Given declaration: Declaration
@@ -342,6 +343,11 @@ Feature: honest-persist — Persistence contracts
     Then it turns what a caller wrote into the condition this library holds: a bare value means eq, or and not become any_of and none_of, answering Condition | Fault | NoMatch
     And a word inside a comparison the operators table holds no row for answers a NoMatch: table operators, looked_for every word in that comparison the table does not hold, rows the fifteen operators, detail the comparison as the caller wrote it
     And a comparison naming the wrong number of operators is still a Fault, refused on its count because nothing was looked up
+
+  Scenario: condition_from_narrowing returns NoMatch for a singleton unknown operator
+    Given an or list containing one comparison whose operator is unknown
+    When condition_from_narrowing is called
+    Then it returns the operators NoMatch carrying the unknown key and comparison detail.
 
   Scenario: methods_of gives the method names one way of writing uses
     Given grammar: Grammar
@@ -893,3 +899,76 @@ Feature: honest-persist — Persistence contracts
     Given a migration operation an engine cannot express, so spelling it is refused
     When session_connect opens the database
     Then it surfaces the spelling's refusal and session_open raises CouldNotOpen carrying it, running no statement
+
+  Scenario: condition_from_narrowing refuses a comparison naming all fifteen known operators
+    Given a comparison with all fifteen recognized operators
+    When condition_from_narrowing is called
+    Then condition_from_narrowing returns a refused comparison_operator_count Fault carrying the named operators.
+
+  Scenario: answer_from_rows returns a page in the requested row shape
+    Given driver rows for a page in dictionary mode
+    When answer_from_rows is called
+    Then answer_from_rows returns the page rows unchanged in driver order.
+
+  Scenario: answer_from_rows returns the largest numeric result
+    Given a driver row containing the requested largest numeric result
+    When answer_from_rows is called
+    Then answer_from_rows returns the number itself.
+
+  Scenario: join_between names both tables in the missing-join fault detail
+    Given two models with no declared foreign key linking their tables
+    When join_between is called
+    Then join_between returns a refused no_join Fault with both near and far table names in detail.
+
+  Scenario: refuse_a_read names the read and directs it to query_ask
+    Given a request to deposit the all reading word
+    When refuse_a_read is called
+    Then refuse_a_read returns a refused read_cannot_be_deposited Fault whose message names all, says the deposit door takes only writings, and directs the caller to query_ask.
+
+  # hd: python/honest-persist/honest-persist.hd::_the_comparison
+  Scenario: _the_comparison copies the named operator and its optional case flag
+    Given the query inputs described by the declaration
+    When the query path calls _the_comparison
+    Then it must read a single declared comparison
+
+  # hd: python/honest-persist/honest-persist.hd::_a_named_operator
+  Scenario: _a_named_operator selects the single declared operator or returns the authored refusal
+    Given the query inputs described by the declaration
+    When the query path calls _a_named_operator
+    Then it must refuse an unknown or ambiguous comparison
+
+  # hd: python/honest-persist/honest-persist.hd::_each_one_of
+  Scenario: _each_one_of builds the ordered child conditions or returns the first refusal
+    Given the query inputs described by the declaration
+    When the query path calls _each_one_of
+    Then it must build the nested narrowing branches
+
+  # hd: python/honest-persist/honest-persist.hd::_each_key_of
+  Scenario: _each_key_of assembles column comparisons and the or and not groups
+    Given the query inputs described by the declaration
+    When the query path calls _each_key_of
+    Then it must assemble a narrowing object
+
+  # hd: python/honest-persist/honest-persist.hd::_a_part_cannot_be_the_whole
+  Scenario: _a_part_cannot_be_the_whole refuses shaping only selected columns as the caller model
+    Given the query inputs described by the declaration
+    When the query path calls _a_part_cannot_be_the_whole
+    Then it must refuse asking for columns and the caller model
+
+  # hd: python/honest-persist/honest-persist.hd::_a_read_cannot_be_deposited
+  Scenario: _a_read_cannot_be_deposited refuses a reading word at the deposit door and names query_ask
+    Given the query inputs described by the declaration
+    When the query path calls _a_read_cannot_be_deposited
+    Then it must refuse passing a reading to the deposit path
+
+  # hd: python/honest-persist/honest-persist.hd::_keys_declared_by
+  Scenario: _keys_declared_by lists sorted foreign key pairs whose referenced column exists
+    Given the query inputs described by the declaration
+    When the query path calls _keys_declared_by
+    Then it must find the model's declared foreign-key pair
+
+  # hd: python/honest-persist/honest-persist.hd::_the_key_declared
+  Scenario: _the_key_declared shapes the first declared key pair into the join with the supplied condition
+    Given the query inputs described by the declaration
+    When the query path calls _the_key_declared
+    Then it must assemble a join from the first declared key

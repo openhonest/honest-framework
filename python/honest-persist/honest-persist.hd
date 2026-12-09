@@ -506,7 +506,7 @@ module honest-persist
 
   fn compile_statement : (declaration: Declaration, engine: Engine) -> Statement | Fault | NoMatch invokes how_to_compare note "compiles a declaration into a statement for one engine, values kept out." note "an asking word the renderers table holds no row for answers a NoMatch: `table` is `asking_words`, `looked_for` that word, `rows` the eighteen words there are. A declaration short of what its word needs is still a Fault, because the word was found and the parts beside it were missing. The NoMatch how_to_compare answers travels out through this return as it stands."
 
-  fn refuse_undeclared_columns : (model: Model, declaration: Declaration) -> NOTHING | Fault note "refuses a column no model declares, naming the model and its columns"
+  fn refuse_undeclared_columns : (model: Model, declaration: Declaration) -> NOTHING | Fault note "refuses a column no model declares, naming the model and its columns" note "It checks every INSERT or UPDATE assignment key in every row and both inbound paths refuse before compiling, depositing or touching the driver."
 
   fn refuse_some_columns_as_an_object : (declaration: Declaration) -> NOTHING | Fault note "refuses a question that asks for some columns and for your own model at once, naming both words"
 
@@ -518,7 +518,7 @@ module honest-persist
 
   fn refuse_an_unknown_ticket : (crew: Crew, ticket: Ticket) -> NOTHING | NoMatch note "refuses a ticket the crew is not holding, so the collect door waits on nothing it cannot answer (spec 8.6)." note "it reads whether `ticket` is among the tickets `crew` holds — the keys of its `writes` and `waiting`, the writes that arrived and the waiters parked on them — and answers NOTHING when the crew holds it and a NoMatch when it does not. The NoMatch names `tickets` as the table, the ticket as `looked_for`, every ticket the crew is holding as `rows`, and `no_row_for_the_key` as the reason, so a caller reads the miss as data. It is the ticket counterpart of the grammar, operator and engine misses the rest of the module answers: a key a caller supplied that no row holds, never retryable, because redeeming the same unknown ticket misses identically. It reads only the dict keys and never a Waiter handle, which is why it is pure." note "the boundaries a scenario has to hit: a ticket the crew is holding, answered NOTHING; a ticket no crew holds, a NoMatch naming it and the tickets the crew does hold; and that same miss against a crew holding no tickets at all, where `rows` is empty"
 
-  fn answer_from_rows : (model: Model, rows: Rows, declaration: Declaration) -> Answer | Fault note "shapes driver rows the way the caller asked: your own objects, plain rows, a number, true or false, or NOTHING"
+  fn answer_from_rows : (model: Model, rows: Rows, declaration: Declaration) -> Answer | Fault note "shapes driver rows the way the caller asked: your own objects, plain rows, a number, true or false, or NOTHING" note "A page uses the requested row shape, preserving driver order. The largest aggregate returns the numeric result itself."
 
   fn condition_from_narrowing : (narrowing: AskedValue) -> Condition | Fault | NoMatch note "turns what a caller wrote into the condition this library holds: a bare value means eq, `or` and `not` become `any_of` and `none_of`." note "a word inside a comparison the operators table holds no row for answers a NoMatch: `table` is `operators`, `looked_for` every word in that comparison the table does not hold, `rows` the fifteen operators, `detail` the comparison as the caller wrote it. A comparison naming the wrong number of operators is still a Fault, because nothing was looked up: one operator and one value is the shape, and two or none is refused on its count."
 
@@ -527,6 +527,15 @@ module honest-persist
   fn asked_from_written : (written: Written, methods: MethodNames) -> Asked | Fault | NoMatch note "reads the writing and lifts the parts out: a model, then either a chain of calls or one call carrying named parts, with the method names telling which part is which." note "what a part carries is fixed by the part and never the call: `select` is a list of column names whether the caller wrote one or five, a write word carries the rows or the narrowing its change needs, and a page carries two numbers or is refused. One call may give more than one part: a change is the asking word, the narrowing it lands on and the values it writes. A row is a narrowing, which is why remove(person) needs no primary key." note "a method name no spelling gives any part of a question answers a NoMatch: `table` is `method_names`, `looked_for` the method called, `rows` every method a question may carry, `detail` the question as typed. A part in the wrong shape is still a Fault, because the method name was found and what it carried was wrong."
 
   fn declaration_from_asked : (asked: Asked) -> Declaration | Fault | NoMatch invokes condition_from_narrowing note "turns the parts a reader lifted into the one declaration all four ways of writing build; the shared work, and the only place a missing part is told no." note "an asking word no row holds answers a NoMatch: `table` is `asking_words`, `looked_for` the word asked for, `rows` the eighteen words there are. A part the declaration cannot do without and nobody named is still a Fault, one per missing part, because nothing was looked up. The NoMatch condition_from_narrowing answers travels out through this return as it stands."
+
+  fn _the_comparison : (written: Narrowing, named: list<str>) -> Comparison note "Copies the named operator and its optional case flag."
+  fn _a_named_operator : (written: Narrowing) -> Comparison | Fault | NoMatch note "Selects the single declared operator or returns the authored refusal."
+  fn _each_one_of : (written: list<AskedValue>) -> list<Condition> | Fault | NoMatch note "Builds the ordered child conditions or returns the first refusal."
+  fn _each_key_of : (written: Narrowing) -> Condition | Fault | NoMatch note "Assembles column comparisons and the or and not groups."
+  fn _a_part_cannot_be_the_whole : (declaration: Declaration) -> Fault note "Refuses shaping only selected columns as the caller model."
+  fn _a_read_cannot_be_deposited : (declaration: Declaration) -> Fault note "Refuses a reading word at the deposit door and names query_ask."
+  fn _keys_declared_by : (pointing: Model, pointed_at: Model) -> list<tuple<str, str>> note "Lists sorted foreign key pairs whose referenced column exists."
+  fn _the_key_declared : (keys: list<tuple<str, str>>, _near: Model, far: Model, condition: Condition) -> Join note "Shapes the first declared key pair into the join with the supplied condition."
 
   fn grammar_of : (written: Written) -> Grammar | NoMatch note "which way of writing this is, read off the punctuation and shape: `.objects.` is Django, `.query.` is SQLAlchemy, find_many( is Prisma, a bare method on the model is the library's own." note "a question marking no spelling answers a NoMatch rather than a Fault: `table` is `grammars`, `rows` the four spellings, `reason` `no_key_to_look_up` because nothing in the text named one and `looked_for` is empty, `detail` the question as typed. Reading four markers off a text either finds one or finds none, and finding none is a missed row, not one of the Fault categories: a caller holding their own text and the four spellings there are can write the question again."
 
@@ -588,7 +597,7 @@ module honest-persist
 
   # --- what a question across models reaches -------------------------------
 
-  fn join_between : (near: Model, far: Model, condition: Condition) -> Join | Fault note "works out the join from the foreign key the model already declared"
+  fn join_between : (near: Model, far: Model, condition: Condition) -> Join | Fault note "works out the join from the foreign key the model already declared" note "If neither model declares a foreign key to the other, return no_join with the near and far table names in detail."
 
   # --- what a declared view reaches ---------------------------------------
 

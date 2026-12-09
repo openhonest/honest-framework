@@ -45,6 +45,8 @@ _PSEUDO_OR_MISS = {
 _ANY_MARK = {True: _first_mark, False: _no_mark}
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::grammar_of -> feature=specs/features/honest-persist.feature::grammar_of reads which way of writing this is off the punctuation and shape -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: grammar_of
 def grammar_of(written):
     """Which way of writing this is, read off the punctuation and shape (declaration grammar_of). A
     question marking no spelling answers a NoMatch, reason no_key_to_look_up, because nothing in the text
@@ -62,6 +64,8 @@ _METHOD_NAMES = {
 }
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::methods_of -> feature=specs/features/honest-persist.feature::methods_of gives the method names one way of writing uses -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: methods_of
 def methods_of(grammar):
     """The method names one way of writing uses, one row per way (declaration methods_of)."""
     return _read_or(_METHOD_NAMES, grammar, lambda: {})
@@ -83,6 +87,8 @@ _IGNORE_CASE = {
 }
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_the_comparison -> feature=specs/features/honest-persist.feature::_the_comparison copies the named operator and its optional case flag -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: _the_comparison
 def _the_comparison(written, named):
     """`{"gt": 18}`, `{"between": [18, 30]}`, or `{"like": "bo%", "ignore_case": True}`."""
     operator = named[0]
@@ -116,6 +122,8 @@ _ONE_DECLARED_OPERATOR = {
 }
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_a_named_operator -> feature=specs/features/honest-persist.feature::_a_named_operator selects the single declared operator or returns the authored refusal -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: _a_named_operator
 def _a_named_operator(written):
     """A comparison written as a dict, which is the caller naming an operator."""
     named = list(filter(lambda key: key != _COMPANION, written))
@@ -128,6 +136,8 @@ _LIST_ANSWER = {
 }
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_each_one_of -> feature=specs/features/honest-persist.feature::_each_one_of builds the ordered child conditions or returns the first refusal -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_shapers
+# hd: _each_one_of
 def _each_one_of(written):
     """Every condition hung under `or` or under `not`, or the first refusal."""
     built = [_built_from("condition", one) for one in written]
@@ -170,6 +180,8 @@ _A_COMBINING_KEY = {
 }
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_each_key_of -> feature=specs/features/honest-persist.feature::_each_key_of assembles column comparisons and the or and not groups -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: _each_key_of
 def _each_key_of(written):
     """A narrowing written as data, starting with `or` and `not` present and empty so _assembled reads
     both by name."""
@@ -222,6 +234,8 @@ _A_SHAPE_WITH_A_ROW = {
 _built_from = lambda what, written: _A_SHAPE_WITH_A_ROW[type(written) in _read_or(_SHAPES, what, lambda: {})](what, written)
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::condition_from_narrowing -> feature=specs/features/honest-persist.feature::condition_from_narrowing turns what a caller wrote into the condition this library holds -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: condition_from_narrowing
 def condition_from_narrowing(narrowing):
     """Turn what a caller wrote into the condition this library holds (declaration
     condition_from_narrowing): a bare value means eq, `or` and `not` become `any_of` and `none_of`. A
@@ -243,6 +257,7 @@ _WHERE_COLUMNS_ARE_NAMED = {
     "order": lambda declaration: list(declaration["order"]),
     "grouping": lambda declaration: list(declaration["grouping"]),
     "having": lambda declaration: _named_in(declaration["having"]),
+    "rows": lambda declaration: [name for row in declaration["rows"] or () for name in row],
 }
 
 
@@ -261,9 +276,11 @@ _refuse_undeclared = lambda model, _declaration, unknown: refused(
 _UNDECLARED_ANSWER = {False: _nothing_undeclared, True: _refuse_undeclared}
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::refuse_undeclared_columns -> feature=specs/features/honest-persist.feature::refuse_undeclared_columns refuses a column no model declares -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: refuse_undeclared_columns
 def refuse_undeclared_columns(model, declaration):
     """Refuse a column no model declares, naming the model and its columns (declaration
-    refuse_undeclared_columns). Checks the five places a declaration names a column."""
+    refuse_undeclared_columns). Checks read-side column references and every row assignment key."""
     declares = {column["name"] for column in model["columns"]}
     named = [
         name
@@ -277,6 +294,8 @@ def refuse_undeclared_columns(model, declaration):
 _nothing_to_refuse = lambda _declaration: NOTHING
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_a_part_cannot_be_the_whole -> feature=specs/features/honest-persist.feature::_a_part_cannot_be_the_whole refuses shaping only selected columns as the caller model -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: _a_part_cannot_be_the_whole
 def _a_part_cannot_be_the_whole(declaration):
     named = declaration["columns"]
     return refused(
@@ -292,6 +311,8 @@ def _a_part_cannot_be_the_whole(declaration):
 _COLUMNS_AS_OBJECT = {True: _a_part_cannot_be_the_whole, False: _nothing_to_refuse}
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::refuse_some_columns_as_an_object -> feature=specs/features/honest-persist.feature::refuse_some_columns_as_an_object refuses asking for columns and your own model at once -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: refuse_some_columns_as_an_object
 def refuse_some_columns_as_an_object(declaration):
     """Refuse a question that asks for some columns and for your own model at once, naming both words
     (declaration refuse_some_columns_as_an_object)."""
@@ -299,6 +320,8 @@ def refuse_some_columns_as_an_object(declaration):
     return _COLUMNS_AS_OBJECT[asked_for_part and declaration["shaping"] == "objects"](declaration)
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::travels_together -> feature=specs/features/honest-persist.feature::travels_together answers whether these writes have to land together -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: travels_together
 def travels_together(declaration):
     """Answer whether these writes have to land together (declaration travels_together): one row is a
     deposit and a ticket, several rows handed to one call are a transaction."""
@@ -309,6 +332,8 @@ def travels_together(declaration):
 _a_write_is_deferrable = lambda _declaration: NOTHING
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_a_read_cannot_be_deposited -> feature=specs/features/honest-persist.feature::_a_read_cannot_be_deposited refuses a reading word at the deposit door and names query_ask -> test=python/honest-persist/conformance/probe_refuse_a_read_da46ccb298df8dd6ec1a.py::probe_persist_named_read
+# hd: _a_read_cannot_be_deposited
 def _a_read_cannot_be_deposited(declaration):
     word = declaration["wanted"]
     return refused(
@@ -323,6 +348,8 @@ def _a_read_cannot_be_deposited(declaration):
 _WRITE_OR_READ = {True: _a_write_is_deferrable, False: _a_read_cannot_be_deposited}
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::refuse_a_read -> feature=specs/features/honest-persist.feature::refuse_a_read refuses a reading word and passes a write -> test=python/honest-persist/conformance/probe_refuse_a_read_da46ccb298df8dd6ec1a.py::probe_persist_named_read
+# hd: refuse_a_read
 def refuse_a_read(declaration):
     """Refuse a declaration whose asking word is a reading rather than a writing, so the asynchronous
     deposit door stays write-only (declaration refuse_a_read, spec 8.6). A writing word passes as NOTHING;
@@ -379,6 +406,8 @@ _WRITE_SHAPES = {word: _not_a_read for word in WRITINGS}
 _ANSWER_SHAPE = {**_BY_READING_WORD, **_WRITE_SHAPES}
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::answer_from_rows -> feature=specs/features/honest-persist.feature::answer_from_rows shapes driver rows the way the caller asked -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: answer_from_rows
 def answer_from_rows(model, rows, declaration):
     """Shape driver rows the way the caller asked (declaration answer_from_rows): your own objects, plain
     rows, a number, true or false, or NOTHING."""
@@ -394,6 +423,8 @@ _the_failure_it_carries = lambda receipt: receipt["failure"]
 _FROM_RECEIPT = {True: _how_many_rows_it_touched, False: _the_failure_it_carries}
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::answer_from_receipt -> feature=specs/features/honest-persist.feature::answer_from_receipt turns what the drainer did into the count a caller reads -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_pure
+# hd: answer_from_receipt
 def answer_from_receipt(receipt):
     """Turn what the drainer did into the count a caller reads (declaration answer_from_receipt); a
     not-ok receipt surfaces the Fault it carries."""
@@ -401,6 +432,8 @@ def answer_from_receipt(receipt):
 
 
 # --- join_between: the join the foreign key already declared (declaration join_between) ---------------
+# inherits: hd=python/honest-persist/honest-persist.hd::_keys_declared_by -> feature=specs/features/honest-persist.feature::_keys_declared_by lists sorted foreign key pairs whose referenced column exists -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_shapers
+# hd: _keys_declared_by
 def _keys_declared_by(pointing, pointed_at):
     over_there = {column["name"] for column in pointed_at["columns"]}
     return sorted(
@@ -419,6 +452,8 @@ _keys_between = lambda near, far: _keys_declared_by(near, far) + [
 ]
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_the_key_declared -> feature=specs/features/honest-persist.feature::_the_key_declared shapes the first declared key pair into the join with the supplied condition -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_shapers
+# hd: _the_key_declared
 def _the_key_declared(keys, _near, far, condition):
     by_column, to_column = keys[0]
     return {"model": far["table"], "by_column": by_column, "to_column": to_column, "condition": condition}
@@ -435,6 +470,8 @@ _no_key_joins_them = lambda _keys, near, far, _condition: refused(
 _JOIN_ANSWER = {True: _the_key_declared, False: _no_key_joins_them}
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::join_between -> feature=specs/features/honest-persist.feature::join_between works out the join from the foreign key the model already declared -> test=python/honest-persist/conformance/laws_hp.py::_probe_query_shapers
+# hd: join_between
 def join_between(near, far, condition):
     """Work out the join from the foreign key the model already declared (declaration join_between)."""
     keys = _keys_between(near, far)

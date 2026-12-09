@@ -32,6 +32,13 @@ import secrets
 import sqlite3
 import tempfile
 
+from probe_refuse_undeclared_columns_5aa2f25b18e3dc148e19 import probe_inbound_undeclared_assignment
+from probe_condition_from_narrowing_76442bc7e6254a981c6e import probe_singleton_unknown_operator
+from probe_answer_from_rows_117660ae57e407ed191e import probe_persist_largest_result
+from probe_answer_from_rows_88b0f522739d5ff18f40 import probe_persist_page_rows
+from probe_condition_from_narrowing_5726b299db1e519abdcb import probe_persist_all_operators
+from probe_join_between_ab1c6a50bb51bc12e946 import probe_persist_no_join_detail
+from probe_refuse_a_read_da46ccb298df8dd6ec1a import probe_persist_named_read
 import honest_persist as hp
 from fragments.probe_channel_push_bootstraps_schema import probe_channel_push_bootstraps_schema
 from fragments.probe_query_run_statement_zero_rows import probe_query_run_statement_zero_rows
@@ -3825,6 +3832,13 @@ _PROBES = [
     _probe_query_read_edges,
     _probe_inspect_edges,
     _probe_query_write_paths,
+    probe_inbound_undeclared_assignment,
+    probe_singleton_unknown_operator,
+    probe_persist_named_read,
+    probe_persist_no_join_detail,
+    probe_persist_all_operators,
+    probe_persist_page_rows,
+    probe_persist_largest_result,
     _probe_shutdown_push,
     _probe_retry_outcomes,
     _probe_replication_orchestration,
