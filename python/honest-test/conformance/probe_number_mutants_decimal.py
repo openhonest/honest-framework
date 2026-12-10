@@ -3,7 +3,7 @@
 from tree_sitter import Point
 
 from honest_test import parse_source
-from honest_test.analyze import _number_mutants
+from honest_test.analyze import _number_mutants, read_numeric_inventory
 
 _SOURCE = '000\n-1_000\n'
 _EXPECTED = [
@@ -39,7 +39,8 @@ _EXPECTED = [
 
 
 def run() -> list[str]:
-    actual = _number_mutants(parse_source(_SOURCE))
+    root = parse_source(_SOURCE)
+    actual = _number_mutants(root, read_numeric_inventory(root))
     if actual != _EXPECTED:
         return [f"expected {_EXPECTED!r}, got {actual!r}"]
     return []

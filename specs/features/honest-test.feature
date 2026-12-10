@@ -1101,7 +1101,7 @@ Feature: honest-test — generated, one scenario per function (61 total)
   Scenario: _boolean_mutants removes parsed negation and negates complete condition fields
     Then it removes a parsed not token and groups the complete predicate when adding negation
 
-  Scenario: _integer_value decodes Python integer-token spelling
+  Scenario: read_numeric_inventory decodes Python integer-token spelling
     Then it applies the token's numeric base and keeps underscores as digit separators
 
   Scenario: _literal_key resolves comparable literal key values
@@ -1548,3 +1548,11 @@ Feature: honest-test — generated, one scenario per function (61 total)
 
   Scenario: _stop_mutation_group requires the pinned leader and only zombie group members
     Then cleanup accepts a refused signal only if the table proves that the group has no live members
+
+
+  # hd: python/honest-test/honest-test.hd::read_numeric_inventory
+  Scenario: read_numeric_inventory refuses a host decode or shifted rendering failure
+    Given a parseable numeric token that the interpreter refuses to decode or render
+    When mutation generation reads the numeric inventory through the interpreter boundary
+    Then the generator returns the whole-source fault with the exact token and byte span
+    And the CLI reports its problem and remedy before producing a coverage report

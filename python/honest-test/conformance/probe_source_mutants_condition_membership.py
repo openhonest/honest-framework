@@ -3,7 +3,7 @@
 """Every mutation changes one site while preserving both operands and all other lines."""
 
 from honest_parse import parse
-from honest_test.analyze import source_mutants
+from honest_test.analyze import read_numeric_inventory, source_mutants
 
 _SOURCE = b"left = a and b\nright = c or d\nfirst = p in group\nsecond = q in other\n"
 _CONDITIONS = [
@@ -26,7 +26,7 @@ def _splice_if_original_matches(source, mutant):
 
 def probe_source_mutants_condition_membership():
     tree = parse(_SOURCE, "python")
-    mutations = source_mutants(tree.root_node)
+    mutations = source_mutants(tree.root_node, read_numeric_inventory(tree.root_node))
     if not isinstance(mutations, list):
         return [f"source_mutants returned {mutations!r}, expected mutation records"]
 

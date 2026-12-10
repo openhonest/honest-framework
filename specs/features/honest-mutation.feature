@@ -3783,3 +3783,11 @@ Feature: honest-mutation, the mutation gate harness
     When build_inventory verifies the candidates against the source snapshot
     Then only the exact bytes at the range are changed
     And missing, invalid, or mismatched ranges supply no job
+
+
+  # hd: python/honest-mutation/honest-mutation.hd::schedule_report
+  Scenario: schedule_report publishes an incomplete numeric generation refusal
+    Given a source with a numeric conversion refused by the interpreter
+    When schedule_report runs with an evidence request
+    Then it fails before the baseline and publishes the numeric stage as the incomplete cause
+    And neither a candidate observation nor a parse failure is reported for that source

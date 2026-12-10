@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import honest_test
 from honest_test import mutate_source, parse_source
 from _cleanup_control import run_mutant_suite, run_suite
-from honest_test.analyze import _literal_key, _unique_edits
+from honest_test.analyze import _literal_key, _unique_edits, read_numeric_inventory
 from honest_test.mutation_spans import apply_verified_mutation, build_mutation_span_index
 
 
@@ -171,9 +171,11 @@ def probe_sibling_keys():
         'name': [],
     }
     for text, wanted in examples.items():
-        node = parse_source(text).named_children[0].named_children[0]
-        if _literal_key(node) != wanted:
-            return [f"incorrect static literal evidence for {text!r}: {_literal_key(node)!r}"]
+        root = parse_source(text)
+        node = root.named_children[0].named_children[0]
+        actual = _literal_key(node, read_numeric_inventory(root))
+        if actual != wanted:
+            return [f"incorrect static literal evidence for {text!r}: {actual!r}"]
     return []
 
 

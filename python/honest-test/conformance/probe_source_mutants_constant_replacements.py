@@ -3,7 +3,7 @@
 """Each constant replacement spans exactly one literal."""
 
 from honest_parse import parse
-from honest_test.analyze import source_mutants
+from honest_test.analyze import read_numeric_inventory, source_mutants
 
 from probe_source_mutants_condition_membership import _splice_if_original_matches
 
@@ -19,7 +19,7 @@ _CASES = [
 
 def probe_source_mutants_constant_replacements():
     tree = parse(_SOURCE, "python")
-    mutations = source_mutants(tree.root_node)
+    mutations = source_mutants(tree.root_node, read_numeric_inventory(tree.root_node))
     if not isinstance(mutations, list):
         return [f"source_mutants returned {mutations!r}, expected mutation records"]
 

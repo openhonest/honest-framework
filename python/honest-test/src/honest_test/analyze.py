@@ -77,31 +77,48 @@ def resolve_supplied_config(table):
     return {name: _entry(config) for name, config in predicates.items()}
 
 
+# inherits: hd=python/honest-test/honest-test.hd::read_numeric_inventory -> feature=specs/features/honest-test.feature::read_numeric_inventory refuses a host decode or shifted rendering failure -> test=python/honest-test/conformance/probe_numeric_generation_refusal.py::probe_numeric_generation_refusal
+# hd: read_numeric_inventory
+def read_numeric_inventory(root):
+    inventory = {}
+    match root.has_error:
+        case True:
+            return inventory
+
+    nodes = filter(lambda node: node.type in {"integer", "float"}, walk(root))
+    tokens = ((node, node.text.decode("utf-8")) for node in nodes)
+    for node, token in filter(lambda pair: not pair[1].endswith(("j", "J")), tokens):
+        integer = node.type == "integer"
+        base = _choose(token[:2].lower() in ("0x", "0o", "0b"), 0, 10)
+        cause = "numeric_decode_refused"
+        try:
+            value = _pick(integer, lambda: int(token, base), lambda: float(token))
+            shifts = (value - 1, value + 1)
+            eligible = _choose(integer, shifts, filter(lambda shifted: math.isfinite(shifted) and shifted != value, shifts))
+            cause = "numeric_render_refused"
+            replacements = [_choose(shifted < 0, f"({shifted})", str(shifted)) for shifted in eligible]
+        except (ValueError, OverflowError):
+            return {
+                "numeric_cause": cause,
+                "problem": f"Python {cause} at UTF-8 bytes {node.start_byte}:{node.end_byte} for {token!r}",
+                "remedy": "Use a numeric literal whose value and shifts the Python interpreter can convert.",
+            }
+        inventory[node.start_byte] = {"value": value, "replacements": replacements}
+    return inventory
+
+
 # inherits: hd=python/honest-test/honest-test.hd::_number_mutants -> feature=specs/features/honest-test.feature::_number_mutants shifts hexadecimal octal and binary tokens -> test=python/honest-test/conformance/probe_number_mutants_bases.py::run
 # inherits: hd=python/honest-test/honest-test.hd::_number_mutants -> feature=specs/features/honest-test.feature::_number_mutants keeps decimal token spans separate from unary signs -> test=python/honest-test/conformance/probe_number_mutants_decimal.py::run
 # inherits: hd=python/honest-test/honest-test.hd::_number_mutants -> feature=specs/features/honest-test.feature::_number_mutants skips imaginary tokens and preserves integer order -> test=python/honest-test/conformance/probe_number_mutants_imaginary.py::run
 # inherits: hd=python/honest-test/honest-test.hd::_number_mutants -> feature=specs/features/honest-test.feature::_number_mutants preserves precedence and emits both meaningful real shifts -> test=python/honest-test/conformance/probe_operator_families.py::probe_number_directions
 # hd: _number_mutants
-def _number_mutants(root):
+def _number_mutants(root, numbers):
     """Emit lower and upper neighbors of each finite real numeric token."""
-    numbers = filter(lambda node: node.type in {"integer", "float"}, walk(root))
-    tokens = ((node, node.text.decode("utf-8")) for node in numbers)
-    mutants = []
-    for node, token in filter(lambda pair: not pair[1].endswith(("j", "J")), tokens):
-        value = _pick(node.type == "integer", lambda: _integer_value(token), lambda: float(token))
-        shifts = (value - 1, value + 1)
-        eligible = _choose(node.type == "integer", shifts, filter(lambda shifted: math.isfinite(shifted) and shifted != value, shifts))
-        for shifted in eligible:
-            replacement = _choose(shifted < 0, f"({shifted})", str(shifted))
-            mutants.append(_mutant(node, "number_shift", replacement))
-    return mutants
-
-
-# inherits: hd=python/honest-test/honest-test.hd::_integer_value -> feature=specs/features/honest-test.feature::_integer_value decodes Python integer-token spelling -> test=python/honest-test/conformance/probe_number_mutants_bases.py::run
-# hd: _integer_value
-def _integer_value(token):
-    base = _choose(token[:2].lower() in ("0x", "0o", "0b"), 0, 10)
-    return int(token, base)
+    return [
+        _mutant(node, "number_shift", replacement)
+        for node in filter(lambda item: item.start_byte in numbers and item.type in {"integer", "float"}, walk(root))
+        for replacement in numbers[node.start_byte]["replacements"]
+    ]
 
 
 # inherits: hd=python/honest-test/honest-test.hd::_boolean_mutants -> feature=specs/features/honest-test.feature::_boolean_mutants flips only operator tokens in source order -> test=python/honest-test/conformance/probe_boolean_mutants_operator_tokens.py::probe_boolean_mutants_operator_tokens
@@ -247,13 +264,13 @@ def _removal_mutants(root):
 
 # inherits: hd=python/honest-test/honest-test.hd::_sibling_key_mutants -> feature=specs/features/honest-test.feature::_sibling_key_mutants swaps only unequal keys belonging to the same dictionary -> test=python/honest-test/conformance/probe_operator_families.py::probe_sibling_keys
 # hd: _sibling_key_mutants
-def _sibling_key_mutants(root):
+def _sibling_key_mutants(root, numbers):
     """Swap unequal statically comparable keys without changing their values."""
     changes = []
     for dictionary in filter(lambda node: node.type == "dictionary", walk(root)):
         pairs = filter(lambda child: child.type == "pair", dictionary.named_children)
         nodes = (child.child_by_field_name("key") for child in pairs)
-        resolved = ((node, _literal_key(node)) for node in nodes)
+        resolved = ((node, _literal_key(node, numbers)) for node in nodes)
         keys = [(node, value) for node, [value] in filter(lambda pair: bool(pair[1]), resolved)]
         for site, value in keys:
             for sibling, _ in filter(lambda pair: value != pair[1], keys):
@@ -263,16 +280,15 @@ def _sibling_key_mutants(root):
 
 # inherits: hd=python/honest-test/honest-test.hd::_literal_key -> feature=specs/features/honest-test.feature::_literal_key resolves comparable literal key values -> test=python/honest-test/conformance/probe_operator_families.py::probe_sibling_keys
 # hd: _literal_key
-def _literal_key(node):
+def _literal_key(node, numbers):
     """Distinguish a recognized literal carrying None from an unknown key."""
     match node.type:
         case "integer" | "float":
-            token = node.text.decode("utf-8")
-            match token.endswith(("j", "J")):
-                case True:
-                    return []
-            value = _pick(node.type == "integer", lambda: _integer_value(token), lambda: float(token))
-            return [value]
+            return _pick(
+                node.start_byte in numbers,
+                lambda: [numbers[node.start_byte]["value"]],
+                lambda: [],
+            )
         case "true":
             return [True]
         case "false":
@@ -314,7 +330,7 @@ def _unique_edits(changes):
 # inherits: hd=python/honest-test/honest-test.hd::source_mutants -> feature=specs/features/honest-test.feature::source_mutants returns a fault for an unparseable root -> test=python/honest-test/conformance/probe_source_mutants_malformed.py::probe_source_mutants_malformed
 # inherits: hd=python/honest-test/honest-test.hd::source_mutants -> feature=specs/features/honest-test.feature::source_mutants enumerates the declared mechanical changes -> test=python/honest-test/conformance/probe_source_mutants_mechanical.py::probe_source_mutants_mechanical
 # hd: source_mutants
-def source_mutants(root):
+def source_mutants(root, numbers):
     """Generate the mechanical mutants of a parsed Python root, or return its parse fault."""
     # inherits: hd=python/honest-test/honest-test.hd::_comparison_mutants -> feature=specs/features/honest-test.feature::_comparison_mutants swaps parsed comparison tokens at their original spans -> test=python/honest-test/conformance/probe_source_mutants_mechanical.py::probe_source_mutants_mechanical
     # hd: _comparison_mutants
@@ -332,11 +348,11 @@ def source_mutants(root):
 
     # inherits: hd=python/honest-test/honest-test.hd::_all_mutants -> feature=specs/features/honest-test.feature::_all_mutants composes the seven operator families in their defined order -> test=python/honest-test/conformance/probe_mutate_source.py::probe_mutate_source
     # hd: _all_mutants
-    def _all_mutants(root):
+    def _all_mutants(root, evidence):
         return _unique_edits(
-            _comparison_mutants(root) + _number_mutants(root) + _boolean_mutants(root)
+            _comparison_mutants(root) + _number_mutants(root, evidence) + _boolean_mutants(root)
             + _constant_mutants(root) + _result_mutants(root) + _removal_mutants(root)
-            + _membership_mutants(root) + _sibling_key_mutants(root)
+            + _membership_mutants(root) + _sibling_key_mutants(root, evidence)
         )
 
     return _pick(
@@ -345,7 +361,7 @@ def source_mutants(root):
             "problem": "the module source handed to the mutation engine does not parse",
             "remedy": "fix the source so tree-sitter can parse it, then regenerate the mutants",
         },
-        lambda: _all_mutants(root),
+        lambda: _pick("numeric_cause" in numbers, lambda: numbers, lambda: _all_mutants(root, numbers)),
     )
 
 
@@ -354,7 +370,8 @@ def source_mutants(root):
 # hd: run_source_mutation
 def run_source_mutation(source):
     """Read the Python root and return its mutation findings."""
-    return source_mutants(parse_source(source))
+    root = parse_source(source)
+    return source_mutants(root, read_numeric_inventory(root))
 
 
 # inherits: hd=python/honest-test/honest-test.hd::mutate_source -> feature=specs/features/honest-test.feature::mutate_source generates every mechanical mutant of the source -> test=python/honest-test/conformance/probe_mutate_source.py::probe_mutate_source

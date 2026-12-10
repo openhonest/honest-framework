@@ -20,7 +20,7 @@ module honest-mutation-report
   set baseline_outcomes = { "passed", "failed", "undecided" }
   vocabulary BaselineOutcome = { baseline_outcomes }
 
-  set incomplete_causes = { "baseline_failed", "baseline_undecided", "inventory_unavailable", "interrupted", "inputs_changed", "harness_fault", "artifact_identity_unverified" : "a required parser binary could not be identified; missing evidence, not a fault" }
+  set incomplete_causes = { "baseline_failed", "baseline_undecided", "inventory_unavailable", "numeric_decode_refused", "numeric_render_refused", "interrupted", "inputs_changed", "harness_fault", "artifact_identity_unverified" : "a required parser binary could not be identified; missing evidence, not a fault" }
   vocabulary IncompleteCause = { incomplete_causes }
 
   set observations = { "caught", "survived", "undecided", "unspliced", "not_run" }
@@ -159,7 +159,7 @@ module honest-mutation-report
   } note "law is the failing law of section 9.6, set only for caught. One generated change as the host saw it, including a change it never applied or never started. change_kind is honest-test's own word. location, original and replacement are exactly what the generator emitted, NOTHING for a value it did not emit. They and label can hold source text: they are used to compute digests and to match approvals and are never encoded. span is set only when the host verified that range against the source bytes. It is NOTHING otherwise, and the host never estimates one. caught means the suite itself failed on the changed source, including while loading it. A harness fault is undecided with harness_fault, never caught. cause is set only for undecided and unspliced."
 
   type RunCapture = {
-    baseline: BaselineOutcome
+    baseline: BaselineOutcome | NOTHING
     changes: list<ObservedChange>
     gate_status: int
     stopped: IncompleteCause | NOTHING

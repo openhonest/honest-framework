@@ -32,7 +32,7 @@ _MAY_BE_ABSENT = frozenset({"law"})
 _DOCUMENT = {
     "format": {"major": _INT, "minor": _INT},
     "complete": _BOOL,
-    "incomplete_cause": ("maybe", ("word", ("baseline_failed", "baseline_undecided", "inventory_unavailable", "interrupted", "inputs_changed", "harness_fault", "artifact_identity_unverified"))),
+    "incomplete_cause": ("maybe", ("word", ("baseline_failed", "baseline_undecided", "inventory_unavailable", "numeric_decode_refused", "numeric_render_refused", "interrupted", "inputs_changed", "harness_fault", "artifact_identity_unverified"))),
     "baseline": ("maybe", ("word", ("passed", "failed", "undecided"))),
     "module": _STR,
     "only": ("maybe", _STR),

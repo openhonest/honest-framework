@@ -25,7 +25,7 @@ from honest_type.chains import chain_meta, is_chain, is_link, link_meta
 from honest_type.state_machine import transition
 
 from honest_test._util import _choose, _pick, _read_or
-from honest_test.analyze import classify_mutant_result, parse_source, resolve_supplied_config, source_mutants
+from honest_test.analyze import classify_mutant_result, parse_source, read_numeric_inventory, resolve_supplied_config, source_mutants
 from honest_test.generate import adversarial_neighbors, enumerate_sets, enumerate_test_cases
 from honest_test.honesty import (
     body_findings,
@@ -542,7 +542,7 @@ def run_suite(src_dir):
     # inherits: hd=python/honest-test/honest-test.hd::_first_fault -> feature=specs/features/honest-test.feature::_first_fault finds the first source diagnostic in input order -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
     # hd: _first_fault
     def _first_fault(sources):
-        return next(filter(lambda pair: _is_fault(pair[1]), sources), None)
+        return min(filter(lambda pair: _is_fault(pair[1]), sources), key=lambda pair: "numeric_cause" in pair[1], default=None)
 
     # inherits: hd=python/honest-test/honest-test.hd::_vocab_coverage -> feature=specs/features/honest-test.feature::_vocab_coverage computes coverage for each live vocabulary -> test=python/honest-test/conformance/probe_run_suite_cwu.py::probe_run_suite_cwu
     # hd: _vocab_coverage
@@ -721,7 +721,7 @@ def run_suite(src_dir):
             return invalid_bounds
     texts = [read_source(str(path)) for path in sorted(Path(src_dir).glob("*.py"))]
     roots = [parse_source(text) for text in texts]
-    sources_and_mutants = [(text, source_mutants(root)) for text, root in zip(texts, roots)]
+    sources_and_mutants = [(text, source_mutants(root, read_numeric_inventory(root))) for text, root in zip(texts, roots)]
     fault = _first_fault(sources_and_mutants)
     outcomes = _pick(
         fault is not None,

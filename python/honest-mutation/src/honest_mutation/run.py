@@ -226,7 +226,15 @@ def schedule_report(argv, root, bounds, workers, search_path, server_program, ru
                         break
                 module, _, only = selector.partition(":")
                 sources = read_sources(root, module, only or None)
-                inventory = build_inventory(sources, read_changes(sources))
+                parsed = read_changes(sources)
+                match parsed:
+                    case {"unit": unit, "refusal": refusal}:
+                        print_refusal(parsed)
+                        return end_session(session, {
+                            "baseline": None, "changes": [], "gate_status": 1,
+                            "stopped": refusal["numeric_cause"], "unparsed": [unit],
+                        })
+                inventory = build_inventory(sources, parsed)
                 declared = read_set_aside(root, module)
                 match declared:
                     case None:
@@ -608,7 +616,11 @@ def open_session(argv, root, bounds):
 # inherits: hd=python/honest-mutation/honest-mutation.hd::print_refusal -> feature=specs/features/honest-mutation.feature::print_refusal writes the one diagnostic of an invalid request to stderr -> test=python/honest-mutation/conformance/probe_print_refusal_line.py::probe_print_refusal_line
 # hd: print_refusal
 def print_refusal(fault):
-    line = f"mutate: report not written: {fault['problem']}: {fault['remedy']}\n"
+    match fault:
+        case {"unit": unit, "refusal": refusal}:
+            line = f"mutate: {unit}: {refusal['problem']}: {refusal['remedy']}\n"
+        case _:
+            line = f"mutate: report not written: {fault['problem']}: {fault['remedy']}\n"
     match sys.stderr:
         case None:
             pass
@@ -662,6 +674,8 @@ def read_changes(sources):
     for source in sources:
         unit = source["unit"]
         match mutate_source(source["text"]):
+            case {"numeric_cause": _} as refusal:
+                return {"unit": unit, "refusal": refusal}
             case {"problem": _}:
                 unparsed.append(unit)
             case found:

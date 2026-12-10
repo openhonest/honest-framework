@@ -5,9 +5,9 @@
 
 def probe_source_mutants_mechanical():
     try:
-        from honest_test.analyze import source_mutants
+        from honest_test.analyze import read_numeric_inventory, source_mutants
     except ImportError as exc:
-        return [f"cannot import source_mutants: {exc}"]
+        return [f"cannot import read_numeric_inventory, source_mutants: {exc}"]
 
     from honest_parse import parse
 
@@ -15,7 +15,7 @@ def probe_source_mutants_mechanical():
         b"left < right\nleft <= right\nleft > right\nleft >= right\nleft == right\nleft != right\n",
         "python",
     )
-    actual = source_mutants(tree.root_node)
+    actual = source_mutants(tree.root_node, read_numeric_inventory(tree.root_node))
     line_starts = (0, 13, 27, 40, 54, 68)
     expected = [
         {
