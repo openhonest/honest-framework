@@ -430,9 +430,9 @@ EscalationRule = {
 
 ## 6. The Supervisor
 
-The supervisor is a pure function. It takes a message and the routing table, produces a delivery plan, and executes it. It has no memory between invocations. It is stateless.
+The supervisor is a pure function. It takes a message and the routing table and produces a delivery plan. The send orchestrator executes the plan. It has no memory between invocations. It is stateless.
 
-In unit 1, `supervise` returns a `DeliveryPlan` and declares no Fault arm: the match is assumed non-empty, so there is nothing for it to fault on. The `alert.no_route` Fault arm (the empty-match case below) arrives in a later unit that adds no-route handling; until then `supervise`'s return type is `DeliveryPlan` alone.
+In unit 1, `supervise` returns a `DeliveryPlan` and declares no Fault arm: the match is assumed non-empty, so there is nothing for it to fault on. The `alert.no_route` Fault arm is planned for a later unit. The current `supervise` returns a `DeliveryPlan`, which can contain an empty delivery list.
 
 ### 6.1 Supervisor Algorithm
 
@@ -445,54 +445,38 @@ FUNCTION supervise(message, routing_table):
 
     routes ← SORT routes BY priority ASC
 
-    IF routes is empty:
-        // A fault, not a quiet success: the orchestrator decides whether to raise it or log it.
-        RETURN err({
-            code:     "alert.no_route",
-            category: "server",
-            message:  "No route delivers message type " + message.message_type
-                      + "; add an AlertRoute whose message_type matches it",
-            results:  [],
-            detail:   { message_type: message.message_type },
-        })
+    FOR EACH route IN routes:
+        FOR EACH channel_config IN route.channels:
+            ADD pending delivery using channel_config.recipient_spec or message.recipient
+            SET deliver_at to message.sent_at plus the configured delay, or message.sent_at if absent
+    RETURN { deliveries: planned deliveries in route and channel order }
 
-    delivery_results ← []
+FUNCTION run_send(message_type, recipient, payload, opts, context, conn):
+    // Pull the ID, timestamp and registered type, then validate the assembled message.
+    message ← build and validate the message from the send inputs
+    IF is_fault(message): RETURN message
+    routes ← await read_routes(message_type, conn)
+    plan ← supervise(message, routes)
 
     // Acquire the one owned send transaction before the first write. A refusal writes nothing,
     // commits nothing, rolls back nothing, and leaves any caller transaction as it was.
     acquired ← await begin_send(conn)
-    IF is_transaction_active(acquired):
-        RETURN alerts_fault(code="transaction_active", category="client",
+    IF acquired.answer = "active":
+        RETURN alerts_fault(code="transaction_active", message="The connection already has an active transaction", category="client",
                             detail={ "message_id": message.message_id })
-    IF is_transaction_unavailable(acquired):
-        RETURN alerts_fault(code="transaction_unavailable", category="server",
+    IF acquired.answer = "unavailable":
+        RETURN alerts_fault(code="transaction_unavailable", message="The send transaction could not be acquired", category="server",
                             detail={ "message_id": message.message_id, "detail": acquired.detail })
 
-    FOR EACH route IN routes:
-        FOR EACH channel_config IN route.channels:
-            // Resolve recipient
-            recipient ← channel_config.recipient_spec OR message.recipient
-
-            // Build delivery record
-            delivery ← {
-                "message_id":    message.message_id,
-                "route_id":      route.route_id,
-                "channel":       channel_config.channel,
-                "recipient":     recipient,
-                "deliver_at":    now() + channel_config.delay_seconds,
-                "status":        "pending",
-            }
-
-            // Write the delivery row. write_delivery catches a database error at its own
-            // boundary and reports its outcome by value; it never raises.
-            written ← await write_delivery(delivery, conn)
-            IF is_delivery_write_failed(written):
-                rolled ← await rollback_send(conn)
-                RETURN with_rollback_outcome(
-                    alerts_fault(code="delivery_write_failed", category="server",
-                                 detail={ "message_id": message.message_id, "detail": written.detail }),
-                    rolled)
-            delivery_results.APPEND(written)
+    FOR EACH delivery IN plan.deliveries:
+        written ← await write_delivery(delivery, conn)
+        IF is_failed_arm(written):
+            rolled ← await rollback_send(conn)
+            RETURN with_rollback_outcome(
+                alerts_fault(code="delivery_write_failed", message="Delivery write failed",
+                             category="server",
+                             detail={ "message_id": message.message_id, "detail": written.detail }),
+                rolled)
 
     // Append alert.sent on the SAME connection WITHOUT committing, so the delivery rows and
     // the event share the one transaction run_send owns (honest-observe.append_in_transaction,
@@ -511,7 +495,7 @@ FUNCTION supervise(message, routing_table):
         // carry honest-observe's own code and detail (including a sequence_read stage marker)
         // so the read-stage cause is not lost at the seam
         RETURN with_rollback_outcome(
-            alerts_fault(code="append_failed", category="server",
+            alerts_fault(code="append_failed", message="The alert.sent append failed", category="server",
                          detail={ "message_id":    message.message_id,
                                   "observe":        appended.code,
                                   "observe_detail": appended.detail }),
@@ -519,18 +503,18 @@ FUNCTION supervise(message, routing_table):
 
     // run_send owns the commit, through a thin terminus that reports its outcome by value.
     committed ← await commit_send(conn)
-    IF is_commit_failed(committed):
+    IF is_failed_arm(committed):
         // end the owned transaction, then return the Fault by value, never a raise
         rolled ← await rollback_send(conn)
         RETURN with_rollback_outcome(
-            alerts_fault(code="commit_failed", category="server",
+            alerts_fault(code="commit_failed", message="The send commit failed", category="server",
                          detail={ "message_id": message.message_id, "detail": committed.detail }),
             rolled)
 
-    RETURN ok({ delivered: len(delivery_results) })
+    RETURN { delivered: len(plan.deliveries) }
 ```
 
-`supervise` is the pure function above: it reads the routing table and the message and returns a delivery plan or a Fault, writing nothing. The orchestrator `run_send` performs the writes, and it performs them atomically. `run_send` owns one transaction on the caller's connection: it acquires that transaction before its first write, writes the delivery rows, appends the `alert.sent` event on that same connection through honest-observe's `append_in_transaction` (section 3.3), which writes without committing, and commits once. The rows and the event commit together or roll back together, and on a Fault from either step `run_send` rolls back and returns the Fault. The event log and the alerts tables live in the same database, which is what makes one transaction across both possible. `alert.sent` is the read-path source of truth for the mailbox, not telemetry, so its append must share the fate of the delivery rows.
+`supervise` is the pure function above: it reads the routing table and the message and returns a delivery plan without writing anything. The orchestrator `run_send` performs the writes, and it performs them atomically. `run_send` owns one transaction on the caller's connection: it acquires that transaction before its first write, writes the delivery rows, appends the `alert.sent` event on that same connection through honest-observe's `append_in_transaction` (section 3.3), which writes without committing, and commits once. The rows and the event commit together or roll back together, and on a Fault from either step `run_send` rolls back and returns the Fault. The event log and the alerts tables live in the same database, which is what makes one transaction across both possible. `alert.sent` is the read-path source of truth for the mailbox, not telemetry, so its append must share the fate of the delivery rows.
 
 `conn` is a standard DB-API connection (PEP 249): the alerts-owned tables and the event log are reached through the same `conn`, and `run_send` writes the delivery rows then appends `alert.sent` on that one `conn` through `append_in_transaction` (which does not commit), then `run_send` commits once, so the two writes land together or not at all. A write that fails before the single commit, or a Fault from the append, leaves nothing committed: `run_send` rolls back and returns a Fault. The conformance tests exercise this against a real in-memory SQLite connection, both the clean path (one commit, rows and `alert.sent` both present) and the failed-append path (nothing committed, a Fault returned).
 
@@ -664,7 +648,7 @@ State transitions produce events in honest-observe: `alert.delivered`, `alert.re
 The primary send function. Fire and forget (with respect to the sender).
 
 ```
-send(message_type, recipient, payload, opts, context) → Result
+send(message_type, recipient, payload, opts, context, conn) → SendResult | Fault
 ```
 
 `opts` is a closed bag of the `Message` fields the caller controls that are not already supplied by the explicit parameters. Every key it may carry is named below, with its type and allowed values drawn from the `Message` schema (section 3.1) and its sub-schemas. `opts` carries no other keys.
@@ -683,7 +667,12 @@ send(message_type, recipient, payload, opts, context) → Result
 
 `message_id`, `sender`, `sent_at`, `reply_required`, and `resume_token` are never passed in `opts`. `message_id` and `sent_at` are generated at send time, `sender` is taken from `context`, and `reply_required` with `resume_token` are set by the door that was called: `send()` leaves `reply_required` False, and `send_and_wait()` sets it True and generates the `resume_token` (section 8.3).
 
+Register `order.placed` with version `"v1"` before calling this link. The host supplies `alerts_conn`, and the manifest includes the sender in `sender`.
+
 ```python
+import honest_alerts
+from honest_type import is_fault, link
+
 @link(accepts=order_vocab, emits=order_vocab, boundary=True)
 async def notify_order_placed(manifest):
     result = await honest_alerts.send(
@@ -695,13 +684,15 @@ async def notify_order_placed(manifest):
             "currency":    manifest["currency"],
         },
         opts = {
+            "message_version": "v1",
             "dom_surface":  "toast",
             "termination":  { "condition": "ttl", "ttl_seconds": 10 },
             "ack_scope":    "session",
         },
         context = manifest,
+        conn = alerts_conn,
     )
-    RETURN ok(manifest)
+    return result if is_fault(result) else manifest
 ```
 
 ### 8.2 send_and_wait()
