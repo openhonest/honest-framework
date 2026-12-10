@@ -8,24 +8,28 @@ from honest_test.analyze import _number_mutants
 _SOURCE = '000\n-1_000\n'
 _EXPECTED = [
     {
+        "span": {"start_byte": 0, "end_byte": 3},
         "location": f"{Point(0, 0)}-{Point(0, 3)}",
         "change_kind": "number_shift",
         "original": '000',
         "replacement": '(-1)',
     },
     {
+        "span": {"start_byte": 0, "end_byte": 3},
         "location": f"{Point(0, 0)}-{Point(0, 3)}",
         "change_kind": "number_shift",
         "original": '000',
         "replacement": '1',
     },
     {
+        "span": {"start_byte": 5, "end_byte": 10},
         "location": f"{Point(1, 1)}-{Point(1, 6)}",
         "change_kind": "number_shift",
         "original": '1_000',
         "replacement": '999',
     },
     {
+        "span": {"start_byte": 5, "end_byte": 10},
         "location": f"{Point(1, 1)}-{Point(1, 6)}",
         "change_kind": "number_shift",
         "original": '1_000',

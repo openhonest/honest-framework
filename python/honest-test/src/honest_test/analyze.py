@@ -24,7 +24,7 @@ _SWAP = {"<": "<=", ">": ">=", "==": "!=", "<=": "<", ">=": ">", "!=": "=="}
 _CONSTANTS = {"0": "1", "1": "0", "True": "False", "False": "True"}
 
 _location = lambda node: f"{node.start_point}-{node.end_point}"
-_mutant = lambda node, change_kind, replacement: {"location": _location(node), "change_kind": change_kind, "original": node.text.decode("utf-8"), "replacement": replacement}
+_mutant = lambda node, change_kind, replacement: {"span": {"start_byte": node.start_byte, "end_byte": node.end_byte}, "location": _location(node), "change_kind": change_kind, "original": node.text.decode("utf-8"), "replacement": replacement}
 
 
 # inherits: hd=python/honest-test/honest-test.hd::parse_source -> feature=specs/features/honest-test.feature::parse_source returns a recovered Python root for malformed source -> test=python/honest-test/conformance/probe_parse_source_recovery.py::probe_parse_source_recovery
@@ -177,12 +177,12 @@ def _result_mutants(root):
         match node.type:
             case "wildcard_import":
                 return []
-            case "call":
-                target = node.child_by_field_name("function")
-                match target.type == "identifier" and target.text in {b"exec", b"eval", b"globals", b"locals"}:
+            case "identifier":
+                # Includes imports, qualified references and indirect calls.
+                match node.text in {b"exec", b"eval", b"globals", b"locals", b"vars"}:
                     case True:
                         return []
-            case "identifier":
+
                 match node.text in names and not any(row.start_byte <= node.start_byte and node.end_byte <= row.end_byte for row in trusted):
                     case True:
                         parent = node.parent

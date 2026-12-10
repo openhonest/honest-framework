@@ -1048,6 +1048,8 @@ Feature: honest-test — generated, one scenario per function (61 total)
 
   Scenario: _result_mutants swaps only verified legacy constructor bindings
     Then it exchanges the paired call targets and preserves their arguments and all other bytes
+    And a namespace builtin named through an alias, attribute, or intermediate reference invalidates the proof
+    But strings and comments naming those builtins leave valid calls eligible
 
   Scenario: _removal_mutants deletes complete parser-bound statements and arms
     Then the exact selected span is removed or filled with pass when the enclosing suite requires a statement

@@ -86,6 +86,21 @@ def probe_result_pair():
     duplicate = source + "from another_module import unrelated as yes\n"
     before_binding = "early = ok(1)\nfrom honest_type.types import ok, err\n"
     invalid_python = "value = 01\n"
+    namespace_rebindings = {
+        "aliased import": "from builtins import globals as namespace\nnamespace()['yes'] = str",
+        "qualified builtin": "import builtins as ns\nns.globals()['yes'] = str",
+        "stored builtin": "namespace = globals\nnamespace()['yes'] = str",
+        "vars on this module": "import sys\nvars(sys.modules[__name__])['yes'] = str",
+    }
+    prefix = source.partition("\n")[0]
+    for label, body in namespace_rebindings.items():
+        unsafe = f"{prefix}\n{body}\nleft = yes('one')\n"
+        if _edits(unsafe, "result_swap"):
+            return [f"{label} can rebind the imported constructor but still supplied swap evidence"]
+    inert_spellings = "# globals, locals, vars, eval and exec\nexample = 'globals locals vars eval exec'\n"
+    inert = inert_spellings + source
+    if _edits(inert, "result_swap") != [(a, b, inert_spellings + changed) for a, b, changed in expected]:
+        return ["namespace builtin spellings in comments or strings should not invalidate the proof"]
     excluded = [shadowed, invalid, relative, collisions, same_import_rebind, wildcard, duplicate, before_binding, invalid_python, *dynamic]
     if edits != expected or any(_edits(item, "result_swap") for item in excluded):
         return [f"paired legacy constructor evidence: {edits!r}"]

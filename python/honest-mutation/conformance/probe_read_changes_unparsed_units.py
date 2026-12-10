@@ -26,5 +26,4 @@ def probe_read_changes_unparsed_units():
     got = read_changes(sources)
     CHECK(bad, "unparsed", got["unparsed"], [sources[1]["unit"], sources[2]["unit"]])
     CHECK(bad, "changes only for the good unit", got["changes"], {sources[0]["unit"]: mutate_source(GOOD)})
-    CHECK(bad, "trees only for the good unit", sorted(got["trees"]), [sources[0]["unit"]])
     return bad

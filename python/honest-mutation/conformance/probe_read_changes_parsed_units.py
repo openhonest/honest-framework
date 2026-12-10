@@ -1,6 +1,6 @@
-# scenario: read_changes returns the changes and clean tree of each unit that parsed
-# inherits: hd=python/honest-mutation/honest-mutation.hd::read_changes -> feature=specs/features/honest-mutation.feature::read_changes returns the changes and clean tree of each unit that parsed
-"""read_changes returns the changes and clean tree of each unit that parsed."""
+# scenario: read_changes returns numeric edits only for the units that parsed
+# inherits: hd=python/honest-mutation/honest-mutation.hd::read_changes -> feature=specs/features/honest-mutation.feature::read_changes returns numeric edits only for the units that parsed
+"""read_changes returns numeric edits only for the units that parsed."""
 
 from honest_test import mutate_source
 from honest_mutation.run import read_changes
@@ -24,6 +24,6 @@ def probe_read_changes_parsed_units():
     sources = [SOURCE("a", GOOD), SOURCE("b", OTHER)]
     got = read_changes(sources)
     CHECK(bad, "changes", got["changes"], {s["unit"]: mutate_source(s["text"]) for s in sources})
-    CHECK(bad, "trees", {unit: tree.root_node.text for unit, tree in got["trees"].items()}, {s["unit"]: s["text"].encode() for s in sources})
+    CHECK(bad, "no secondary tree inventory", sorted(got), ["changes", "unparsed"])
     CHECK(bad, "unparsed", got["unparsed"], [])
     return bad

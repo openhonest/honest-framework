@@ -11,6 +11,7 @@ def probe_run_source_mutation_parseable():
 
     got = run_source_mutation("value = 2\n")
     expected = {
+        "span": {"start_byte": 8, "end_byte": 9},
         "change_kind": "number_shift", "original": "2", "replacement": "3",
         "location": "Point(row=0, column=8)-Point(row=0, column=9)",
     }

@@ -4,7 +4,6 @@ import io
 import os
 import re
 import sys
-from honest_parse import walk
 from .capture import baseline_outcome
 from .capture import capture_run
 from .capture import excuses
@@ -127,32 +126,34 @@ def bind_addresses(laws, held, directory):
 
 # inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory keeps every generated change and makes jobs for those that can run -> test=python/honest-mutation/conformance/probe_build_inventory_every_change.py::probe_build_inventory_every_change
 # inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory keeps a change listed twice as two candidates that repeat a located identity -> test=python/honest-mutation/conformance/probe_build_inventory_listed_twice.py::probe_build_inventory_listed_twice
-# inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory keeps a change whose location has no node as a candidate with no job -> test=python/honest-mutation/conformance/probe_build_inventory_unknown_site.py::probe_build_inventory_unknown_site
+# inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory keeps a change whose numeric range is missing as a candidate with no job -> test=python/honest-mutation/conformance/probe_build_inventory_unknown_site.py::probe_build_inventory_unknown_site
 # inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory shares execution for verified physical edits while retaining all candidate labels -> test=python/honest-mutation/conformance/probe_build_inventory_exact_groups.py::probe_build_inventory_exact_groups
+# inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory splices verified numeric byte ranges without interpreting the display label -> test=python/honest-mutation/conformance/probe_build_inventory_direct_ranges.py::probe_build_inventory_direct_ranges
 # hd: build_inventory
 def build_inventory(sources, parsed):
     candidates, jobs = [], []
     for source in filter(lambda source: source["unit"] in parsed["changes"], sources):
         unit = source["unit"]
-        spans = {}
-        for node in walk(parsed["trees"][unit].root_node):
-            spans.setdefault(f"{node.start_point}-{node.end_point}", []).append(node)
         data = source["text"].encode("utf-8")
         leaders = {}
         for change in parsed["changes"][unit]:
             location, original, replacement = change["location"], change["original"], change["replacement"]
-            match location in spans:
-                case True:
-                    found = spans[location]
-                case False:
-                    found = []
-            matched = [node for node in filter(lambda node: node.text.decode("utf-8") == original, found)]
+            match change.get("span"):
+                case {"start_byte": bool()} | {"end_byte": bool()}:
+                    valid, matched = False, False
+                case {"start_byte": int() as start, "end_byte": int() as end}:
+                    valid = 0 <= start <= end <= len(data) and not any(
+                        byte & 0xC0 == 0x80 for byte in data[start:start + 1] + data[end:end + 1]
+                    )
+                    matched = valid and data[start:end] == original.encode("utf-8")
+                case _:
+                    valid, matched = False, False
             match matched:
-                case [node, *_]:
-                    span = {"start_byte": node.start_byte, "end_byte": node.end_byte}
-                case []:
+                case True:
+                    span = {"start_byte": start, "end_byte": end}
+                case False:
                     span = None
-            splice = splice_outcome(replacement == original, location in spans, span is not None)
+            splice = splice_outcome(replacement == original, valid, matched)
             label = f"{unit}:{change['change_kind']} {original}->{replacement}@{location}"
             position = len(candidates)
             candidate = new_candidate(unit, change["change_kind"], location, original, replacement, label, span, splice)
@@ -414,7 +415,7 @@ def print_module(module, baseline, tally, inventory, reasons, stopped):
                 messages.append(("stdout", f"  UNDECIDED {entry['line']}\n              {reasons[entry['position']]}; {standing}"))
             match tally["unspliced"]:
                 case [_, *_] as missed:
-                    messages.append(("stderr", f"{name} {len(missed)} of {tally['total'] + len(missed)} mutants could not be spliced into the source. mutate_source generated them but the harness could not place them, so the stamped location and the span lookup disagree — a harness fault, not a suite fault. The gate cannot measure what it cannot splice, so this is a hard failure."))
+                    messages.append(("stderr", f"{name} {len(missed)} of {tally['total'] + len(missed)} mutants could not be spliced into the source. mutate_source generated them but the harness could not place them, so the generated byte range and original source disagree — a harness fault, not a suite fault. The gate cannot measure what it cannot splice, so this is a hard failure."))
                     messages.extend(("stderr", f"  UNSPLICED {line}") for line in missed)
     match stopped:
         case None:

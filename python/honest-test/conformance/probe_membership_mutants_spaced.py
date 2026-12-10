@@ -20,6 +20,7 @@ def probe_membership_mutants_spaced():
     actual = _membership_mutants(root)
     expected = [
         {
+            "span": {"start_byte": start, "end_byte": end},
             "location": f"Point(row=0, column={start})-Point(row=0, column={end})",
             "change_kind": "membership_change",
             "original": original,

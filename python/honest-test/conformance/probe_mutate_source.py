@@ -36,7 +36,7 @@ def probe_mutate_source():
     bad = []
 
     # A tiny parseable source with a comparison operator and a numeric literal.
-    source = "def recognize(s):\n    return len(s) < 10\n"
+    source = "# café\ndef recognize(s):\n    return len(s) < 10\n"
     mutants = mutate_source(source)
     if _is_fault(mutants):
         return [f"mutate_source should mutate parseable source, got a Fault {mutants!r}"]
@@ -49,7 +49,7 @@ def probe_mutate_source():
         if not isinstance(m, dict):
             bad.append(f"a mutant is not a record: {m!r}")
             continue
-        for field in ("location", "change_kind", "original", "replacement"):
+        for field in ("span", "location", "change_kind", "original", "replacement"):
             if field not in m:
                 bad.append(f"a mutant is missing the {field} field: {m!r}")
         if m.get("change_kind") not in _MUTATION_KINDS:
@@ -67,20 +67,22 @@ def probe_mutate_source():
     elif shifts[0].get("replacement") not in ("11", "9"):
         bad.append(f"the '10' number_shift replaces with {shifts[0].get('replacement')!r}, expected '11' or '9'")
 
-    # Every mutant's location must be a valid splice coordinate: a span key the harness
-    # builds over the parse tree, mapping back to the node whose text is the mutant's
-    # original (spec §9.6, the mutant location is the tree-sitter node's span).
+    # The independently rebuilt parse provides expectations only. The runner
+    # receives the span directly, and the legacy label stays byte-for-byte compatible.
     tree = parse_source(source)
-    spans = {f"{n.start_point}-{n.end_point}": n.text.decode("utf-8") for n in walk(tree)}
+    spans = {f"{n.start_point}-{n.end_point}": {"start_byte": n.start_byte, "end_byte": n.end_byte} for n in walk(tree)}
+    data = source.encode("utf-8")
     for m in mutants:
         location = m.get("location")
-        if location not in spans:
-            bad.append(f"mutant location {location!r} is not a span key the harness can splice at; original {m.get('original')!r}")
-        elif spans[location] != m.get("original"):
-            bad.append(f"mutant location {location!r} maps to {spans[location]!r}, not the mutant's original {m.get('original')!r}")
+        span = m.get("span")
+        if location not in spans or span != spans[location]:
+            bad.append(f"mutant location {location!r} carries the wrong byte range: {span!r}")
+        elif data[span["start_byte"]:span["end_byte"]].decode("utf-8") != m["original"]:
+            bad.append(f"mutant range {span!r} does not select {m['original']!r}")
 
     quoted = mutate_source('value = "kept"\n')
     expected_string_change = {
+        "span": {"start_byte": 8, "end_byte": 14},
         "location": "Point(row=0, column=8)-Point(row=0, column=14)",
         "change_kind": "constant_replace",
         "original": '"kept"',

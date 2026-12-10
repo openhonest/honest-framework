@@ -9,12 +9,14 @@ from probe_source_mutants_condition_membership import _splice_if_original_matche
 _SOURCE = b"result: bool = (a and b) or c # and in a comment\n"
 _EXPECTED = [
     {
+        "span": {"start_byte": 18, "end_byte": 21},
         "location": "Point(row=0, column=18)-Point(row=0, column=21)",
         "change_kind": "condition_flip",
         "original": "and",
         "replacement": "or",
     },
     {
+        "span": {"start_byte": 25, "end_byte": 27},
         "location": "Point(row=0, column=25)-Point(row=0, column=27)",
         "change_kind": "condition_flip",
         "original": "or",

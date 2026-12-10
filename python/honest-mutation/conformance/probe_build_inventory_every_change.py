@@ -2,7 +2,6 @@
 # inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory keeps every generated change and makes jobs for those that can run
 """build_inventory keeps every generated change and makes jobs for those that can run."""
 
-import honest_parse
 from honest_mutation.run import build_inventory
 
 
@@ -31,8 +30,11 @@ def probe_build_inventory_every_change():
     nowhere = CHANGE(9, 0, 1, "constant_replace", "1", "0")
     mismatch = CHANGE(2, 15, 16, "constant_replace", "7", "0")
     later = CHANGE(1, 13, 14, "comparison_swap", "<", "<=")
-    parsed = {"changes": {second["unit"]: [later], first["unit"]: [placed, same, nowhere, mismatch]},
-              "trees": {s["unit"]: honest_parse.parse(s["text"].encode(), "python") for s in (first, second)}, "unparsed": [broken]}
+    for item, text, character in ((placed, first["text"], b"<"), (same, first["text"], b"1"),
+                                   (mismatch, first["text"], b"1"), (later, second["text"], b"<")):
+        offset = text.encode().index(character)
+        item["span"] = {"start_byte": offset, "end_byte": offset + 1}
+    parsed = {"changes": {second["unit"]: [later], first["unit"]: [placed, same, nowhere, mismatch]}, "unparsed": [broken]}
     got = build_inventory([first, second], parsed)
     rows = [(first, placed), (first, same), (first, nowhere), (first, mismatch), (second, later)]
     def SEEN(candidate):

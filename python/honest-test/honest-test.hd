@@ -201,13 +201,15 @@ module honest-test
 
   type SuppliedConfig = dict<str, SuppliedEntry> note "the resolved supplied-values record read_config hands the generators (section 3.6), keyed by predicate name. Each value is one SuppliedEntry. A predicate with no key here has no supplied values, which supplied_cases reports as the missing_supplied_values warning rather than a file lookup. The generators take this record as data and read no file."
 
+  type ByteSpan = foreign "honest-test-pure"
   type Mutant = {
+    span: ByteSpan
     location: str
     change_kind: MutationKind
     original: str
     replacement: str
     operator_kinds: list<MutationKind> | NOTHING
-  } note "one mechanical change to the module's own source (section 9.6). location is the tree-sitter node's span the change sits at. change_kind names which row of the section 9.6 table applied. original is the exact source text being replaced; replacement is what it becomes — a swapped operator, a shifted number, a flipped condition, an emptied literal, a deleted statement or required empty suite, or a changed membership or key. mutate_source produces one Mutant per place a kind fits, the way the generators enumerate a Set."
+  } note "one mechanical change to the module's own source (section 9.6). span is the half-open UTF-8 byte range from the generator's tree. location is the legacy diagnostic and approval label from the same node. change_kind names which row of the section 9.6 table applied. original is the exact source text being replaced; replacement is what it becomes — a swapped operator, a shifted number, a flipped condition, an emptied literal, a deleted statement or required empty suite, or a changed membership or key. mutate_source produces one Mutant per place a kind fits, the way the generators enumerate a Set."
 
   type MutantResult = {
     verdict: MutantVerdict
@@ -536,7 +538,7 @@ module honest-test
   reader fn _restore_calls : (saved: list<any>) -> NOTHING side_effect reads "process" note "Restores bindings in reverse order and removes inherited-method overrides."
   reader fn _available_call_target : (target: any) -> bool side_effect reads "process" note "Checks optional OS bindings without silently dropping required targets."
 
-  fn _result_mutants : (root: Node) -> list<Mutant> note "Swaps the callee of statically verified and unshadowed module-level legacy constructor pairs."
+  fn _result_mutants : (root: Node) -> list<Mutant> note "Swaps the callee of statically verified and unshadowed module-level legacy constructor pairs. Refuses namespace builtin identifier spellings in any syntactic position, including import aliases and attributes. Comments and strings do not name an identifier."
   fn _removal_mutants : (root: Node) -> list<Mutant> note "Removes a complete parser-level statement or arm, keeps required empty suites valid and rejects invalid Python edits."
   fn _sibling_key_mutants : (root: Node) -> list<Mutant> invokes _literal_key note "Swaps unequal and statically comparable literal keys from one dictionary."
   fn _unique_edits : (changes: list<Mutant>) -> list<Mutant> note "Groups identical edits in the same revision and records each contributing kind while keeping the first label."

@@ -2,8 +2,6 @@
 # inherits: hd=python/honest-test/honest-test.hd::source_mutants -> feature=specs/features/honest-test.feature::source_mutants emits separate condition and membership changes in traversal order
 """Every mutation changes one site while preserving both operands and all other lines."""
 
-import re
-
 from honest_parse import parse
 from honest_test.analyze import source_mutants
 
@@ -16,20 +14,11 @@ _MEMBERSHIPS = [
     b"left = a and b\nright = c or d\nfirst = p not in group\nsecond = q in other\n",
     b"left = a and b\nright = c or d\nfirst = p in group\nsecond = q not in other\n",
 ]
-_SPAN = re.compile(r"Point\(row=(\d+), column=(\d+)\)-Point\(row=(\d+), column=(\d+)\)")
 
 
 def _splice_if_original_matches(source, mutant):
-    """Use the reported tree-sitter positions directly, without the mutation harness."""
-    match = _SPAN.fullmatch(mutant["location"])
-    if match is None:
-        return None
-    first_row, first_column, last_row, last_column = map(int, match.groups())
-    lines = source.splitlines(keepends=True)
-    if max(first_row, last_row) >= len(lines):
-        return None
-    start = sum(map(len, lines[:first_row])) + first_column
-    stop = sum(map(len, lines[:last_row])) + last_column
+    """Check the published byte range directly against the fixture."""
+    start, stop = mutant["span"]["start_byte"], mutant["span"]["end_byte"]
     if not 0 <= start < stop <= len(source) or source[start:stop] != mutant["original"].encode():
         return None
     return source[:start] + mutant["replacement"].encode() + source[stop:]

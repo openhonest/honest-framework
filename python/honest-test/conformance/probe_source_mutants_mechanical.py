@@ -16,8 +16,10 @@ def probe_source_mutants_mechanical():
         "python",
     )
     actual = source_mutants(tree.root_node)
+    line_starts = (0, 13, 27, 40, 54, 68)
     expected = [
         {
+            "span": {"start_byte": line_starts[row] + 5, "end_byte": line_starts[row] + end},
             "change_kind": "comparison_swap",
             "original": original,
             "replacement": replacement,

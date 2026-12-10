@@ -1,8 +1,7 @@
-# scenario: build_inventory keeps a change whose location has no node as a candidate with no job
-# inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory keeps a change whose location has no node as a candidate with no job
-"""build_inventory keeps a change whose location has no node as a candidate with no job."""
+# scenario: build_inventory keeps a change whose numeric range is missing as a candidate with no job
+# inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory keeps a change whose numeric range is missing as a candidate with no job
+"""build_inventory keeps a change whose numeric range is missing as a candidate with no job."""
 
-import honest_parse
 from honest_mutation.run import build_inventory
 
 
@@ -24,7 +23,9 @@ def probe_build_inventory_unknown_site():
     source = SOURCE("a", GOOD)
     nowhere = {"location": "Point(row=9, column=0)-Point(row=9, column=1)", "change_kind": "constant_replace", "original": "1", "replacement": "0"}
     placed = {"location": "Point(row=1, column=13)-Point(row=1, column=14)", "change_kind": "comparison_swap", "original": "<", "replacement": "<="}
-    parsed = {"changes": {source["unit"]: [nowhere, placed]}, "trees": {source["unit"]: honest_parse.parse(GOOD.encode(), "python")}, "unparsed": []}
+    start = GOOD.encode().index(b"<")
+    placed["span"] = {"start_byte": start, "end_byte": start + 1}
+    parsed = {"changes": {source["unit"]: [nowhere, placed]}, "unparsed": []}
     got = build_inventory([source], parsed)
     CHECK(bad, "candidates", [(c["location"], c["splice"]) for c in got["candidates"]],
           [(nowhere["location"], {"observation": "unspliced", "cause": "unknown_site"}), (placed["location"], None)])

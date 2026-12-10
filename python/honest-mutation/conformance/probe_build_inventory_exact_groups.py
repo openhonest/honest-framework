@@ -9,11 +9,11 @@ def probe_build_inventory_exact_groups():
     tree = honest_parse.parse(text.encode(), "python")
     first, second = [node for assignment in tree.root_node.named_children for node in assignment.named_children[0].named_children if node.type == "integer"]
     location = lambda node: f"{node.start_point}-{node.end_point}"
-    primary = {"location": location(first), "original": "0", "replacement": "1", "change_kind": "number_shift"}
+    primary = {"span": {"start_byte": first.start_byte, "end_byte": first.end_byte}, "location": location(first), "original": "0", "replacement": "1", "change_kind": "number_shift"}
     sibling = {**primary, "change_kind": "constant_replace"}
-    other_range = {**primary, "location": location(second)}
+    other_range = {**primary, "span": {"start_byte": second.start_byte, "end_byte": second.end_byte}, "location": location(second)}
     other_bytes = {**primary, "replacement": "2"}
-    refused = {**primary, "location": "unknown"}
+    refused = {**primary, "location": "unknown", "span": None}
     first_unit, other_unit = "honest-fx/src/a.py", "honest-fx/src/b.py"
     sources = [
         {"unit": unit, "fqmn": unit, "path": "/" + unit, "text": text}
@@ -21,7 +21,6 @@ def probe_build_inventory_exact_groups():
     ]
     parsed = {
         "changes": {first_unit: [primary, sibling, other_range, other_bytes, refused], other_unit: [primary]},
-        "trees": {first_unit: tree, other_unit: tree},
         "unparsed": [],
     }
     result = build_inventory(sources, parsed)

@@ -22,7 +22,6 @@ import tempfile
 import time
 import types
 import urllib.parse
-from honest_parse import parse
 from honest_test import mutate_source
 from .capture import repeats_located
 from .report import finish_report
@@ -655,23 +654,19 @@ def read_sources(root, module, only):
     return sources
 
 
-# inherits: hd=python/honest-mutation/honest-mutation.hd::read_changes -> feature=specs/features/honest-mutation.feature::read_changes returns the changes and clean tree of each unit that parsed -> test=python/honest-mutation/conformance/probe_read_changes_parsed_units.py::probe_read_changes_parsed_units
+# inherits: hd=python/honest-mutation/honest-mutation.hd::read_changes -> feature=specs/features/honest-mutation.feature::read_changes returns numeric edits only for the units that parsed -> test=python/honest-mutation/conformance/probe_read_changes_parsed_units.py::probe_read_changes_parsed_units
 # inherits: hd=python/honest-mutation/honest-mutation.hd::read_changes -> feature=specs/features/honest-mutation.feature::read_changes marks a unit unparsed for each kind of parse trouble -> test=python/honest-mutation/conformance/probe_read_changes_unparsed_units.py::probe_read_changes_unparsed_units
 # hd: read_changes
 def read_changes(sources):
-    changes, trees, unparsed = {}, {}, []
+    changes, unparsed = {}, []
     for source in sources:
         unit = source["unit"]
-        match (mutate_source(source["text"]), parse(source["text"].encode("utf-8"), "python")):
-            case ({"problem": _}, _) | (_, {"err": _}):
+        match mutate_source(source["text"]):
+            case {"problem": _}:
                 unparsed.append(unit)
-            case (found, tree):
-                match tree.root_node.has_error:
-                    case True:
-                        unparsed.append(unit)
-                    case False:
-                        changes[unit], trees[unit] = found, tree
-    return {"changes": changes, "trees": trees, "unparsed": unparsed}
+            case found:
+                changes[unit] = found
+    return {"changes": changes, "unparsed": unparsed}
 
 
 # inherits: hd=python/honest-mutation/honest-mutation.hd::read_set_aside -> feature=specs/features/honest-mutation.feature::read_set_aside answers an empty object as an empty record -> test=python/honest-mutation/conformance/probe_read_set_aside_empty_object.py::probe_read_set_aside_empty_object

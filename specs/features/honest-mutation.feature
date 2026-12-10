@@ -1808,18 +1808,18 @@ Feature: honest-mutation, the mutation gate harness
     And each Source holds that file's unit, fqmn, path and text
 
   # hd: python/honest-mutation/honest-mutation.hd::read_changes
-  Scenario: read_changes returns the changes and clean tree of each unit that parsed
+  Scenario: read_changes returns numeric edits only for the units that parsed
     Given sources: list<Source> holding two units that parse
     When read_changes is called
-    Then changes holds the generator's changes for each unit and trees holds each unit's tree
+    Then changes holds each generator result with its original numeric ranges
     And unparsed is empty
 
   # hd: python/honest-mutation/honest-mutation.hd::read_changes
   Scenario: read_changes marks a unit unparsed for each kind of parse trouble
-    Given sources: list<Source> holding one good unit, one whose generator answers a Fault, one whose parse is a ParseFailure, one whose tree has an error node and one whose tree has a missing node
+    Given one good unit and units whose generator reports recovered missing or error nodes
     When read_changes is called
-    Then unparsed names the four troubled units, none of which has changes or a tree
-    And the good unit keeps its changes and tree
+    Then unparsed names the troubled units without any changes
+    And the good unit keeps its generated changes
 
   # hd: python/honest-mutation/honest-mutation.hd::read_set_aside
   Scenario: read_set_aside answers empty for an absent record and NOTHING for a bad one
@@ -2758,7 +2758,7 @@ Feature: honest-mutation, the mutation gate harness
     And mutate_capture.repeats_located of the candidates is true
 
   # hd: python/honest-mutation/honest-mutation.hd::build_inventory
-  Scenario: build_inventory keeps a change whose location has no node as a candidate with no job
+  Scenario: build_inventory keeps a change whose numeric range is missing as a candidate with no job
     Given sources: list<Source> and parsed: Parsed, whose changes include one whose location matches no node of its unit's tree
     When build_inventory is called
     Then candidates holds that change, with the outcome unspliced and the cause unknown_site
@@ -3777,3 +3777,9 @@ Feature: honest-mutation, the mutation gate harness
     Given an inert selector whose generator produces two labels for one physical edit
     When schedule_report executes the unchanged suite and the edit
     Then there is one edit submission and both evidence entries name the same shared run
+
+  Scenario: build_inventory splices verified numeric byte ranges without interpreting the display label
+    Given generated candidates with pinned byte ranges and human labels that need not match a node stamp
+    When build_inventory verifies the candidates against the source snapshot
+    Then only the exact bytes at the range are changed
+    And missing, invalid, or mismatched ranges supply no job
