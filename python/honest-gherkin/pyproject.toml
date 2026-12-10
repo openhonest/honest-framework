@@ -21,3 +21,8 @@ packages = ["src/honest_gherkin"]
 [tool.honest-check]
 conformance = "python"
 conformance-suite-version = "0"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_gherkin/run.py"
+definition = "_now_ms"
+owner = "honest-gherkin-cli.hd::_now_ms"

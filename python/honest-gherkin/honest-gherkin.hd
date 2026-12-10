@@ -1,21 +1,10 @@
-# honest-gherkin declared in .hd — the BDD execution engine of the Honest Framework (spec §1). It
-# parses a Gherkin-subset .feature file into an immutable IR, matches each step against a registry of
-# handlers threaded through as a value, folds each scenario's steps over an immutable context, and
-# reports the outcome as plain data. A BDD scenario is a pure fold of its steps over an immutable
-# context; matching, binding and failure are data, not exceptions; the registry is a value, never
-# global state (spec §1.1). Everything in §§2-7 is pure: the one I/O boundary is the CLI, where a door
-# hands argv to one orchestrator, three readers pull the feature text, the step modules and the
-# feature paths, and one sink writes each report to stdout (spec §8).
-
 module honest-gherkin
 
   layer tooling
 
-  # The surface, closed: every side of the world a boundary here touches, and no other (spec §8).
-  inputs = { "file"    : "the filesystem the feature-file reader read_feature_source and the feature-file discoverer _discover_features pull .feature text and paths from (spec §8)",
-             "process" : "the running process the step-module loader _load_steps imports each --steps module from, to build the registry (spec §8.1, §8.2)",
-             "clock"   : "the wall clock the reader _now_ms reads for a scenario's duration, injected into the run so the engine stays pure (spec §6.2)" }
-  outputs = { "stdout" : "the standard-output stream the sink print_report writes each feature report's summary line to (spec §8)" }
+  # The engine operates on supplied data. The sibling CLI owns process and file I/O (spec §8).
+  inputs = {}
+  outputs = {}
 
   type Step = {
     kind: str
@@ -122,15 +111,15 @@ module honest-gherkin
 
   # ---- the pure engine (spec §§2-7) ----
 
-  fn parse_feature : (source: str, source_path: str) -> ParsedFeature invokes _classify, line_handlers, _flush note "parses one feature file's text into a Feature, returning a ParsedFeature (spec §3). source is the full text of a Gherkin-subset .feature file — Feature:/Scenario:/Given/When/Then/And/But lines, @tag lines, # comments and blank lines, with {name}/{name:int}/{name:float} placeholders in step text (spec §1.6) — read at the boundary by read_feature_source and handed in, so this function is pure and opens no file. source_path is the filesystem path that text came from, carried onto the Feature and into any fault's detail. It reads the lines one at a time, sorts each into a line kind with _classify, and folds the matching line_handlers state handler over an immutable state dict (feature name, description lines, completed scenarios, pending tags, the scenario under construction, the last resolved step kind, an in-header flag, and an error list); at end of input the current scenario is flushed (spec §3.1). On well-formed input it returns a ParsedFeature whose ok arm is the Feature. On any structural violation — a step outside any scenario, a scenario with no name — it returns a ParsedFeature whose err arm is a StepFault with code bad_feature_syntax, the first error's line number and message in detail; it returns the fault as data and never raises (spec §3)."
+  fn parse_feature : (source: str, source_path: str) -> ParsedFeature invokes _classify, line_handlers, _flush pure_call "honest-type.ok" pure_call "honest-type.err" note "parses one feature file's text into a Feature, returning a ParsedFeature (spec §3). source is the full text of a Gherkin-subset .feature file — Feature:/Scenario:/Given/When/Then/And/But lines, @tag lines, # comments and blank lines, with {name}/{name:int}/{name:float} placeholders in step text (spec §1.6) — read at the boundary by read_feature_source and handed in, so this function is pure and opens no file. source_path is the filesystem path that text came from, carried onto the Feature and into any fault's detail. It reads the lines one at a time, sorts each into a line kind with _classify, and folds the matching line_handlers state handler over an immutable state dict (feature name, description lines, completed scenarios, pending tags, the scenario under construction, the last resolved step kind, an in-header flag, and an error list); at end of input the current scenario is flushed (spec §3.1). On well-formed input it returns a ParsedFeature whose ok arm is the Feature. On any structural violation — a step outside any scenario, a scenario with no name — it returns a ParsedFeature whose err arm is a StepFault with code bad_feature_syntax, the first error's line number and message in detail; it returns the fault as data and never raises (spec §3)."
 
-  fn compile_pattern : (pattern: str) -> Result note "compiles one {name}-style step pattern into a both-ends-anchored full-text regex with named captures and recorded per-placeholder coercions, returning a Result (spec §4). pattern is the literal source pattern a step module registered: a literal string with optional {name} placeholders (bind a string) or {name:type} placeholders (bind and coerce), where type is one of the three required PLACEHOLDER_TYPES keys str, int, float (spec §4). On success it returns a Result whose ok arm is a CompiledPattern. On a placeholder whose type is not in PLACEHOLDER_TYPES it returns a Result whose err arm is a StepFault with code bad_feature_syntax — returned, not raised (spec §4). A spoke may extend PLACEHOLDER_TYPES with more rows, but str, int and float are required of every spoke."
+  fn compile_pattern : (pattern: str) -> Result pure_call "honest-type.ok" pure_call "honest-type.err" note "compiles one {name}-style step pattern into a both-ends-anchored full-text regex with named captures and recorded per-placeholder coercions, returning a Result (spec §4). pattern is the literal source pattern a step module registered: a literal string with optional {name} placeholders (bind a string) or {name:type} placeholders (bind and coerce), where type is one of the three required PLACEHOLDER_TYPES keys str, int, float (spec §4). On success it returns a Result whose ok arm is a CompiledPattern. On a placeholder whose type is not in PLACEHOLDER_TYPES it returns a Result whose err arm is a StepFault with code bad_feature_syntax — returned, not raised (spec §4). A spoke may extend PLACEHOLDER_TYPES with more rows, but str, int and float are required of every spoke."
 
   fn empty_registry : () -> Registry note "returns an empty step registry, the starting value a run threads through (spec §5). It takes nothing and returns a Registry whose patterns list is empty. It is the seed register_step appends to and a step module's register(registry) builds up from; the registry is a value, never global state, so a fresh run starts from this empty value rather than from a module-level table (spec §5, §10 requirement 5)."
 
   fn register_step : (registry: Registry, kind: str, pattern: str, handler: Callable) -> Registry note "returns a new registry with one step pattern appended, never mutating its argument (spec §5). registry is the current Registry value to extend. kind is the step kind the pattern answers for, one of the STEP_KINDS words given, when, then, and, but. pattern is the {name}-style source pattern as a literal string. handler is the step function the pattern binds to — a pure function taking the immutable context and the bound captures as named arguments and returning a new context (spec §5). It builds a StepPattern from kind, pattern and handler, appends it to a copy of registry.patterns, and returns a new Registry; it never mutates the registry it was given, which is how a step module's register(registry) accumulates patterns by threading the value (spec §5, §8.2)."
 
-  fn match_step : (step: Step, registry: Registry) -> Result note "matches one step against the registry and returns a Result, never raising (spec §5.1). step is the Step to match — its text is matched against each registered pattern. registry is the Registry value holding the StepPatterns to try. It compiles each registered pattern (via compile_pattern), attempts a full-text match of the step text against each, and collects the matches: zero matches returns a Result whose err arm is a StepFault with code step_unmatched; more than one match returns a Result whose err arm is a StepFault with code ambiguous_step, the competing patterns listed in detail; exactly one match returns a Result whose ok arm is a StepMatch, its captures bound and coerced per the matched pattern's recorded coercions (spec §5.1). Unmatched and ambiguous steps are categorized data, enumerable by honest-test, never stack traces (spec §5.1)."
+  fn match_step : (step: Step, registry: Registry) -> Result pure_call "honest-type.ok" pure_call "honest-type.err" note "matches one step against the registry and returns a Result, never raising (spec §5.1). step is the Step to match — its text is matched against each registered pattern. registry is the Registry value holding the StepPatterns to try. It compiles each registered pattern (via compile_pattern), attempts a full-text match of the step text against each, and collects the matches: zero matches returns a Result whose err arm is a StepFault with code step_unmatched; more than one match returns a Result whose err arm is a StepFault with code ambiguous_step, the competing patterns listed in detail; exactly one match returns a Result whose ok arm is a StepMatch, its captures bound and coerced per the matched pattern's recorded coercions (spec §5.1). Unmatched and ambiguous steps are categorized data, enumerable by honest-test, never stack traces (spec §5.1)."
 
   fn run_step : (step: Step, context: dict<str, any>, registry: Registry, scenario_name: str) -> StepResult invokes _classify_exception note "runs one step and classifies the outcome into a StepResult (spec §6.1). step is the Step to run. context is the current immutable context dict the step handler reads and extends; a handler returns a new context, and a handler that returns a falsey value is treated as returning the unchanged context (spec §6.1). registry is the Registry whose patterns the step is matched against. scenario_name is the name of the scenario the step belongs to, stamped onto any fault. It matches the step against the registry, and on a successful match invokes the matched handler with the bound captures; the only exception that legitimately arises is inside the developer's own handler, which the engine catches at this single boundary and classifies into the fault vocabulary via the exception-type table: a match returning step_unmatched gives status unmatched, ambiguous_step gives ambiguous, a handler assertion failure gives status failed and code assertion_failed, any other handler exception gives status errored and code step_errored; a clean run gives status ok and a NOTHING fault (spec §6.1, §7.1). It returns the StepResult; on any non-ok status the calling scenario stops and the remaining steps are not run (spec §6.1)."
 
@@ -170,38 +159,13 @@ module honest-gherkin
 
   fn _classify_exception : (exc: any) -> list<str> note "the §7.1 exception classifier (spec §7.1): maps a caught handler exception to its (step_status, fault_code) pair through the most-specific-first exception table. exc is the exception run_step caught at its single handler boundary. It returns the pair as a two-element list of strings — a handler assertion failure gives failed and assertion_failed, and any other exception the catch-all errored and step_errored (spec §7.1). run_step calls it to convert an exception to fault data at once; it reads no world and raises nothing."
 
-  reader fn _now_ms : () -> float side_effect reads "clock" note "the wall-clock read in milliseconds (spec §6.2), the one impure seam in the run model. It takes nothing and returns the current monotonic time in milliseconds; run_scenario calls it to bracket the step fold and record a duration. Reading the clock is its one side effect, which is why the duration a run reports is non-deterministic, and a spoke may stub _now_ms to return 0 for a fully repeatable test mode (spec §6.2)."
-
-  # ---- the I/O boundary (spec §8): one door, one orchestrator, three readers, one sink ----
-
-  reader fn read_feature_source : (path: str) -> str side_effect reads "file" note "the feature-file reader on the filesystem side (spec §8). path is the filesystem path of one .feature file, discovered by _discover_features before this reader is called. It reads that one file's text from disk and returns it, so the pure run_feature can parse and run it without touching the filesystem; it reads and does nothing else — it does not parse, match, run or write (spec §8). Its one side effect is reading the filesystem."
-
-  reader fn _discover_features : (path: str) -> list<str> side_effect reads "file" note "the feature-file discoverer on the filesystem side (spec §8, §8.1). path is the positional CLI path, either a single .feature file or a directory. It returns the flat list of .feature file paths to run: the one file when path names a file, or every *.feature found by searching the directory recursively when path names a directory (spec §8.1). It reads the filesystem to discover the files and does nothing else; the orchestrator reads each returned path's text with read_feature_source. Its one side effect is reading the filesystem."
-
-  reader fn _load_steps : (module_paths: list<str>, registry: Registry) -> Registry side_effect reads "process" note "the step-module loader on the process side (spec §8.1, §8.2). module_paths is the list of dotted module paths named by the repeated --steps flags, in order. registry is the starting Registry value to thread through them (an empty_registry from the orchestrator). It imports each named module from the running process and calls that module's register(registry) builder, which calls register_step once per pattern and returns the accumulated registry; it threads the registry through the modules in order and returns the fully built Registry (spec §8.1, §8.2). Importing a module is the one thing it touches in the world — the running process — and it does nothing else: it does not parse features, match or run. The step-module contract is a single pure builder register(registry) -> registry with no decorator, no global and no import-time side effect (spec §8.2). Its one side effect is reading the process."
-
-  boundary_out fn print_report : (report: FeatureReport) -> NOTHING side_effect writes "stdout" note "the report sink, the CLI's one output boundary (spec §8). report is the FeatureReport one feature's run produced. It writes that report's summary line to standard output and returns nothing; it is a terminus that only writes — it neither formats a decision nor calls anything inward, and report formatting beyond the summary line is a per-spoke choice left unstandardized (spec §1.5, §8). It cannot meaningfully fault for the engine's purposes: a report is plain data and a failed stdout write is not an engine fault, so it declares none. Its one side effect is writing stdout."
-
-  orchestrator fn run_cli : (argv: list<str>) -> int invokes _discover_features, _load_steps, read_feature_source, run_feature, print_report, empty_registry note "the orchestrator the CLI door hands the argument vector to; it holds the CLI's logic (spec §8, §8.1). argv is the argument vector the door read from the process: the positional path (a .feature file or a directory) and the repeated --steps dotted module paths. It builds the registry by seeding empty_registry and threading it through the --steps modules with _load_steps; discovers the .feature files under the path with _discover_features; and for each discovered file reads its text with read_feature_source, runs it with the pure run_feature, and writes the report with the sink print_report (spec §8). It returns the process exit code: 0 iff total_failed is 0 across every feature run, else 1 (spec §8.1). The reads happen in the readers and the running in the pure core, so the orchestrator only sequences them; it is launched by the door and does no filesystem or process read of its own beyond calling the readers."
-
-  boundary_in fn main : (argv: list<str>) -> int invokes run_cli note "the command-line door, the single I/O entry to the engine (spec §8). argv is the argument vector the module's __main__ shim read from the process and passed in — the honest-gherkin run <path> [--steps <dotted.module.path> ...] invocation (spec §8.1). It carries only I/O: it hands argv straight to the orchestrator run_cli and returns the exit code run_cli decides, turning it into the process exit — it holds no discovery, no registry building, no parsing and no running, all of which live on run_cli's path (spec §8). The exit code is 0 iff total_failed is 0 across all features, else 1 (spec §8.1). The world reaches it through the cli:__main__ entry below, which the entry-check reports UNCHECKED rather than confirming."
-
-  # main is the CLI door the world reaches via `python -m honest_gherkin`. It hands argv to one
-  # orchestrator (run_cli), which builds the registry, discovers the features, runs the pure core
-  # over each, and writes each report. A cli:__main__ entry, reported UNCHECKED by the entry-check.
-  entry "cli:__main__" -> main
-
-  # The public engine surface: every function the module exports is reached by import, named here so
-  # the entry-check reads each entrance (spec §1.4, §8.2).
-  entry "import honest_gherkin" -> parse_feature
-  entry "import honest_gherkin" -> compile_pattern
-  entry "import honest_gherkin" -> empty_registry
-  entry "import honest_gherkin" -> register_step
-  entry "import honest_gherkin" -> match_step
-  entry "import honest_gherkin" -> run_step
-  entry "import honest_gherkin" -> run_scenario
-  entry "import honest_gherkin" -> fold_feature_report
-  entry "import honest_gherkin" -> step_fault
-  entry "import honest_gherkin" -> run_feature
-  entry "import honest_gherkin.run" -> _classify_exception
-  entry "import honest_gherkin.run" -> _now_ms
+  entry "export honest_gherkin" -> parse_feature
+  entry "export honest_gherkin" -> compile_pattern
+  entry "export honest_gherkin" -> empty_registry
+  entry "export honest_gherkin" -> register_step
+  entry "export honest_gherkin" -> match_step
+  entry "export honest_gherkin" -> run_step
+  entry "export honest_gherkin" -> run_scenario
+  entry "export honest_gherkin" -> fold_feature_report
+  entry "export honest_gherkin" -> step_fault
+  entry "export honest_gherkin" -> run_feature
