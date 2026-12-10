@@ -432,7 +432,7 @@ EscalationRule = {
 
 The supervisor is a pure function. It takes a message and the routing table and produces a delivery plan. The send orchestrator executes the plan. It has no memory between invocations. It is stateless.
 
-In unit 1, `supervise` returns a `DeliveryPlan` and declares no Fault arm: the match is assumed non-empty, so there is nothing for it to fault on. The `alert.no_route` Fault arm is planned for a later unit. The current `supervise` returns a `DeliveryPlan`, which can contain an empty delivery list.
+In unit 1, `supervise` returns a `DeliveryPlan` with an empty delivery list when no route matches. If the send otherwise succeeds, `run_send` commits the `alert.sent` event and returns `{ "delivered": 0 }`. The `alert.no_route` Fault arm is planned for a later unit.
 
 ### 6.1 Supervisor Algorithm
 
@@ -818,7 +818,7 @@ All honest-alerts events flow through honest-observe. The complete event set:
 | Event | When |
 |---|---|
 | `alert.sent` | Message created and queued for delivery |
-| `alert.no_route` | No route matched the message type, so the message was not delivered. The supervisor returns this as a fault; the event is written when the orchestrator chooses to log it, through the output boundary that writes honest-observe's log |
+| `alert.no_route` (planned) | A later unit will add a Fault for the empty routing match. |
 | `alert.delivered` | Successfully delivered via a channel |
 | `alert.delivery_failed` | Channel delivery failed |
 | `alert.read` | DOM actor rendered the message (impression) |

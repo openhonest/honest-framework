@@ -313,7 +313,7 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     And it keeps the routes whose message_type matches the message's type (including trailing-wildcard match) and whose sender_type is NOTHING or equals the message sender's type, and sorts the kept routes by priority ascending
     And a route naming "order.placed" without a wildcard matches "order.placed" and does not match the different type "order.placed.extra"
     And for each route, for each ChannelConfig, it resolves the recipient (the config's recipient_spec if set, else the message recipient), computes deliver_at as the message sent_at plus the config's delay_seconds, and builds one pending Delivery; the Deliveries in route-and-channel order are the DeliveryPlan
-    And in unit 1 it declares no Fault arm: the match is assumed non-empty, so there is nothing for it to fault on; the empty-match case (alert.no_route) is a later-unit concern that would add a Fault arm, not raised here
+    And in unit 1 a routing table with no matching route yields a DeliveryPlan with an empty delivery list
     And it returns DeliveryPlan alone, a plan out, no world
 
   # hd: python/honest-alerts/honest-alerts.hd::supervise
