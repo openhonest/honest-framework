@@ -280,6 +280,33 @@ def _read_surfaces(node, source) -> ir.Surfaces:
 
 
 # body declaration -> (Module field, handler). Each handler is a function of (node, source).
+def _read_ordered_step(node, source) -> ir.OrderedPathStep:
+    match _field(node, "bindings"):
+        case None:
+            fields = []
+        case bindings:
+            fields = [_text(name, source) for name in _children(bindings, "identifier")]
+    match _field(node, "parameter"):
+        case None:
+            parameter, field = "", ""
+        case projection:
+            parameter, field = _text(projection, source), _field_text(node, "field", source)
+    return {
+        "function": _field_text(node, "function", source),
+        "whole": _field(node, "whole") is not None,
+        "bindings": fields,
+        "parameter": parameter,
+        "field": field,
+    }
+
+
+def _read_ordered_path(node, source) -> ir.OrderedPath:
+    return {
+        "name": _field_text(node, "name", source),
+        "steps": [_read_ordered_step(step, source) for step in _children(node, "ordered_path_step")],
+    }
+
+
 _BODY = {
     "layer_decl": ("layer", _read_layer),
     "version_decl": ("version", _read_version),
@@ -295,6 +322,7 @@ _BODY = {
     "example_decl": ("examples", _read_example),
     "function_decl": ("functions", _read_function),
     "chain_decl": ("chains", _read_chain),
+    "ordered_path_decl": ("ordered_paths", _read_ordered_path),
     "expose_decl": ("exposes", _read_expose),
     "route_decl": ("routes", _read_route),
     "entry_decl": ("entries", _read_entry),
@@ -307,7 +335,7 @@ def _read_module(node, source) -> ir.Module:
     for child in filter(lambda child: child.type in _BODY, node.children):
         kind, read_child = _BODY[child.type]
         groups[kind].append(read_child(child, source))
-    return {
+    module: ir.Module = {
         "name": _field_text(node, "name", source),
         "layer": (groups["layer"] or [""])[0],
         "version": (groups["version"] or [""])[0],
@@ -330,6 +358,10 @@ def _read_module(node, source) -> ir.Module:
         "entries": groups["entries"],
         "html_attrs": groups["html_attrs"],
     }
+    match groups["ordered_paths"]:
+        case [_, *_]:
+            module["ordered_paths"] = groups["ordered_paths"]
+    return module
 
 
 # --- workspace declarations ----------------------------------------------------

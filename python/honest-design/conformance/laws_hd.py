@@ -13,6 +13,10 @@ from pathlib import Path
 
 from honest_design import err, fault, ok, read_hd, reach, render, validate
 from probe_couples_on import probe_couples_on
+from probe_extract_type_names import probe_extract_type_names
+from probe_resolve_name import probe_resolve_name
+from probe_check_type_references import probe_check_type_references
+from probe_collect_type_references import probe_collect_type_references
 from probe_read_field_shape import probe_read_field_shape
 from probe_read_function_legacy_edge import probe_read_function_legacy_edge
 from probe_read_pure_call_target import probe_read_pure_call_target
@@ -33,6 +37,7 @@ from probe_impure_pure_functions_legacy_edge import probe_impure_pure_functions_
 from probe_held_not_read_legacy_edge_direct import probe_held_not_read_legacy_edge_direct
 from probe_held_not_read_legacy_edge_alias import probe_held_not_read_legacy_edge_alias
 from probe_unknown_side_kind import probe_unknown_side_kind
+from probe_ordered_paths import probe_invalid_ordered_paths, probe_ordered_path_ir, probe_ordered_paths
 from honest_design import __all__ as PUBLIC
 
 
@@ -1146,6 +1151,9 @@ def run():
         "held_not_read_legacy_edge_direct": probe_held_not_read_legacy_edge_direct(),
         "held_not_read_legacy_edge_alias": probe_held_not_read_legacy_edge_alias(),
         "unknown_side_kind": probe_unknown_side_kind(),
+        "ordered_paths": probe_ordered_paths(),
+        "invalid_ordered_paths": probe_invalid_ordered_paths(),
+        "ordered_path_ir": probe_ordered_path_ir(),
         "reserved_field": _probe_reserved_field(),
         "edge": _probe_edge(),
         "couples_on": _probe_couples_on(),
@@ -1177,6 +1185,10 @@ def run():
         "surface": _probe_surface(),
         "projection": _probe_projection(),
         "render": _probe_render(),
+        "extract_type_names": probe_extract_type_names(),
+        "resolve_name": probe_resolve_name(),
+        "check_type_references": probe_check_type_references(),
+        "collect_type_references": probe_collect_type_references(),
         "public_surface": _probe_public_surface(),
     }
     violations = [(name, messages) for name, messages in probes.items() if messages]

@@ -193,6 +193,31 @@ A version is a claim a person chooses to make. The architect decides that this d
 
 A date is not that kind of claim. The question a reader asks a date is whether two of them read the same declaration, and a date typed into the file answers that question only while somebody remembers to retype it. The first edit that forgets leaves a stamp that is wrong in the one direction that matters: it says the file is older than it is, so a stale reading looks current. A gate that lies is worse than no gate, so the format declines to hold the date at all. A reader who needs it reads the file's own history, where an edit cannot be forgotten, and a tool that draws a stamp draws it from there: the last commit that touched that `.hd`, and a mark when the working file is newer than its last commit. The architecture-explorer draws exactly that beside the version, and it already stamps itself the same way for the same reason.
 
+### Ordered field provenance
+
+`invokes` declares reachability. A module can additionally declare a named incoming alternative as
+`ordered_path <name> = [read_page, assemble fills {title, html}, render from page.html]`.
+Path steps name functions within the module and run in the written order. A consumer normally
+requires each required field of each local record named in its parameters. A step can narrow one
+record parameter to a single field with `from <parameter>.<field>`. Other parameters keep their
+requirements. A field with a top-level `NOTHING` or `Absent` arm may be missing. An `any` field
+has no effect on its siblings.
+
+An input boundary or reader supplies all fields of a local record in its return. A producer
+can declare the same full-record guarantee with the step suffix `whole`, or declare a partial
+guarantee with `fills {<field>, ...}` when its only successful return arm is one local record.
+A `Fault` return ends the successful path. A return with multiple possible successful arms
+provides no automatic record proof. Bindings become available
+after the producer step. Each path starts with no bindings and accumulates them in a single slot
+per record type. Alternatives list the common consumer in each path that reaches it. The
+validator checks each alternative independently, so a field required at the consumer needs a
+binding on every such path. The producer must occur on the selected path before the consumer.
+
+Validation reports `missing_path_field` with `consumer`, `record`, `field` and `path` in the
+fault detail. Invalid step declarations return `invalid_ordered_path_step` with `path` and
+`function`. Duplicate path names return `duplicate_ordered_path` with `path`. Modules that omit
+ordered paths continue to use the same reachability checks and IR shape.
+
 ### 3.3 Workspace files
 
 Two file kinds sit above the modules and describe the workspace as a whole:
@@ -290,6 +315,14 @@ Three further checks are deliberately **not** in the per-module pass, each for a
 - **`unknown_type` and cross-module references** — a type, an `invokes` target, or a `raises` code may resolve in a *sibling* module, so deciding it needs the whole workspace; it belongs to a document-level pass, not one module's IR.
 - **`unreachable_role`** — reachability spans dispatch handlers, boundary and orchestrator roots, cross-module invokes, and pure-helper call chains the `.hd` does not name; a per-module check produces false positives on the real corpus, so this stays with honest-check's code-level HC-R001.
 - **chain type-flow and the orchestrator/boundary I/O split** — adjacent links routinely change shape (a `list<T>`-producing link feeding a `T`-consuming link is the valid per-element pattern), and the corpus has orchestrators that legitimately declare a `side_effect`; both need semantics beyond a name-level match, so they are left to honest-check's code-level rules rather than asserted here as stated first drafts that the corpus disproves.
+
+The document-level type check resolves every named type in a declaration, including names nested in a compound type. Resolution uses the language's declared built-in vocabulary, the types declared in the module, explicit foreign type declarations, and named types declared in sibling modules that are in scope. The same name resolves the same way regardless of declaration order. Names are matched as written. `NOTHING` and `Absent` are the absence atoms.
+
+The workspace caller supplies the declaration identities and the set of declarations each reference may reach. Two declarations that share a module name retain separate identities. When more than one eligible nonlocal declaration supplies the same name, the result preserves the candidate owners for resolution.
+
+In a complete scope, a type name with no declaration or built-in meaning produces an `unknown_type` finding at the reference that used it. A partial scope preserves an unresolved reference for the complete-workspace check. The workspace caller decides how findings affect its own operation.
+
+The explicit framework host is `uv run --project python --package honest-design python python/check-workspace-types.py python`. Its argument is the directory containing the complete declaration inventory. It reads `honest-*/honest-*.hd` and their owning package manifests. A declaration's identity is its workspace-relative path and ordinal within the file. Each scope includes its own names, sibling declarations in its distribution, and declarations from direct workspace distribution dependencies listed in its own package manifest. Transitive dependencies and unrelated workspace packages do not authorize names. Built-in names are the scalars and generic constructors listed in §4. The command emits JSON with the resolver's three lists. Unknown or ambiguous references exit 1. An absent, empty, unreadable or unparsable inventory exits 2 with a diagnostic and no resolution report. The per-module validator and the existing commit hook keep their current entry points. A host with only a partial inventory supplies that fact to the pure resolver.
 
 The validator's faults are the contract honest-check's **conformance tier** consumes: it reads this IR and this fault set to verify that the *code* matches the *declaration*. The universal tier of honest-check needs only `parse` and fires without any `.hd`; the conformance tier is what `.hd` unlocks.
 

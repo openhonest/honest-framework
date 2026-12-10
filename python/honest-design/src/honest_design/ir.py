@@ -9,7 +9,7 @@ arguments, each argument itself a type, so `dict<str, set<str>>` nests. The `col
 is derived from its role, not authored.
 """
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 
 class Atom(TypedDict):
@@ -146,6 +146,19 @@ class HtmlAttr(TypedDict):
     description: str
 
 
+class OrderedPathStep(TypedDict):
+    function: str
+    whole: bool
+    bindings: list[str]
+    parameter: str
+    field: str
+
+
+class OrderedPath(TypedDict):
+    name: str
+    steps: list[OrderedPathStep]
+
+
 class Module(TypedDict):
     name: str
     layer: str
@@ -168,6 +181,7 @@ class Module(TypedDict):
     routes: list
     entries: list
     html_attrs: list
+    ordered_paths: NotRequired[list[OrderedPath]]
 
 
 class Rule(TypedDict):

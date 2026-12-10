@@ -51,6 +51,7 @@ module.exports = grammar({
       $.example_decl,
       $.function_decl,
       $.chain_decl,
+      $.ordered_path_decl,
       $.expose_decl,
       $.route_decl,
       $.entry_decl,
@@ -209,6 +210,18 @@ module.exports = grammar({
     chain_decl: $ => prec.right(seq('chain', field('name', $.identifier), '=', $.chain_body, optional($.note))),
 
     chain_body: $ => seq($.identifier, repeat(seq('->', $.identifier))),
+
+    ordered_path_decl: $ => seq(
+      'ordered_path', field('name', $.identifier), '=', '[', commaSep1($.ordered_path_step), ']',
+    ),
+
+    ordered_path_step: $ => seq(
+      field('function', $.identifier),
+      optional(choice(field('whole', 'whole'), field('bindings', $.path_field_bindings))),
+      optional(seq('from', field('parameter', $.identifier), '.', field('field', $.identifier))),
+    ),
+
+    path_field_bindings: $ => seq('fills', '{', commaSep1($.identifier), '}'),
 
     // --- Exposed values ------------------------------------------------------
 

@@ -19,6 +19,7 @@ module does not carry, or because the corpus shows the rule as stated does not h
   not enforced.
 """
 
+from honest_design.field_provenance import ordered_path_faults
 from honest_design.result import fault
 from honest_design.side_policy import couples_on as couples_on
 
@@ -763,4 +764,4 @@ def validate(module):
     match "modules" in module:
         case True:
             return [fault("not_a_module", "validate takes one module's IR; this is a document. Pass each of its 'modules' in turn.", "client", {})]
-    return [f for check in _CHECKS for f in check(module)]
+    return [f for check in _CHECKS for f in check(module)] + ordered_path_faults(module, _record_fields(module))

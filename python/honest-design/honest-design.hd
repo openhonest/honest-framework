@@ -174,6 +174,18 @@ module honest-design
     description: str
   }
 
+  type OrderedPathStep = {
+    function: str
+    whole: bool
+    bindings: list<str>
+    parameter: str
+    field: str
+  } note "a function's optional output bindings and input projection on one named path"
+  type OrderedPath = {
+    name: str
+    steps: list<OrderedPathStep>
+  } note "one incoming alternative in execution order"
+  type RecordFields = dict<str, dict<str, Type>> note "local named records and their field types"
   type Module = {
     name: str
     layer: str
@@ -196,6 +208,7 @@ module honest-design
     routes: list<Route>
     entries: list<Entry>
     html_attrs: list<HtmlAttr>
+    ordered_paths: list<OrderedPath> | Absent
   } note "version holds the architects authored free text without its enclosing quotes, or the empty string if the declaration omits version (spec 3.2.1 and 4)."
 
   type Rule = {
@@ -271,6 +284,71 @@ module honest-design
 
   boundary_in fn read_hd : (source: str) -> Document | Fault invokes read_declaration note "the door for reading: hands the source to one orchestrator and adds nothing of its own"
 
+
+  type TypeReference = {
+    name: str
+    referrer: str
+    referrer_id: str
+    site: str
+  }
+
+  type SiblingOwner = {
+    declaration_id: str
+    module: str
+    names: list<str>
+  }
+
+  type TypeScope = {
+    declaration_id: str
+    module: str
+    workspace_complete: bool
+    local_names: list<str>
+    builtin_names: list<str>
+    foreign_declared_names: list<str>
+    sibling_owners: list<SiblingOwner>
+    missing_dependencies: list<str>
+  }
+
+  type Resolved = {
+    name: str
+    referrer: str
+    referrer_id: str
+    sources: list<str>
+  }
+
+  type UnresolvedEvidence = {
+    name: str
+    referrer: str
+    referrer_id: str
+    site: str
+    candidate_owners: list<str>
+    reason: str
+  }
+
+  type UnknownType = {
+    name: str
+    referrer: str
+    referrer_id: str
+    site: str
+  }
+
+  type TypeNameResult = {
+    resolved: list<Resolved>
+    unresolved: list<UnresolvedEvidence>
+    unknown: list<UnknownType>
+  }
+
+  fn extract_type_names : (type_value: Type) -> list<str> note "Returns the name of every Atom in one already-parsed Type, including the names of Atoms nested inside Atom args. The input is the existing Atom shape (name and args, each arg a Type), so this function does not parse type text. Names are returned exactly as stored, in the order the walk meets them. The two absence atoms NOTHING and Absent are returned like any other name."
+
+  fn resolve_name : (reference: TypeReference, scope: TypeScope) -> Resolved | UnresolvedEvidence | UnknownType note "Resolves one name against the scope of the declaration that made the reference. The caller passes the scope whose declaration_id equals reference.referrer_id. The two absence atoms are NOTHING and Absent, and each resolves with source absence. Any other name resolves when it appears in local_names, foreign_declared_names or builtin_names. builtin_names is the vocabulary the caller supplies, and this function holds no primitive types of its own. sibling_owners lists only the declarations that the referrer is authorized to depend on, so this function never widens it. A name found in exactly one sibling_owners entry and not in local_names resolves with that owner's declaration_id as its source. Two owners are two entries when their declaration_ids differ, even when their module names are equal. The sources list records every match, and no source outranks another, so declaration order never changes the result. A name not in local_names and found in two or more sibling_owners entries returns UnresolvedEvidence listing every owner's declaration_id in candidate_owners, with reason ambiguous_owner, and no owner is chosen. A name found nowhere returns UnknownType carrying name, referrer, referrer_id and site when scope.workspace_complete is true. The same name returns UnresolvedEvidence with reason partial_workspace when scope.workspace_complete is false."
+
+  fn check_type_references : (references: list<TypeReference>, scopes: list<TypeScope>) -> TypeNameResult invokes resolve_name note "Resolves each reference against the one scope whose declaration_id equals that reference's referrer_id, so every declaration keeps its own scope and no scope is shared. A reference whose referrer_id has no scope in scopes produces UnresolvedEvidence with empty candidate_owners and reason no_scope_for_referrer, and the remaining references are still resolved. Each scope carries its own workspace_complete value, and this function never infers it. The result keeps resolved, unresolved and unknown in three separate lists. This function decides and holds no state."
+
+  fn collect_type_references : (declaration_id: str, module: Module) -> list<TypeReference> invokes extract_type_names note "Walks every function signature and every type field in one parsed Module and returns one TypeReference for each name that extract_type_names yields. Each reference carries the module's declaration_id as referrer_id, the module's name as referrer, and a site that names the function and the parameter, return or field where the name appears. Names the module declares itself are still returned, because resolve_name decides what is local."
+
+
+
+
   boundary_in fn validate : (module: Module) -> list<Fault> invokes check_module note "the door for checking: hands one module's IR to one orchestrator"
 
   boundary_in fn render : (module: Module) -> Diagram invokes draw_module note "the door for drawing: hands one module's IR to one orchestrator"
@@ -283,7 +361,7 @@ module honest-design
 
   orchestrator fn read_declaration : (source: str) -> Document | Fault invokes parse, _read_module, _read_rule, _read_actor, _read_flow, _document pure_call "honest-design-result.ok" pure_call "honest-design-result.err" pure_call "honest-design-result.fault" note "refuses a non-text source as hd_source_not_text before parsing. For text it asks honest-parse for the hd syntax tree. A parser Fault travels back as a Fault; a syntax error node produces hd_syntax_error. A successful syntax tree is folded by top-level declaration kind into a Document (spec 5 and 6)."
 
-  orchestrator fn check_module : (module: Module) -> list<Fault> invokes _bad_surfaces, _missing_note, _unknown_links, _unknown_targets, _unknown_envs, _unknown_layer, _unknown_side_kind, _duplicate_names, _impure_pure_functions, _edge_role_withdrawn, _held_not_read, _fault_swallowed, _fault_shape, _reserved_field, _unawaited_caller, _door_called, _door_orchestrator, _reader_calls, _store_of_impure, _unknown_stores, _store_not_orchestrator, _surface_undeclared, _surface_unknown, _surface_unused, _boundary_without_surface, _door_takes_readable, _bad_projections pure_call "honest-design-result.fault" note "runs every check over one module and gathers the faults; refuses a document handed where a single module belongs"
+  orchestrator fn check_module : (module: Module) -> list<Fault> invokes _bad_surfaces, _missing_note, _unknown_links, _unknown_targets, _unknown_envs, _unknown_layer, _unknown_side_kind, _duplicate_names, _impure_pure_functions, _edge_role_withdrawn, _held_not_read, _fault_swallowed, _fault_shape, _reserved_field, _unawaited_caller, _door_called, _door_orchestrator, _reader_calls, _store_of_impure, _unknown_stores, _store_not_orchestrator, _surface_undeclared, _surface_unknown, _surface_unused, _boundary_without_surface, _door_takes_readable, _bad_projections, _record_fields, ordered_path_faults pure_call "honest-design-result.fault" note "runs every check over one module and gathers the faults; refuses a document handed where a single module belongs"
 
   orchestrator fn draw_module : (module: Module) -> Diagram invokes _column, _edges note "builds the four columns in index order, 1 through 4, including empty columns, and the chain edges (spec 2, 4 and 7). Those four indices are the entire domain it passes to _column."
 
@@ -293,7 +371,7 @@ module honest-design
 
   fn _document : (groups: dict<str, any>) -> Document note "assembles the four top-level lists into a Document"
 
-  fn _read_module : (node: Node, source: bytes) -> Module invokes _read_layer, _read_version, _read_env, _read_store, _read_surface, _read_type_decl, _read_set, _read_vocab, _read_dispatch, _read_surfaces, _read_example, _read_function, _read_chain, _read_expose, _read_route, _read_entry, _read_html_attr, _note note "folds one module node against the source bytes that produced it, each body declaration through its own reader. An optional group that is absent contributes no nodes and invokes no handler. With no version node, Module.version is the empty string and _read_version is not invoked. With a version node, Module.version is the text _read_version returns. A present node of a supported grammar kind is dispatched to its handler. An unknown keyword in source is malformed input and must produce a reader fault through read_declaration (spec 5)."
+  fn _read_module : (node: Node, source: bytes) -> Module invokes _read_layer, _read_version, _read_env, _read_store, _read_surface, _read_type_decl, _read_set, _read_vocab, _read_dispatch, _read_surfaces, _read_example, _read_function, _read_chain, _read_expose, _read_route, _read_entry, _read_html_attr, _read_ordered_path, _note note "folds one module node against the source bytes that produced it, each body declaration through its own reader. An optional group that is absent contributes no nodes and invokes no handler. With no version node, Module.version is the empty string and _read_version is not invoked. With a version node, Module.version is the text _read_version returns. A present node of a supported grammar kind is dispatched to its handler. An unknown keyword in source is malformed input and must produce a reader fault through read_declaration (spec 5)."
 
   fn _read_rule : (node: Node, source: bytes) -> Rule note "reads a workspace rule: its id, the module it binds when it names one, and the statement it makes"
   fn _read_actor : (node: Node, source: bytes) -> Actor note "reads an actor, a person or system the workspace names by name alone"
@@ -358,6 +436,17 @@ module honest-design
   fn _surface_unused : (module: Module) -> list<Fault> invokes _world_targets pure_call "honest-design-result.fault" note "every listed side is one some boundary touches, so a stale entry shows; a module still waiting on its boundaries is spared"
   fn _boundary_without_surface : (module: Module) -> list<Fault> invokes _boundaries pure_call "honest-design-result.fault" note "a boundary touches a side of the world: a reader reads one, an output boundary writes one, and a door reads one or is named by an entry or route"
   fn _door_takes_readable : (module: Module) -> list<Fault> invokes _boundaries pure_call "honest-design-result.fault" note "a door does not take what a reader in the module returns, which would let a caller hand the module a second truth"
+  fn _read_ordered_step : (node: Node, source: bytes) -> OrderedPathStep invokes _field, _field_text, _text, _children note "reads one function, its return binding and its parameter projection"
+  fn _read_ordered_path : (node: Node, source: bytes) -> OrderedPath invokes _field_text, _children, _read_ordered_step note "folds the steps in declared execution order"
+  fn _named_records : (atoms: Type, records: RecordFields) -> list<str> note "selects the locally declared records named by the type"
+  fn _required_fields : (fields: dict<str, Type>) -> list<str> note "keeps fields whose types have no absence arm"
+  fn _requirements : (step: OrderedPathStep, function: Function, records: RecordFields) -> list<any> invokes _named_records, _required_fields note "finds the required record fields after applying the declared projection"
+  fn _valid_projection : (step: OrderedPathStep, function: Function, records: RecordFields) -> bool invokes _named_records note "checks the parameter and field named by a projection"
+  fn _return_record : (function: Function, records: RecordFields) -> str note "identifies the single local record that must be returned on a continuing path"
+  fn _step_problem : (step: OrderedPathStep, function: Function | NOTHING, records: RecordFields) -> str invokes _valid_projection, _return_record note "describes a bad function, projection or output binding"
+  fn _missing : (step: OrderedPathStep, path: str, function: Function, records: RecordFields, available: dict<str, set<str>>) -> list<Fault> invokes _requirements pure_call "honest-design-result.fault" note "identifies each field unavailable to a consumer on the path"
+  fn _establish : (step: OrderedPathStep, function: Function, records: RecordFields) -> dict<str, list<str>> invokes _return_record note "returns the output bindings established when the step runs"
+  fn ordered_path_faults : (module: Module, records: RecordFields) -> list<Fault> invokes _step_problem, _missing, _establish pure_call "honest-design-result.fault" note "checks the ordered alternatives independently"
   fn _bad_projections : (module: Module) -> list<Fault> invokes _callers_of, _record_fields pure_call "honest-design-result.fault" note "a dispatch entry that feeds its handler a slice names a real field of the caller's input, and the handler takes exactly that field"
 
   fn _declared_functions : (module: Module) -> set<str> note "the names of every function the module declares, which references are checked against"

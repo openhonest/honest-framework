@@ -580,6 +580,10 @@
           "named": true
         },
         {
+          "type": "ordered_path_decl",
+          "named": true
+        },
+        {
           "type": "outputs_decl",
           "named": true
         },
@@ -625,6 +629,88 @@
           {
             "type": "string",
             "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "ordered_path_decl",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "ordered_path_step",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "ordered_path_step",
+    "named": true,
+    "fields": {
+      "bindings": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "path_field_bindings",
+            "named": true
+          }
+        ]
+      },
+      "field": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "function": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "parameter": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "whole": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "whole",
+            "named": false
           }
         ]
       }
@@ -681,6 +767,21 @@
       "types": [
         {
           "type": "param",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "path_field_bindings",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
           "named": true
         }
       ]
@@ -1193,6 +1294,10 @@
     "named": false
   },
   {
+    "type": ".",
+    "named": false
+  },
+  {
     "type": ":",
     "named": false
   },
@@ -1274,6 +1379,10 @@
     "named": false
   },
   {
+    "type": "fills",
+    "named": false
+  },
+  {
     "type": "flow",
     "named": false
   },
@@ -1339,6 +1448,10 @@
   },
   {
     "type": "orchestrator",
+    "named": false
+  },
+  {
+    "type": "ordered_path",
     "named": false
   },
   {
@@ -1411,6 +1524,10 @@
   },
   {
     "type": "vocabulary",
+    "named": false
+  },
+  {
+    "type": "whole",
     "named": false
   },
   {

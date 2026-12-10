@@ -639,3 +639,237 @@ Feature: honest-design — reading, checking, drawing and tracing .hd itself
     When fault is called
     Then the record has exactly is_err, code, message, category, results and detail
     And results is an empty list
+
+  Scenario: _read_ordered_step handles a step with fills and a projection
+    Given a step with fills and a projection
+    When the step folds into IR
+    Then it retains its function, field bindings and parameter projection
+
+  Scenario: _read_ordered_path handles an ordered path with multiple steps
+    Given an ordered path with multiple steps
+    When the path folds into IR
+    Then the steps remain in written order
+
+  Scenario: _named_records handles a type naming a local record and a primitive
+    Given a type naming a local record and a primitive
+    When its local record names are selected
+    Then only the record name is selected
+
+  Scenario: _required_fields handles fields using any, NOTHING and Absent arms
+    Given fields using any, NOTHING and Absent arms
+    When the required field names are selected
+    Then the name using any is required and the absence arms permit omission
+
+  Scenario: _requirements handles a consumer projecting one of two record parameters
+    Given a consumer projecting one of two record parameters
+    When its field requirements are derived
+    Then the projection only narrows the named parameter
+
+  Scenario: _valid_projection handles a step projects a nonexistent field
+    Given a step projects a nonexistent field
+    When the projection is checked
+    Then the projection is rejected
+
+  Scenario: _step_problem handles a step binds a field the return type does not have
+    Given a step binds a field the return type does not have
+    When the step is checked
+    Then the step is rejected and supplies no evidence
+
+  Scenario: _missing handles a consumer requires a field without a preceding binding
+    Given a consumer requires a field without a preceding binding
+    When the consumer step is checked
+    Then a Fault identifies the consumer, record, field and path
+
+  Scenario: _establish handles partial, whole and boundary producers on distinct paths
+    Given partial, whole and boundary producers on distinct paths
+    When each producer step runs
+    Then the partial step establishes only its explicit fields and the others establish the whole record
+
+  Scenario: ordered_path_faults handles alternative paths reach the same consumer
+    Given alternative paths reach the same consumer
+    When the module is validated
+    Then a binding on one path cannot supply a missing field on another path
+
+  Scenario: _return_record identifies an unambiguous successful record
+    Given a producer returning a local record or Fault
+    When the binding is determined on a continuing path
+    Then the local record is established
+    But a producer with multiple successful alternatives supplies no record proof
+
+  # hd: python/honest-design/honest-design.hd::extract_type_names
+  Scenario: extract_type_names returns every atom name in one parsed Type, including absence atoms and nested atoms
+    Given each row of this table is one parsed Type, an Atom with a name and args, where each arg is a Type
+      | type_value                  | atom_name | arg_types                 |
+      | None                        | None      | none                      |
+      | nothing                     | nothing   | none                      |
+      | Nothing                     | Nothing   | none                      |
+      | NONE                        | NONE      | none                      |
+      | absent                      | absent    | none                      |
+      | Optional                    | Optional  | none                      |
+      | NOTHING                     | NOTHING   | none                      |
+      | Absent                      | Absent    | none                      |
+      | list<Optional>              | list      | Optional                  |
+      | dict<str, list<Optional>>   | dict      | str, list<Optional>       |
+    When extract_type_names is called on each type_value
+    Then the names returned for each type_value are exactly these, in the order the walk meets them
+      | type_value                  | names_returned              |
+      | None                        | None                        |
+      | nothing                     | nothing                     |
+      | Nothing                     | Nothing                     |
+      | NONE                        | NONE                        |
+      | absent                      | absent                      |
+      | Optional                    | Optional                    |
+      | NOTHING                     | NOTHING                     |
+      | Absent                      | Absent                      |
+      | list<Optional>              | list, Optional              |
+      | dict<str, list<Optional>>   | dict, str, list, Optional   |
+    And the case of every name is returned exactly as stored
+    And NOTHING and Absent are returned like any other name
+
+  # hd: python/honest-design/honest-design.hd::resolve_name
+  Scenario: resolve_name resolves one reference against its own scope and reports ambiguity, absence and unknown names
+    Given these scopes, where every list is written in brackets
+      | declaration_id | module  | workspace_complete | local_names | builtin_names | foreign_declared_names | sibling_owners                       |
+      | d-001          | billing | true               | [Invoice]   | [str, int]    | [Money]                | [d-002: [Ledger]]                    |
+      | d-010          | app     | true               | []          | [str]         | []                     | [d-004: [Tag], d-005: [Tag]]         |
+      | d-011          | app     | true               | []          | [str]         | []                     | [d-004: [Tag]]                       |
+      | d-020          | billing | true               | [Invoice]   | [str]         | []                     | [d-002: [Invoice], d-003: [Invoice]] |
+      | d-030          | billing | true               | []          | [str]         | []                     | [d-002: [Ledger], d-003: [Ledger]]   |
+      | d-040          | billing | false              | []          | [str]         | []                     | []                                   |
+    And d-004 and d-005 both declare a module named shared and carry different declaration IDs
+    And these references, each made by the declaration whose scope is named in referrer_id
+      | case              | name     | referrer | referrer_id | site            |
+      | local             | Invoice  | billing  | d-001       | fn pay, return  |
+      | foreign           | Money    | billing  | d-001       | fn pay, param   |
+      | builtin           | str      | billing  | d-001       | fn pay, param   |
+      | absence NOTHING   | NOTHING  | billing  | d-001       | fn pay, param   |
+      | absence Absent    | Absent   | billing  | d-001       | fn pay, return  |
+      | one sibling owner | Ledger   | billing  | d-001       | fn post, param  |
+      | same module name  | Tag      | app      | d-010       | fn tag, param   |
+      | one of two owners | Tag      | app      | d-011       | fn tag, param   |
+      | local beats owners| Invoice  | billing  | d-020       | fn pay, return  |
+      | two owners        | Ledger   | billing  | d-030       | fn post, param  |
+      | unknown None      | None     | billing  | d-001       | fn a, param     |
+      | unknown nothing   | nothing  | billing  | d-001       | fn b, param     |
+      | unknown Nothing   | Nothing  | billing  | d-001       | fn c, param     |
+      | unknown NONE      | NONE     | billing  | d-001       | fn d, param     |
+      | unknown absent    | absent   | billing  | d-001       | fn e, param     |
+      | unknown Optional  | Optional | billing  | d-001       | fn f, param     |
+      | partial unknown   | Ghost    | billing  | d-040       | fn g, param     |
+      | partial absence   | NOTHING  | billing  | d-040       | fn g, return    |
+    When resolve_name is called once for each case with the scope whose declaration_id equals that case's referrer_id
+    Then each case returns this result
+      | case              | result_kind        | sources     | candidate_owners | reason           |
+      | local             | Resolved           | not asserted| none             | none             |
+      | foreign           | Resolved           | not asserted| none             | none             |
+      | builtin           | Resolved           | not asserted| none             | none             |
+      | absence NOTHING   | Resolved           | [absence]   | none             | none             |
+      | absence Absent    | Resolved           | [absence]   | none             | none             |
+      | one sibling owner | Resolved           | [d-002]     | none             | none             |
+      | same module name  | UnresolvedEvidence | none        | [d-004, d-005]   | ambiguous_owner  |
+      | one of two owners | Resolved           | [d-004]     | none             | none             |
+      | local beats owners| Resolved           | not asserted| none             | none             |
+      | two owners        | UnresolvedEvidence | none        | [d-002, d-003]   | ambiguous_owner  |
+      | unknown None      | UnknownType        | none        | none             | none             |
+      | unknown nothing   | UnknownType        | none        | none             | none             |
+      | unknown Nothing   | UnknownType        | none        | none             | none             |
+      | unknown NONE      | UnknownType        | none        | none             | none             |
+      | unknown absent    | UnknownType        | none        | none             | none             |
+      | unknown Optional  | UnknownType        | none        | none             | none             |
+      | partial unknown   | UnresolvedEvidence | none        | none             | partial_workspace|
+      | partial absence   | Resolved           | [absence]   | none             | none             |
+    And every UnknownType carries the name, referrer, referrer_id and site of its reference
+    And no owner is chosen for the two ambiguous cases, whatever order the owners are listed in
+    And the result for each case is the same when the sibling_owners entries are reordered
+    And for a name in local_names with scope.workspace_complete true, the result is Resolved and the source label is exactly "local"
+    And for a name in foreign_declared_names and not in local_names, the result is Resolved and the source label is exactly "foreign"
+    And for a name in builtin_names and not in local_names, the result is Resolved and the source label is exactly "builtin"
+    And for a name in local_names and in exactly one sibling_owners entry, the sources list holds 2 entries
+    And those 2 entries are the label "local" and that owner's declaration_id
+    And for a name in local_names and in two sibling_owners entries, the result is Resolved
+    And the sources list holds 3 entries
+    And those 3 entries are the label "local", the first owner's declaration_id and the second owner's declaration_id
+    And reversing the order of the two sibling_owners entries gives the same 3 sources and the same result
+    And for a name in no local_names and in exactly one sibling_owners entry with scope.workspace_complete true, the result is Resolved with that owner's declaration_id as its source
+    And for a name not in local_names and in exactly one sibling_owners entry with scope.workspace_complete false, the result is Resolved with that owner's declaration_id as its source
+    And for a name not in local_names and in two sibling_owners entries with scope.workspace_complete false, the result is UnresolvedEvidence
+    And its reason is ambiguous_owner and its candidate_owners holds both declaration_ids
+    And for a name not in local_names and in three sibling_owners entries with scope.workspace_complete true, the result is UnresolvedEvidence
+    And its reason is ambiguous_owner and its candidate_owners holds exactly 3 declaration_ids
+    And those 3 declaration_ids are the three owners' declaration_ids, each once
+    And no owner is chosen, so the result carries no source naming a single owner
+    And for a name found nowhere with scope.workspace_complete true, the result is UnknownType and not UnresolvedEvidence
+    And for a name found nowhere with scope.workspace_complete false, the result is UnresolvedEvidence with reason partial_workspace and not UnknownType
+
+  # hd: python/honest-design/honest-design.hd::check_type_references
+  Scenario: check_type_references resolves each reference against only its own declaration's scope and sorts results into three lists
+    Given these scopes, where d-001 and d-002 both name their module app and carry different declaration IDs
+      | declaration_id | module | workspace_complete | local_names | builtin_names | foreign_declared_names | sibling_owners    |
+      | d-001          | app    | true               | [Invoice]   | [str]         | []                     | []                |
+      | d-002          | app    | false              | [Ledger]    | [str]         | []                     | []                |
+      | d-003          | app    | true               | []          | [str]         | []                     | [d-001: [Invoice]]|
+    And these references
+      | name    | referrer | referrer_id | site            |
+      | Invoice | app      | d-001       | fn pay, return  |
+      | Invoice | app      | d-002       | fn pay, return  |
+      | Invoice | app      | d-003       | fn pay, return  |
+      | Ghost   | app      | d-001       | fn pay, param   |
+      | NOTHING | app      | d-001       | fn pay, param   |
+      | Optional| app      | d-001       | fn pay, param   |
+      | Money   | app      | d-099       | fn pay, param   |
+    When check_type_references is called with the references and the scopes
+    Then the resolved list holds exactly these entries
+      | name    | referrer_id | sources   |
+      | Invoice | d-001       | not asserted |
+      | Invoice | d-003       | [d-001]   |
+      | NOTHING | d-001       | [absence] |
+    And the unresolved list holds exactly these entries
+      | name    | referrer_id | candidate_owners | reason                |
+      | Invoice | d-002       | none             | partial_workspace     |
+      | Money   | d-099       | none             | no_scope_for_referrer |
+    And the unknown list holds exactly these entries
+      | name     | referrer_id | site           |
+      | Ghost    | d-001       | fn pay, param  |
+      | Optional | d-001       | fn pay, param  |
+    And the Money reference to d-099 does not stop the other six references from being resolved
+    And Invoice resolves for d-001 and d-003 and stays unresolved for d-002, although all three declarations name their module app
+    And the completeness of d-002 does not change the result for d-001 or d-003
+    And for a reference whose referrer_id has no scope in scopes, the result holds one UnresolvedEvidence
+    And its reason is no_scope_for_referrer and its candidate_owners is empty
+    And its referrer equals the reference's referrer exactly
+    And its site equals the reference's site exactly
+    And its name equals the reference's name exactly
+    And the result's unknown list is empty for that reference
+    And a second reference in the same call whose referrer_id has a scope is still resolved
+
+  # hd: python/honest-design/honest-design.hd::collect_type_references
+  Scenario: collect_type_references returns one reference per name in every signature and type field of one module
+    Given the declaration_id d-001
+    And a parsed Module named app with this type
+      | type_name | field  | field_type     |
+      | Invoice   | amount | Money          |
+      | Invoice   | tags   | list<Optional> |
+    And the same Module has this function
+      | fn_name | param | param_type | return_type |
+      | load    | id    | str        | Invoice     |
+      | load    | hint  | NOTHING    | Invoice     |
+    When collect_type_references is called with d-001 and the Module
+    Then the returned references are exactly these
+      | name     | referrer | referrer_id | site names                |
+      | str      | app      | d-001       | load, param id            |
+      | NOTHING  | app      | d-001       | load, param hint          |
+      | Invoice  | app      | d-001       | load, return              |
+      | Money    | app      | d-001       | Invoice, field amount     |
+      | list     | app      | d-001       | Invoice, field tags       |
+      | Optional | app      | d-001       | Invoice, field tags       |
+    And Invoice is returned although the Module declares it, because resolve_name decides what is local
+    And each name that extract_type_names yields for a signature or field produces its own reference
+    When collect_type_references is called with d-002 and the same Module
+    Then every returned reference has referrer app and referrer_id d-002
+    And the module name app does not decide the referrer_id
+    And for a module that declares an alias named Cards targeting map<str, list<Card>>, the result holds one TypeReference for each name that extract_type_names yields for that target
+    And those names include str and Card
+    And every one of those references has the site "Cards, alias"
+    And every one of those references has the module's declaration_id as referrer_id and the module's name as referrer
+    And the name Card appears in the result with the site "Cards, alias" although the module declares Card itself
+    And the alias contributes no reference with a site other than "Cards, alias"
