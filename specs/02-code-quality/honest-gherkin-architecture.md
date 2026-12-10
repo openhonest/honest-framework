@@ -379,13 +379,8 @@ The cross-tier test-of-record for these requirements lives in `specs/honest-conf
 
 ---
 
-## 11. Relationship to the prototype
+## 11. Result boundaries
 
-The Python reference at `python/honest-gherkin/` predates this spec and was authored ad hoc, but with the execution model this spec ratifies: pure fold parser with line-kind dispatch, registry-as-data, fold-over-immutable-context runner, bounded fault vocabulary, reports-as-data, single CLI I/O boundary. The spec is normative; where the prototype diverges, the prototype is the bug:
+The Python implementation uses the local Result records specified in §§3–5. On malformed feature text or an unknown placeholder type, `parse_feature` and `compile_pattern` return a `bad_feature_syntax` StepFault in the error arm. `match_step` returns `step_unmatched` or `ambiguous_step` when the registry has zero or multiple matches.
 
-- `parse_feature` currently raises `ValueError` for `bad_feature_syntax`; §3 requires it to return `{ "err": StepFault }`.
-- `match_step` currently raises `StepUnmatchedError` / `AmbiguousStepError`; §5.1 requires it to return a Result.
-- `compile_pattern` currently raises `ValueError` for an unknown placeholder type; §4 requires a returned fault.
-- `match_step` carries dead code (a kind-comparison block with no effect); it must be removed.
-
-These are the corrections the spec-first rebuild applies. Everything else in the prototype stands.
+The Gherkin runner consumes these local Results and returns a `FeatureReport`. A parse failure produces a failed report carrying the parser's StepFault. The Python module entry, `python -m honest_gherkin.cli run`, renders the report and returns a nonzero exit status when it contains failures. These Results belong to the Gherkin parser and step engine. Honest Type chains use the bare manifest-or-Fault return contract in the Honest Type architecture, §12.
