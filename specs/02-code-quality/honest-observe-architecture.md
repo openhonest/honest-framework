@@ -1703,6 +1703,22 @@ storage_table     = "honest_projection_snapshots"
 
 Each supplied section must be a table. Unknown sections or keys and values of the wrong type return `invalid_config` with the exact dotted input path in `detail.path` (for example, `event_log.retention_days`). The root path is `$`. A bad item in `auth.fields` uses its zero-based index, for example `auth.fields.0`. Scalar types follow the defaults table and booleans are distinct from integers. `auth.fields` is a list of strings. `auth.provider` accepts `honest-auth`, `custom`, or `none`. An invalid provider points to `auth.provider`. A custom provider requires a non-empty list and points to `auth.fields` if it is empty or missing.
 
+**Host startup.** A host supplies the settings path explicitly and admits it before starting work that depends on configuration. It returns any configuration Fault unchanged to its caller. Startup dependencies are supplied by the host.
+
+```python
+from honest_observe import read_config
+from honest_type import is_fault
+
+def configure_observe(config_path, start_observe):
+    config = read_config(config_path)
+    if is_fault(config):
+        return config
+    start_observe(config)
+    return config
+```
+
+A host that already has parsed settings can use `load_config(raw)` at the same point. The event writers accept their existing arguments, including the caller's connection.
+
 **Toggle resolvers.** Whether an event kind is emitted, whether link and browser payloads carry manifest values, whether error payloads carry tracebacks, and whether `tail` auto-streams are all pure functions of the loaded configuration — there is no `if DEBUG` anywhere. Development mode (§9.5) is the `[development]` section, and it is an override layer, not a second switch. When `development.enabled` is set, `framework_event_enabled(config, "classify")` reads true regardless of the base `framework_events.classify_events`, and the three development conveniences each follow their own `[development]` sub-toggle: `include_manifests(config)` follows `development.manifests`, `include_tracebacks(config)` follows `development.tracebacks`, and `auto_tail(config)` follows `development.auto_tail`. With `development.enabled` false, `framework_event_enabled` reads each kind's base `framework_events` toggle and the three convenience resolvers all read false. The emitting boundaries will consult these resolvers when the configuration unit is wired in.
 
 ---
