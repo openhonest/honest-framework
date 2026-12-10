@@ -942,7 +942,10 @@ Feature: honest-test — generated, one scenario per function (61 total)
     Then runs the baseline and candidate in order, tracking catches and memory-limited observations.
 
   Scenario: _vocab_coverage computes coverage for each live vocabulary
-    Then computes coverage for each live vocabulary.
+    Given accepted vocabularies with an empty Set, a two-member Set, and a mixed product with an empty Set
+    When the CLI completes and writes the coverage report
+    Then both empty products report zero exercised, zero total and zero percent
+    And the two-member Set reports two exercised, two total and one hundred percent
 
   Scenario: _first_fault finds the first source diagnostic in input order
     Then finds the first source diagnostic in input order.

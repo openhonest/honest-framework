@@ -544,11 +544,11 @@ def run_suite(src_dir):
     def _first_fault(sources):
         return next(filter(lambda pair: _is_fault(pair[1]), sources), None)
 
-    # inherits: hd=python/honest-test/honest-test.hd::_vocab_coverage -> feature=specs/features/honest-test.feature::_vocab_coverage computes coverage for each live vocabulary -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # inherits: hd=python/honest-test/honest-test.hd::_vocab_coverage -> feature=specs/features/honest-test.feature::_vocab_coverage computes coverage for each live vocabulary -> test=python/honest-test/conformance/probe_run_suite_cwu.py::probe_run_suite_cwu
     # hd: _vocab_coverage
     def _vocab_coverage(live):
         counts = map(lambda vocab: len(enumerate_sets(vocab)), live["vocabularies"])
-        return {str(index): coverage_ratio(count, max(1, count)) for index, count in enumerate(counts)}
+        return {str(index): coverage_ratio(count, count) for index, count in enumerate(counts)}
 
     # inherits: hd=python/honest-test/honest-test.hd::_mutation_tally -> feature=specs/features/honest-test.feature::_mutation_tally runs the baseline and candidate in order, tracking catches and memory-limited observations -> test=python/honest-test/conformance/probe_mutation_memory_cli.py::run
     # hd: _mutation_tally

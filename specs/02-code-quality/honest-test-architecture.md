@@ -920,7 +920,7 @@ vocabulary_coverage(vocab) =
     members_exercised / total_members × 100
 ```
 
-honest-test's exhaustive Set enumeration drives this to 100% automatically for bounded types. Predicate coverage is reported as "boundary + adversarial" since exhaustive enumeration is not possible.
+honest-test's exhaustive Set enumeration drives this to 100% automatically for bounded types. The CLI reports the number of manifests actually generated for each vocabulary. An accepted vocabulary with an empty declared Set has zero manifests, including when other Sets in the same product have members. Its coverage entry records zero exercised, zero total, and zero percent under the zero-denominator rule. The CLI reports a completed run for that vocabulary. Predicate coverage is reported as "boundary + adversarial" since exhaustive enumeration is not possible.
 
 ### 9.2 Chain Coverage
 

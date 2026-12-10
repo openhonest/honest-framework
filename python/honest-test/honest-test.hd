@@ -489,7 +489,7 @@ module honest-test
 
   orchestrator fn _mutation_tally : (sources: list<any>) -> tuple<int, int, list<any>> | Fault invokes _check_mutation_sampling, _launch_bounded_child, classify_mutant_result note "Runs the baseline and candidate in order, tracking catches and memory-limited observations."
 
-  fn _vocab_coverage : (live: LiveModules) -> dict<str, int> note "Computes coverage for each live vocabulary."
+  fn _vocab_coverage : (live: LiveModules) -> dict<str, Coverage> note "Computes coverage from the generated manifest count for each live vocabulary. An empty Set product contributes zero exercised, zero total and zero percent."
 
   fn _first_fault : (sources: list<any>) -> any invokes _is_fault note "Finds the first source diagnostic in input order."
 

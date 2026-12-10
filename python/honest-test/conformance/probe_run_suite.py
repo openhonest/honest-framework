@@ -120,9 +120,9 @@ def probe_run_suite():
         observed = single.get("coverage", {}).get("vocabularies")
         if observed != {
             "0": {"total": 1, "exercised": 1, "pct": 100},
-            "1": {"total": 1, "exercised": 0, "pct": 0},
+            "1": {"total": 0, "exercised": 0, "pct": 0},
         }:
-            bad.append(f"one product must report one case at full coverage: {observed!r}")
+            bad.append(f"Expected one fully covered case and one empty Set product: {observed!r}")
 
     with tempfile.TemporaryDirectory() as src_dir:
         source = Path(src_dir) / "repeated_literal.py"
