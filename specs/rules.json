@@ -58,7 +58,7 @@
       "prevents": "",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": true
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-OR003",
@@ -286,7 +286,7 @@
       "prevents": "Cannot enumerate the callees \u2014 a call whose target set is unbounded makes the call graph infinite",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": true
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-P019",
@@ -382,7 +382,7 @@
       "prevents": "An orchestrator hiding in a boundary: transformation the declaration does not show, which auto-generation cannot reach because the boundary claims to do none.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": true
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-REF001",
@@ -478,7 +478,7 @@
       "prevents": "A seam that names another module without its door, which leaves HC-REF006 and HC-REF007 nothing to resolve.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": true
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-REF009",
@@ -490,7 +490,7 @@
       "prevents": "A hidden coupling where one module writes a resource and another reads it, invisible because each declares only its own world side and neither names the other. A question, not a gate failure: a module may honestly stand alone.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": true
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-REF010",
@@ -502,7 +502,7 @@
       "prevents": "A module that stands apart while earning nothing by standing apart: it touches no world and serves one caller, so its own file may be hiding a function that belongs in that caller. A question, not a gate failure: a second caller may be coming, and folding is a person's call. A module that owns a world side is never asked.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": true
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-REF012",
@@ -586,7 +586,7 @@
       "prevents": "",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": true
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-ST002",
@@ -598,7 +598,7 @@
       "prevents": "Cannot keep one store of user state — a module-level binding of honest-dom's collect() caches what the DOM holds, and the copy drifts from the page it mirrors.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": true
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-SUP001",
@@ -646,7 +646,7 @@
       "prevents": "Cannot generate chain contract tests \u2014 vocabulary missing or incompatible",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": true
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC002",
@@ -658,7 +658,7 @@
       "prevents": "Cannot generate chain contract tests \u2014 vocabulary missing or incompatible",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": true
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC003",
