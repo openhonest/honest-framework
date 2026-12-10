@@ -40,8 +40,8 @@ def probe_boundary_mutation_regressions() -> list[str]:
         reason = read_declaration(str(invalid))
         expected_reason = (
             f"honest-design could not parse {invalid}: "
-            "{'code': 'hd_syntax_error', 'message': 'Malformed .hd at line 1, column 1', "
-            "'category': 'client', 'detail': {'line': 1, 'col': 1}}"
+            "{'is_err': True, 'code': 'hd_syntax_error', 'message': 'Malformed .hd at line 1, column 1', "
+            "'category': 'client', 'results': [], 'detail': {'line': 1, 'col': 1}}"
         )
 
     return list(compress(

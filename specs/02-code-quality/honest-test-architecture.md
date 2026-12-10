@@ -454,49 +454,65 @@ Client faults from link N+1 are not contract failures. Only server faults indica
 
 ### 4.7 Authentication Honesty Test
 
-When an `AuthProvider` is registered, honest-test auto-generates an authentication-honesty test that probes the provider's boundary validator `resolve_actor` with the provider's `test_token_generator` (see `honest-auth-architecture.md §2.3–2.4`). It exercises the token classes and asserts the outcome against the provider's `fault_mapping`.
+When an `AuthProvider` is registered, honest-test auto-generates an authentication-honesty test that sends each token class from the provider's `test_token_generator` through honest-auth's `authenticate` (see `honest-auth-architecture.md §2.2–2.4`). `authenticate` applies the recognizer and the Actor membership rule, so a fault is a failure and any other result is an `Actor`. The test reads the expected status from the framework table below and `expected_status_override`, and the actual status from `fault_status`.
+
+A fault carrying `auth_category: "provider_error"` fails its class, including one that `resolve_actor` returned and one whose class is overridden to 500. The framework reserves that value for provider failure.
+
+`authenticate` and `fault_status` are honest-auth's published pure functions. honest-test calls them directly and depends on honest-auth. honest-auth does not depend on honest-test.
+
+The caller supplies both arguments. It reads the provider with `registered_provider(registry)` (`honest-auth-architecture.md §3`); when that answers `Nothing`, the caller runs no test and HC-A001 covers the case. It passes `context` explicitly. `{}` is a permitted context. The test builds no context and looks none up. `authentication_honesty(provider, context)` takes the same pair.
 
 ```
-FUNCTION test_auth_honesty():
-    provider ← get_registered_auth_provider()
-    IF provider IS NONE: RETURN   // HC-A001 warning covers this case
+FUNCTION test_auth_honesty(provider, context):
+    RETURN run_auth_honesty_check(provider, context)
 
+FUNCTION run_auth_honesty_check(provider, context):
     test_classes ← {"valid", "revoked", "expired", "malformed", "missing", "forged"}
 
     FOR EACH class_name IN test_classes:
-        context ← build_auth_test_context()
-        token   ← provider.test_token_generator.generate(class_name, context)
+        token    ← provider.test_token_generator(class_name, context)
+        accepted ← provider.actor_recognizer accepts token
 
-        IF class_name = "malformed":
-            IF provider.actor_recognizer accepts token:
-                EMIT failure("auth_honesty",
-                    f"Provider '{provider.name}' accepted a malformed token at the recognizer.")
-            CONTINUE   // malformed never reaches resolve_actor
+        IF class_name = "malformed" AND accepted:
+            EMIT failure("auth_honesty",
+                f"Provider '{provider.name}' accepted a malformed token at the recognizer.")
+            CONTINUE
 
-        result ← provider.resolve_actor(token)
-        expected_http_status ← compute_expected_status(class_name, provider.fault_mapping)
+        IF class_name IN {"revoked", "expired", "forged"} AND NOT accepted:
+            EMIT failure("auth_honesty",
+                f"Provider '{provider.name}' rejected the '{class_name}' token at the recognizer.")
+            CONTINUE
+
+        result ← authenticate(provider, token)
 
         IF class_name = "valid":
-            IF "ok" NOT IN result:
+            IF is_fault(result):
                 EMIT failure("auth_honesty",
-                    f"Provider '{provider.name}' rejected a valid token: {result}")
-        ELSE:
-            IF "err" NOT IN result OR map_to_http(result.err) ≠ expected_http_status:
-                EMIT failure("auth_honesty",
-                    f"Provider '{provider.name}' did not fault correctly for token class "
-                    f"'{class_name}': expected {expected_http_status}, got {result}.")
+                    f"Provider '{provider.name}' did not resolve a valid token to an Actor: {result}")
+            CONTINUE
+
+        expected ← compute_expected_status(class_name, provider.expected_status_override)
+        IF NOT is_fault(result)
+           OR result.auth_category = "provider_error"
+           OR (class_name = "malformed" AND result.code ≠ "malformed_token")
+           OR result has no auth_category
+           OR result.auth_category NOT IN provider.fault_mapping
+           OR fault_status(provider, result) ≠ expected:
+            EMIT failure("auth_honesty",
+                f"Provider '{provider.name}' did not fault correctly for token class "
+                f"'{class_name}': expected {expected}, got {result}.")
 ```
 
-**Class-to-outcome mapping (default, overridable by provider):**
+**Class-to-outcome table.** A provider overrides the status of `revoked`, `expired`, `missing` or `forged` only through `expected_status_override`.
 
 | Token class | Expected outcome |
 |---|---|
-| `valid` | `ok(actor)` |
-| `revoked` | `err` categorized as `unauthenticated` → 401 |
-| `expired` | `err` categorized as `unauthenticated` → 401 |
-| `malformed` | Rejected at `actor_recognizer` → 400 (or 401 if the provider prefers); never reaches `resolve_actor` |
-| `missing` | `err` categorized as `unauthenticated` → 401 |
-| `forged` | `err` categorized as `unauthenticated` → 401 |
+| `valid` | an `Actor` |
+| `revoked` | `AuthFault` with `auth_category` `revoked` or `unauthenticated` → 401 |
+| `expired` | `AuthFault` with `auth_category` `expired` or `unauthenticated` → 401 |
+| `malformed` | Rejected at `actor_recognizer` with `malformed_token`, never reaching `resolve_actor` → 401 |
+| `missing` | `AuthFault` with `auth_category` `unauthenticated` → 401; the recognizer may reject the token |
+| `forged` | `AuthFault` with `auth_category` `forged` or `unauthenticated` → 401 |
 
 **Rationale.** A provider's correctness claim is only as strong as the behaviours its contract covers. This class set is the smallest that exercises the boundary validator. A provider change that, say, starts accepting expired tokens fails this test even though nothing downstream changed. Whether a *resolved* actor is authorized for a particular target is ordinary business logic — a link's early-return guard or role vocabulary over the resolved actor — and is verified by that link's ordinary tests, not by the provider's token classes.
 

@@ -169,3 +169,29 @@ Feature: honest-observe - generated, one scenario per function (17 total)
     And it constructs no Fault, leaving run_append_in_transaction to read the outcome and build the append_failed Fault via observe_fault, because a boundary terminus may not call the pure fault constructor
     And it is awaited because the insert is I/O
     But it does not commit and does not roll back, commit and rollback staying with the caller, and it does not raise
+
+  # hd: python/honest-observe/honest-observe.hd::observe_fault
+  Scenario: observe_fault builds a six-field server fault
+    Given a code, a message and a detail
+    When observe_fault is called
+    Then the record has exactly is_err, code, message, category, results and detail
+    And category is server and results is an empty list
+    And code, message and detail are the values passed
+
+  # hd: python/honest-observe/honest-observe.hd::emit
+  Scenario: emit answers a server fault when the sequence read or the append fails
+    Given a synthetic connection that fails
+    When emit is awaited
+    Then the fault code is emit_failed and its category is server
+
+  # hd: python/honest-observe/honest-observe.hd::append_in_transaction
+  Scenario: append_in_transaction answers a server fault when the read or the insert fails
+    Given a synthetic connection that fails
+    When append_in_transaction is awaited
+    Then the fault code is append_failed and its category is server
+
+  # hd: python/honest-observe/honest-observe.hd::build_event
+  Scenario: build_event answers a server fault for an empty required field
+    Given an empty required envelope field
+    When build_event is called
+    Then the fault code is empty_required_field and its category is server

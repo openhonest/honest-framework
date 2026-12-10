@@ -105,9 +105,9 @@
         "input": "module m\n  type T =\n",
         "expected": {
           "err": {
-            "code": "hd_syntax_error",
+            "is_err": true, "code": "hd_syntax_error",
             "message": "Malformed .hd at line 2, column 11",
-            "category": "client",
+            "category": "client", "results": [],
             "detail": {
               "line": 2,
               "col": 11
@@ -214,9 +214,9 @@
         },
         "expected": [
           {
-            "code": "impure_pure_function",
+            "is_err": true, "code": "impure_pure_function",
             "message": "Pure function 'a' declares a side effect",
-            "category": "server",
+            "category": "server", "results": [],
             "detail": {
               "function": "a"
             }
@@ -330,14 +330,14 @@
         "input": {
           "code": "c",
           "message": "m",
-          "category": "server",
+          "category": "server", "results": [],
           "detail": {}
         },
         "expected": {
           "err": {
             "code": "c",
             "message": "m",
-            "category": "server",
+            "category": "server", "results": [],
             "detail": {}
           }
         }
@@ -356,9 +356,9 @@
           }
         ],
         "expected": {
-          "code": "c",
+          "is_err": true, "code": "c",
           "message": "m",
-          "category": "server",
+          "category": "server", "results": [],
           "detail": {
             "k": 1
           }
@@ -459,9 +459,9 @@
         },
         "expected": [
           {
-            "code": "unknown_env",
+            "is_err": true, "code": "unknown_env",
             "message": "Function 'c' reads environment variable 'GHOST', which no env declares",
-            "category": "client",
+            "category": "client", "results": [],
             "detail": {
               "function": "c",
               "env": "GHOST"
@@ -536,9 +536,9 @@
         },
         "expected": [
           {
-            "code": "handle_read",
+            "is_err": true, "code": "handle_read",
             "message": "Pure function 'peek' names the handle 'Connection' in its signature; a handle is held and passed to a boundary, never read",
-            "category": "server",
+            "category": "server", "results": [],
             "detail": {
               "function": "peek",
               "handle": "Connection"
@@ -640,9 +640,9 @@
         },
         "expected": [
           {
-            "code": "fault_swallowed",
+            "is_err": true, "code": "fault_swallowed",
             "message": "Function 'run' calls 'fails', which can fault, and cannot return one",
-            "category": "server",
+            "category": "server", "results": [],
             "detail": {
               "function": "run",
               "callee": "fails"
@@ -753,9 +753,9 @@
         },
         "expected": [
           {
-            "code": "door_called",
+            "is_err": true, "code": "door_called",
             "message": "Function 'run' calls 'door', a door; the world calls a door, nothing inside does. A read the program asks for is a reader",
-            "category": "server",
+            "category": "server", "results": [],
             "detail": {
               "function": "run",
               "callee": "door"

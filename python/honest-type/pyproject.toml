@@ -1,6 +1,6 @@
 [project]
 name = "honest-type"
-version = "0.1.0"
+version = "0.2.0"
 description = "The pure-function-table type system of the Honest Framework: recognizers, vocabularies, classify()."
 requires-python = ">=3.11"
 dependencies = []

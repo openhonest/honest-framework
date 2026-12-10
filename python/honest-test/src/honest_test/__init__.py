@@ -37,8 +37,8 @@ from honest_test.generate import (
     length_extensions,
     unicode_confusables,
 )
+from honest_test._gate_honesty import check_gate_honesty
 from honest_test.honesty import (
-    check_gate_honesty,
     compute_expected_status,
     detect_mutation,
     test_auth_honesty,

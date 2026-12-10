@@ -47,3 +47,5 @@ A language the framework reads needs its grammar in this module before any rule 
 ## Verification
 
 The module is hand-checked first, against the parser rules, because the gate that would check it is built on top of it: a node's text is exactly the slice of source it covers; the walk visits every node, parents before children; line and column count from one; it reports an error exactly when the tree has one; the same input gives the same result; only known languages are accepted; and text decodes correctly. Once honest-check exists, honest-parse re-enters through the same gate as every other module.
+
+**Fault shape.** The inner record of `unknown_grammar`, `unplaceable_extension` and `syntax_error` is the six-field record of honest-type §13.2, with an empty `results`. The `err` envelope around it does not change.

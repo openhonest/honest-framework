@@ -5,6 +5,7 @@ be classified or bound — data, never an exception. A fault is a processing err
 server bug) — also data; exceptions only at the HTTP boundary.
 """
 
+from collections.abc import Mapping
 from typing import Any, TypedDict
 
 
@@ -61,6 +62,12 @@ def fault(code: str, message: str, category: str, results: list, detail: dict) -
             "results": results, "detail": detail}
 
 
+# inherits: hd=python/honest-type/honest-type.hd::is_fault -> feature=specs/features/honest-type.feature::is_fault keeps recognizing an untagged record that carries code during migration -> test=python/honest-type/conformance/probe_is_fault_legacy_code_record.py::probe_is_fault_legacy_code_record
+# inherits: hd=python/honest-type/honest-type.hd::is_fault -> feature=specs/features/honest-type.feature::is_fault answers no for a value that is not a record -> test=python/honest-type/conformance/probe_is_fault_non_record.py::probe_is_fault_non_record
+# inherits: hd=python/honest-type/honest-type.hd::is_fault -> feature=specs/features/honest-type.feature::is_fault answers no for a value that is not a record -> test=python/honest-type/conformance/probe_is_fault_non_record_at_boundary.py::probe_is_fault_non_record_at_boundary
+# inherits: hd=python/honest-type/honest-type.hd::is_fault -> feature=specs/features/honest-type.feature::is_fault answers no for a record with neither field -> test=python/honest-type/conformance/probe_is_fault_plain_record.py::probe_is_fault_plain_record
+# inherits: hd=python/honest-type/honest-type.hd::is_fault -> feature=specs/features/honest-type.feature::is_fault recognizes a record by the presence of is_err -> test=python/honest-type/conformance/probe_is_fault_tagged_record.py::probe_is_fault_tagged_record
+# hd: is_fault
 def is_fault(value) -> bool:
     """The Fault recognizer (section 12.1): true for a Fault-shaped value, false for a manifest.
 
@@ -77,9 +84,10 @@ def is_fault(value) -> bool:
     failure this framework exists to prevent. `fault-tag-check.py` warns while any constructor still
     omits the tag and fails once none does, naming this arm as the thing to delete.
 
-    It trusts the contract that both members of the union are dicts, so it reads the keys directly
-    without re-testing the type in the interior."""
-    return "is_err" in value or "code" in value
+    A record is a Mapping: a dict or a read-only mapping. The value arm of a union may be anything
+    else, such as a count, text or a list, and none of those is a fault. An object that only exposes
+    `keys` is not a record."""
+    return isinstance(value, Mapping) and ("is_err" in value or "code" in value)  # honest: ignore HC-P005: bare-union recognizer, the value arm may be a non-record
 
 
 def ok(manifest) -> dict:

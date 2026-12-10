@@ -161,3 +161,48 @@ Feature: honest-parse — the shared parsing boundary
     Given the root of a tree
     When first_error_node scans it
     Then it returns the first error or missing node, or nothing when the tree is clean
+
+  # hd: python/honest-parse/honest-parse.hd::_unknown_grammar
+  Scenario: _unknown_grammar an unknown grammar answers a tagged fault inside the err envelope
+    Given a language name that no grammar carries
+    When grammar_for, parse, parse_root_node and read_by_language are each called with it
+    Then each result has the single key err
+    And the record under err carries is_err set to true and code unknown_grammar
+
+  # hd: python/honest-parse/honest-parse-language.hd::language_of
+  Scenario: language_of an unplaceable extension answers a tagged fault inside the err envelope
+    Given a path whose extension the table does not carry
+    When language_of, place_source and parse_source are each called with it
+    Then each result has the single key err and the record under err carries is_err set to true
+    And a placeable path still answers the single key ok
+
+  # hd: python/honest-parse/honest-parse.hd::_syntax_error
+  Scenario: _syntax_error a syntax error answers a tagged fault inside the err envelope
+    Given source that does not parse under the grammar its path names
+    When parse_source and place_source are each called
+    Then each result has the single key err and the record under err carries is_err set to true
+    And clean source still answers the single key ok
+
+  # hd: python/honest-parse/honest-parse.hd::grammar_for
+  Scenario: grammar_for carries an empty results list in its fault
+    Given an input that yields unknown_grammar
+    When grammar_for is called
+    Then the envelope has exactly the err key
+    And the inner record has exactly is_err, code, message, category, results and detail
+    And results is an empty list
+
+  # hd: python/honest-parse/honest-parse-language.hd::language_of
+  Scenario: language_of carries an empty results list in its fault
+    Given an input that yields unplaceable_extension
+    When language_of is called
+    Then the envelope has exactly the err key
+    And the inner record has exactly is_err, code, message, category, results and detail
+    And results is an empty list
+
+  # hd: python/honest-parse/honest-parse.hd::_syntax_error
+  Scenario: _syntax_error carries an empty results list in its fault
+    Given an input that yields syntax_error
+    When _syntax_error is called
+    Then the envelope has exactly the err key
+    And the inner record has exactly is_err, code, message, category, results and detail
+    And results is an empty list

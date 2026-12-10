@@ -224,9 +224,9 @@ def _probe_malformed():
     result = read_hd("module m\n  type T =\n")
     expected = {
         "err": {
-            "code": "hd_syntax_error",
+            "is_err": True, "code": "hd_syntax_error",
             "message": "Malformed .hd at line 2, column 11",
-            "category": "client",
+            "category": "client", "results": [],
             "detail": {"line": 2, "col": 11},
         }
     }
@@ -248,7 +248,7 @@ def _probe_result():
     if ok({"a": 1}) != {"ok": {"a": 1}}:
         bad.append("ok() wrong")
     f = fault("c", "m", "server", {"k": 1})
-    if f != {"code": "c", "message": "m", "category": "server", "detail": {"k": 1}}:
+    if f != {"is_err": True, "code": "c", "message": "m", "category": "server", "results": [], "detail": {"k": 1}}:
         bad.append(f"fault() wrong: {f}")
     if err(f) != {"err": f}:
         bad.append("err() wrong")
@@ -398,13 +398,13 @@ def _probe_envs():
                      {"name": "POOL_SIZE", "type": [{"name": "int", "args": []}, {"name": "Absent", "args": []}], "note": ""}]:
         bad.append(f"envs wrong: {m['envs']}")
     ghost = validate(_module("module m\n  inputs = { }\n  env A : str\n  boundary_in fn c : () -> str side_effect reads \"env:A\" side_effect reads \"env:GHOST\" invokes run note \"test\"\n  orchestrator fn run : (r: str) -> str note \"test\"\n"))
-    if ghost != [{"code": "unknown_env", "message": "Function 'c' reads environment variable 'GHOST', which no env declares", "category": "client", "detail": {"function": "c", "env": "GHOST"}}]:
+    if ghost != [{"is_err": True, "code": "unknown_env", "message": "Function 'c' reads environment variable 'GHOST', which no env declares", "category": "client", "results": [], "detail": {"function": "c", "env": "GHOST"}}]:
         bad.append(f"unknown_env wrong: {ghost}")
     cycle = validate(_module("module m\n  type A = B\n  type B = A\n  type C = str\n  fn f : (a: A, c: C) -> str note \"test\"\n"))
     if cycle != []:
         bad.append(f"an alias cycle leads to no handle and must not fault or hang: {cycle}")
     dup = validate(_module("module m\n  env A : str\n  env A : int\n"))
-    if dup != [{"code": "duplicate_name", "message": "Duplicate env name 'A'", "category": "client", "detail": {"kind": "envs", "name": "A"}}]:
+    if dup != [{"is_err": True, "code": "duplicate_name", "message": "Duplicate env name 'A'", "category": "client", "results": [], "detail": {"kind": "envs", "name": "A"}}]:
         bad.append(f"duplicate env wrong: {dup}")
     return bad
 
@@ -420,9 +420,9 @@ def _probe_handles():
            "  fn peek_all : (cs: list<Conn2>) -> handle note \"test\"\n")
     got = validate(_module(src))
     want = [
-        {"code": "handle_read", "message": "Pure function 'peek' names the handle 'Connection' in its signature; a handle is held and passed to a boundary, never read", "category": "server", "detail": {"function": "peek", "handle": "Connection"}},
-        {"code": "handle_read", "message": "Pure function 'peek_all' names the handle 'Conn2' in its signature; a handle is held and passed to a boundary, never read", "category": "server", "detail": {"function": "peek_all", "handle": "Conn2"}},
-        {"code": "handle_read", "message": "Pure function 'peek_all' names the handle 'handle' in its signature; a handle is held and passed to a boundary, never read", "category": "server", "detail": {"function": "peek_all", "handle": "handle"}},
+        {"is_err": True, "code": "handle_read", "message": "Pure function 'peek' names the handle 'Connection' in its signature; a handle is held and passed to a boundary, never read", "category": "server", "results": [], "detail": {"function": "peek", "handle": "Connection"}},
+        {"is_err": True, "code": "handle_read", "message": "Pure function 'peek_all' names the handle 'Conn2' in its signature; a handle is held and passed to a boundary, never read", "category": "server", "results": [], "detail": {"function": "peek_all", "handle": "Conn2"}},
+        {"is_err": True, "code": "handle_read", "message": "Pure function 'peek_all' names the handle 'handle' in its signature; a handle is held and passed to a boundary, never read", "category": "server", "results": [], "detail": {"function": "peek_all", "handle": "handle"}},
     ]
     if got != want:
         bad.append(f"handle_read wrong: {got}")
@@ -442,8 +442,8 @@ def _probe_faults():
            "  boundary_out fn sink : (s: str) -> bool | Fault side_effect writes \"stdout\" note \"test\"\n"
            "  chain c = door -> run_ok -> sink\n")
     got = validate(_module(src))
-    want = [{"code": "fault_swallowed", "message": "Function 'run' calls 'fails', which can fault, and cannot return one", "category": "server", "detail": {"function": "run", "callee": "fails"}},
-            {"code": "fault_swallowed", "message": "Function 'door' calls 'run_ok', which can fault, and cannot return one", "category": "server", "detail": {"function": "door", "callee": "run_ok"}}]
+    want = [{"is_err": True, "code": "fault_swallowed", "message": "Function 'run' calls 'fails', which can fault, and cannot return one", "category": "server", "results": [], "detail": {"function": "run", "callee": "fails"}},
+            {"is_err": True, "code": "fault_swallowed", "message": "Function 'door' calls 'run_ok', which can fault, and cannot return one", "category": "server", "results": [], "detail": {"function": "door", "callee": "run_ok"}}]
     if got != want:
         bad.append(f"fault_swallowed wrong: {got}")
     # A boundary discharges the last fault by raising it. The chain carries faults as data and the
@@ -473,7 +473,7 @@ def _probe_faults():
     if not [f for f in validate(_module(inside)) if f["code"] == "fault_swallowed"]:
         bad.append("an orchestrator inside the chain returns the fault or swallows it; raises does not excuse it")
 
-    shape_fault = {"code": "fault_shape", "message": "Fault is declared without the fields to say what went wrong and what to do instead", "category": "server", "detail": {"type": "Fault"}}
+    shape_fault = {"is_err": True, "code": "fault_shape", "message": "Fault is declared without the fields to say what went wrong and what to do instead", "category": "server", "results": [], "detail": {"type": "Fault"}}
     thin = validate(_module("module m\n  type Fault = str\n  fn f : (a: str) -> str | Fault note \"test\"\n"))
     if thin != [shape_fault]:
         bad.append(f"fault_shape (alias) wrong: {thin}")
@@ -507,9 +507,9 @@ def _probe_readers():
     if m["functions"][2]["column"] != 1:
         bad.append(f"a reader stands in column 1: {m['functions'][2]}")
     got = validate(m)
-    want = [{"code": "door_called", "message": "Function 'run' calls 'side_door', a door; the world calls a door, nothing inside does. A read the program asks for is a reader", "category": "server", "detail": {"function": "run", "callee": "side_door"}},
-            {"code": "reader_calls", "message": "Reader 'read_dir' calls 'shape'; a reader answers the program and asks nothing of it", "category": "server", "detail": {"function": "read_dir", "callee": "shape"}},
-            {"code": "reader_calls", "message": "Reader 'read_clock' calls 'run'; a reader answers the program and asks nothing of it", "category": "server", "detail": {"function": "read_clock", "callee": "run"}}]
+    want = [{"is_err": True, "code": "door_called", "message": "Function 'run' calls 'side_door', a door; the world calls a door, nothing inside does. A read the program asks for is a reader", "category": "server", "results": [], "detail": {"function": "run", "callee": "side_door"}},
+            {"is_err": True, "code": "reader_calls", "message": "Reader 'read_dir' calls 'shape'; a reader answers the program and asks nothing of it", "category": "server", "results": [], "detail": {"function": "read_dir", "callee": "shape"}},
+            {"is_err": True, "code": "reader_calls", "message": "Reader 'read_clock' calls 'run'; a reader answers the program and asks nothing of it", "category": "server", "results": [], "detail": {"function": "read_clock", "callee": "run"}}]
     if got != want:
         bad.append(f"door/reader faults wrong: {got}")
     return bad
@@ -531,22 +531,22 @@ def _probe_stores():
                        {"name": "wrong", "fn": "door", "why": "held from the world"}]:
         bad.append(f"stores wrong: {m['stores']}")
     got = [f for f in validate(m) if "store" in f["code"]]
-    want = [{"code": "store_of_impure", "message": "Store 'wrong' holds the answers of 'door', which is not a pure fn; only a pure function's answer can be held without going stale", "category": "server", "detail": {"store": "wrong", "fn": "door"}},
-            {"code": "unknown_store", "message": "Function 'run' reaches store 'GHOST', which no store declares", "category": "client", "detail": {"function": "run", "store": "GHOST"}},
-            {"code": "store_not_orchestrator", "message": "Function 'door' reaches store 'compiled', and it is a boundary_in; only an orchestrator keeps what a step returned", "category": "server", "detail": {"function": "door", "store": "compiled"}}]
+    want = [{"is_err": True, "code": "store_of_impure", "message": "Store 'wrong' holds the answers of 'door', which is not a pure fn; only a pure function's answer can be held without going stale", "category": "server", "results": [], "detail": {"store": "wrong", "fn": "door"}},
+            {"is_err": True, "code": "unknown_store", "message": "Function 'run' reaches store 'GHOST', which no store declares", "category": "client", "results": [], "detail": {"function": "run", "store": "GHOST"}},
+            {"is_err": True, "code": "store_not_orchestrator", "message": "Function 'door' reaches store 'compiled', and it is a boundary_in; only an orchestrator keeps what a step returned", "category": "server", "results": [], "detail": {"function": "door", "store": "compiled"}}]
     if got != want:
         bad.append(f"store faults wrong: {got}")
     clean = validate(_module("module m\n  store s = f \"why\"\n  orchestrator fn run : (r: str) -> str invokes f side_effect reads_writes \"store:s\" note \"test\"\n  fn f : (r: str) -> str note \"test\"\n"))
     if clean != []:
         bad.append(f"a well-formed store should validate clean: {clean}")
     pure = validate(_module("module m\n  store s = f \"why\"\n  fn f : (r: str) -> str side_effect reads_writes \"store:s\" note \"test\"\n"))
-    if pure != [{"code": "impure_pure_function", "message": "Pure function 'f' declares a side effect", "category": "server", "detail": {"function": "f"}}]:
+    if pure != [{"is_err": True, "code": "impure_pure_function", "message": "Pure function 'f' declares a side effect", "category": "server", "results": [], "detail": {"function": "f"}}]:
         bad.append(f"a pure fn reaching a store is impure and nothing else: {pure}")
     out = validate(_module("module m\n  store s = f \"why\"\n  fn f : (r: str) -> str\n  boundary_out fn sink : (s: str) -> bool side_effect writes \"stdout\" side_effect reads_writes \"store:s\"\n"))
     if [(x["code"], x["detail"]["function"]) for x in out if x["code"] == "store_not_orchestrator"] != [("store_not_orchestrator", "sink")]:
         bad.append(f"an output boundary reaching a store: {out}")
     dup = validate(_module("module m\n  store s = f \"a\"\n  store s = f \"b\"\n  fn f : (r: str) -> str note \"test\"\n"))
-    if dup != [{"code": "duplicate_name", "message": "Duplicate store name 's'", "category": "client", "detail": {"kind": "stores", "name": "s"}}]:
+    if dup != [{"is_err": True, "code": "duplicate_name", "message": "Duplicate store name 's'", "category": "client", "results": [], "detail": {"kind": "stores", "name": "s"}}]:
         bad.append(f"duplicate store wrong: {dup}")
     return bad
 
@@ -575,7 +575,7 @@ def _probe_notes():
     # A function with no note is the fault, pinned whole: the code, the words, the category and
     # the detail a caller keys on.
     unnoted = [f for f in validate(_module("module q\n  fn g : (a: str) -> str\n")) if f["code"] == "missing_note"]
-    if unnoted != [{"code": "missing_note", "message": "Function 'g' has no note; every function needs one", "category": "client", "detail": {"function": "g"}}]:
+    if unnoted != [{"is_err": True, "code": "missing_note", "message": "Function 'g' has no note; every function needs one", "category": "client", "results": [], "detail": {"function": "g"}}]:
         bad.append(f"missing_note wrong: {unnoted}")
     return bad
 
@@ -603,16 +603,16 @@ def _probe_surface():
     if m["inputs"] != [{"value": "caller", "description": "a library call"}, {"value": "clock", "description": ""}, {"value": "idle", "description": ""}] or m["outputs"] != [{"value": "database", "description": ""}, {"value": "stdout", "description": ""}]:
         bad.append(f"surface lists wrong: {m['inputs']} {m['outputs']}")
     got = [f for f in validate(m) if f["code"].startswith(("surface", "boundary_without", "door_takes"))]
-    want = [{"code": "surface_unknown", "message": "Function 'read_models' reads 'filesystem', which inputs does not list", "category": "client", "detail": {"function": "read_models", "target": "filesystem", "side": "inputs"}},
-            {"code": "surface_unknown", "message": "Function 'sink' reads 'database', which inputs does not list", "category": "client", "detail": {"function": "sink", "target": "database", "side": "inputs"}},
-            {"code": "surface_unknown", "message": "Function 'peek' reads 'stdout', which inputs does not list", "category": "client", "detail": {"function": "peek", "target": "stdout", "side": "inputs"}},
-            {"code": "surface_unknown", "message": "Function 'spill' writes 'network', which outputs does not list", "category": "client", "detail": {"function": "spill", "target": "network", "side": "outputs"}},
-            {"code": "surface_unused", "message": "inputs lists 'idle', which no boundary reads", "category": "client", "detail": {"side": "inputs", "target": "idle"}},
-            {"code": "surface_unused", "message": "outputs lists 'stdout', which no boundary writes", "category": "client", "detail": {"side": "outputs", "target": "stdout"}},
-            {"code": "boundary_without_surface", "message": "Function 'mute' is a boundary_in that reads no side and no entry or route names it; a door reads a side or is called by a named host", "category": "server", "detail": {"function": "mute"}},
-            {"code": "boundary_without_surface", "message": "Function 'peek' is a boundary_out that writes nothing; a boundary that only reads is a reader", "category": "server", "detail": {"function": "peek"}},
-            {"code": "boundary_without_surface", "message": "Function 'back' is a boundary_in that reads no side and no entry or route names it; a door reads a side or is called by a named host", "category": "server", "detail": {"function": "back"}},
-            {"code": "door_takes_readable", "message": "Door 'door' takes a Models, which a reader in this module returns; the module can read it for itself", "category": "server", "detail": {"function": "door", "type": "Models"}}]
+    want = [{"is_err": True, "code": "surface_unknown", "message": "Function 'read_models' reads 'filesystem', which inputs does not list", "category": "client", "results": [], "detail": {"function": "read_models", "target": "filesystem", "side": "inputs"}},
+            {"is_err": True, "code": "surface_unknown", "message": "Function 'sink' reads 'database', which inputs does not list", "category": "client", "results": [], "detail": {"function": "sink", "target": "database", "side": "inputs"}},
+            {"is_err": True, "code": "surface_unknown", "message": "Function 'peek' reads 'stdout', which inputs does not list", "category": "client", "results": [], "detail": {"function": "peek", "target": "stdout", "side": "inputs"}},
+            {"is_err": True, "code": "surface_unknown", "message": "Function 'spill' writes 'network', which outputs does not list", "category": "client", "results": [], "detail": {"function": "spill", "target": "network", "side": "outputs"}},
+            {"is_err": True, "code": "surface_unused", "message": "inputs lists 'idle', which no boundary reads", "category": "client", "results": [], "detail": {"side": "inputs", "target": "idle"}},
+            {"is_err": True, "code": "surface_unused", "message": "outputs lists 'stdout', which no boundary writes", "category": "client", "results": [], "detail": {"side": "outputs", "target": "stdout"}},
+            {"is_err": True, "code": "boundary_without_surface", "message": "Function 'mute' is a boundary_in that reads no side and no entry or route names it; a door reads a side or is called by a named host", "category": "server", "results": [], "detail": {"function": "mute"}},
+            {"is_err": True, "code": "boundary_without_surface", "message": "Function 'peek' is a boundary_out that writes nothing; a boundary that only reads is a reader", "category": "server", "results": [], "detail": {"function": "peek"}},
+            {"is_err": True, "code": "boundary_without_surface", "message": "Function 'back' is a boundary_in that reads no side and no entry or route names it; a door reads a side or is called by a named host", "category": "server", "results": [], "detail": {"function": "back"}},
+            {"is_err": True, "code": "door_takes_readable", "message": "Door 'door' takes a Models, which a reader in this module returns; the module can read it for itself", "category": "server", "results": [], "detail": {"function": "door", "type": "Models"}}]
     if got != want:
         bad.append(f"surface faults wrong: {got}")
     # A door a named host calls reads no side on the way in: the caller hands it its data as
@@ -625,10 +625,10 @@ def _probe_surface():
     if not [f for f in uncalled if f["code"] == "boundary_without_surface"]:
         bad.append("a door with no side and no caller should still fault")
     a_reader = validate(_module("module m\n  reader fn r : () -> str\n"))
-    if [f for f in a_reader if f["code"] == "boundary_without_surface"] != [{"code": "boundary_without_surface", "message": "Function 'r' is a reader that reads nothing; a boundary touches a side of the world", "category": "server", "detail": {"function": "r"}}]:
+    if [f for f in a_reader if f["code"] == "boundary_without_surface"] != [{"is_err": True, "code": "boundary_without_surface", "message": "Function 'r' is a reader that reads nothing; a boundary touches a side of the world", "category": "server", "results": [], "detail": {"function": "r"}}]:
         bad.append(f"a reader that reads no side faults boundary_without_surface: {a_reader}")
     open_ = validate(_module("module m\n  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP\" invokes run note \"test\"\n  orchestrator fn run : (r: str) -> str note \"test\"\n"))
-    if open_ != [{"code": "surface_undeclared", "message": "Module 'm' has 1 boundary and declares no inputs or outputs, so its surface is open", "category": "client", "detail": {"module": "m"}}]:
+    if open_ != [{"is_err": True, "code": "surface_undeclared", "message": "Module 'm' has 1 boundary and declares no inputs or outputs, so its surface is open", "category": "client", "results": [], "detail": {"module": "m"}}]:
         bad.append(f"an open surface is one fault: {open_}")
     open2 = validate(_module("module m\n  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP\" invokes run note \"test\"\n  orchestrator fn run : (r: str) -> str invokes sink note \"test\"\n  boundary_out fn sink : (s: str) -> bool side_effect writes \"stdout\" note \"test\"\n"))
     if [f["message"] for f in open2] != ["Module 'm' has 2 boundaries and declares no inputs or outputs, so its surface is open"]:
@@ -661,9 +661,9 @@ def _probe_awaited():
     if [f["awaited"] for f in m["functions"]] != [False, False, True, False, True, True]:
         bad.append(f"awaited read wrong: {[(f['name'], f['awaited']) for f in m['functions']]}")
     got = [f for f in validate(m) if f["code"] in ("unawaited_caller", "awaited_pure")]  # awaited_pure never fires: a pure fn may await what it is handed
-    want = [{"code": "unawaited_caller", "message": "Function 'run' calls 'waits', which must be awaited, and is not itself awaited", "category": "server", "detail": {"function": "run", "callee": "waits"}},
-            {"code": "unawaited_caller", "message": "Function 'run' calls 'sink', which must be awaited, and is not itself awaited", "category": "server", "detail": {"function": "run", "callee": "sink"}},
-            {"code": "unawaited_caller", "message": "Function 'door' calls 'run_ok', which must be awaited, and is not itself awaited", "category": "server", "detail": {"function": "door", "callee": "run_ok"}}]
+    want = [{"is_err": True, "code": "unawaited_caller", "message": "Function 'run' calls 'waits', which must be awaited, and is not itself awaited", "category": "server", "results": [], "detail": {"function": "run", "callee": "waits"}},
+            {"is_err": True, "code": "unawaited_caller", "message": "Function 'run' calls 'sink', which must be awaited, and is not itself awaited", "category": "server", "results": [], "detail": {"function": "run", "callee": "sink"}},
+            {"is_err": True, "code": "unawaited_caller", "message": "Function 'door' calls 'run_ok', which must be awaited, and is not itself awaited", "category": "server", "results": [], "detail": {"function": "door", "callee": "run_ok"}}]
     if got != want:
         bad.append(f"awaited faults wrong: {got}")
     return bad
@@ -675,25 +675,25 @@ def _probe_validate():
     if validate(_module(_MODULE)) != []:
         bad.append(f"the comprehensive (valid) module should validate clean: {validate(_module(_MODULE))}")
     unknown = validate(_module("module m\n  fn a : (x: str) -> str note \"test\"\n  chain c = a -> ghost\n"))
-    if unknown != [{"code": "unknown_link", "message": "Chain 'c' references undeclared function 'ghost'", "category": "client", "detail": {"chain": "c", "link": "ghost"}}]:
+    if unknown != [{"is_err": True, "code": "unknown_link", "message": "Chain 'c' references undeclared function 'ghost'", "category": "client", "results": [], "detail": {"chain": "c", "link": "ghost"}}]:
         bad.append(f"unknown_link wrong: {unknown}")
     route = validate(_module("module m\n  fn a : (x: str) -> str note \"test\"\n  route \"GET /x\" -> ghost\n"))
-    if route != [{"code": "unknown_target", "message": "Route 'GET /x' targets undeclared function 'ghost'", "category": "client", "detail": {"target": "ghost"}}]:
+    if route != [{"is_err": True, "code": "unknown_target", "message": "Route 'GET /x' targets undeclared function 'ghost'", "category": "client", "results": [], "detail": {"target": "ghost"}}]:
         bad.append(f"unknown_target (route) wrong: {route}")
     entry = validate(_module("module m\n  fn a : (x: str) -> str note \"test\"\n  entry \"deco\" -> ghost\n"))
-    if entry != [{"code": "unknown_target", "message": "Entry 'deco' targets undeclared function 'ghost'", "category": "client", "detail": {"target": "ghost"}}]:
+    if entry != [{"is_err": True, "code": "unknown_target", "message": "Entry 'deco' targets undeclared function 'ghost'", "category": "client", "results": [], "detail": {"target": "ghost"}}]:
         bad.append(f"unknown_target (entry) wrong: {entry}")
     dup = validate(_module("module m\n  fn a : (x: str) -> str note \"test\"\n  fn a : (y: str) -> str note \"test\"\n"))
-    if dup != [{"code": "duplicate_name", "message": "Duplicate function name 'a'", "category": "client", "detail": {"kind": "functions", "name": "a"}}]:
+    if dup != [{"is_err": True, "code": "duplicate_name", "message": "Duplicate function name 'a'", "category": "client", "results": [], "detail": {"kind": "functions", "name": "a"}}]:
         bad.append(f"duplicate_name wrong: {dup}")
     impure = validate(_module("module m\n  fn a : (x: str) -> str side_effect reads \"clock\" note \"test\"\n"))
-    if impure != [{"code": "impure_pure_function", "message": "Pure function 'a' declares a side effect", "category": "server", "detail": {"function": "a"}}]:
+    if impure != [{"is_err": True, "code": "impure_pure_function", "message": "Pure function 'a' declares a side effect", "category": "server", "results": [], "detail": {"function": "a"}}]:
         bad.append(f"impure_pure_function wrong: {impure}")
     # A side whose kind is not in the closed world-side set faults (the dual of unknown_layer). The
     # store and seam exclusions are proven by _probe_stores and _probe_seams validating clean.
     side = validate(_module("module m\n  reader fn r : () -> str side_effect reads \"filesystem\" note \"test\"\n"))
     side_kinds = [f for f in side if f["code"] == "unknown_side_kind"]
-    if side_kinds != [{"code": "unknown_side_kind", "message": "Function 'r' names side 'filesystem', whose kind 'filesystem' is not one of the declared world sides", "category": "client", "detail": {"function": "r", "target": "filesystem", "kind": "filesystem"}}]:
+    if side_kinds != [{"is_err": True, "code": "unknown_side_kind", "message": "Function 'r' names side 'filesystem', whose kind 'filesystem' is not one of the declared world sides", "category": "client", "results": [], "detail": {"function": "r", "target": "filesystem", "kind": "filesystem"}}]:
         bad.append(f"unknown_side_kind wrong: {side_kinds}")
     return bad
 
@@ -769,7 +769,7 @@ def _probe_layer():
     named = [f for f in coined if f["code"] == "unknown_layer"]
     if len(named) != 1:
         bad.append(f"a layer the set does not carry must fault once: {coined}")
-    elif named != [{"code": "unknown_layer", "message": "Layer 'middleware' is not one of foundation, correctness, data, domain, application, ui, tooling", "category": "client", "detail": {"layer": "middleware"}}]:
+    elif named != [{"is_err": True, "code": "unknown_layer", "message": "Layer 'middleware' is not one of foundation, correctness, data, domain, application, ui, tooling", "category": "client", "results": [], "detail": {"layer": "middleware"}}]:
         bad.append(f"the fault must name the coined word and the set it is not in: {named}")
 
     # A module declaring no layer at all is a different fact from one declaring a wrong word, and
@@ -1003,8 +1003,8 @@ def _probe_door_orchestrator():
            "  orchestrator fn other : (r: str) -> str\n"
            "  fn shape : (r: str) -> str\n")
     got = [f for f in validate(_module(src)) if f["code"] == "door_orchestrator"]
-    want = [{"code": "door_orchestrator", "message": "Door 'bare' hands to 0 orchestrator(s); every door hands its input to exactly one, which runs the core", "category": "server", "detail": {"function": "bare", "orchestrators": []}},
-            {"code": "door_orchestrator", "message": "Door 'split' hands to 2 orchestrator(s); every door hands its input to exactly one, which runs the core", "category": "server", "detail": {"function": "split", "orchestrators": ["run", "other"]}}]
+    want = [{"is_err": True, "code": "door_orchestrator", "message": "Door 'bare' hands to 0 orchestrator(s); every door hands its input to exactly one, which runs the core", "category": "server", "results": [], "detail": {"function": "bare", "orchestrators": []}},
+            {"is_err": True, "code": "door_orchestrator", "message": "Door 'split' hands to 2 orchestrator(s); every door hands its input to exactly one, which runs the core", "category": "server", "results": [], "detail": {"function": "split", "orchestrators": ["run", "other"]}}]
     if got != want:
         bad.append(f"door_orchestrator wrong: {got}")
     # A door whose one orchestrator is reached through a chain hands off as surely as one that

@@ -1,14 +1,8 @@
 """honest-test conformance: compute_expected_status maps a token class to its HTTP status.
 
-Spec section 4.7 (class-to-outcome table), feature "compute_expected_status maps one token
-class to its expected HTTP status", .hd compute_expected_status. It returns 401 for
-revoked, expired, missing and forged (an unauthenticated fault), and 400 for malformed
-(rejected at the recognizer) by default. The valid class takes the ok path and carries no
-error status, so it is not asserted here. It reads no world and returns pure data.
-
-The override through fault_mapping is left unasserted: the sources name the default
-mapping but do not pin the key fault_mapping is indexed by for an override, so pinning one
-here would encode a guess rather than the spec.
+Spec section 4.7, feature "compute_expected_status maps one token class to its expected HTTP
+status", .hd compute_expected_status. malformed expects 401. revoked, expired, missing and forged
+expect the override's entry or 401.
 """
 
 from honest_test import compute_expected_status
@@ -22,9 +16,13 @@ def probe_compute_expected_status():
         if got != 401:
             bad.append(f"{token_class} is an unauthenticated fault and must map to 401, got {got!r}")
 
-    malformed = compute_expected_status("malformed", {})
-    if malformed != 400:
-        bad.append(f"malformed is rejected at the recognizer and must map to 400 by default, got {malformed!r}")
+    for override in ({}, {"malformed": 400}):
+        malformed = compute_expected_status("malformed", override)
+        if malformed != 401:
+            bad.append(f"malformed must expect 401, got {malformed!r}")
+    overridden = compute_expected_status("revoked", {"revoked": 403})
+    if overridden != 403:
+        bad.append(f"an override entry must be the expected status, got {overridden!r}")
 
     return bad
 

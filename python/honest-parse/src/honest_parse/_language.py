@@ -34,10 +34,12 @@ def language_of(path: str):
     outcomes = {
         True: lambda: {
             "err": {
+                "is_err": True,
                 "code": "unplaceable_extension",
                 "message": f"no grammar is declared for the extension of {path!r}; the table carries "
                            f"{', '.join(sorted(_LANGUAGE_BY_SUFFIX))}",
                 "category": "client",
+                "results": [],
                 "detail": {"path": path},
             }
         },

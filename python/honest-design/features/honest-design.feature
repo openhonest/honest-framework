@@ -612,3 +612,30 @@ Feature: honest-design — reading, checking, drawing and tracing .hd itself
     When couples_on reads it
     Then a named kind couples and returns True
     But a bare kind, or the reserved name given, returns False
+
+  # hd: python/honest-design/honest-design-result.hd::fault
+  Scenario: fault tags the record it builds as a fault
+    Given code, message and category are text and detail is a record
+    When fault is called
+    Then it returns exactly those four fields and is_err set to true
+
+  # hd: python/honest-design/honest-design.hd::read_hd
+  Scenario: read_hd keeps the err envelope around a tagged fault
+    Given source is malformed .hd text or is not text
+    When read_hd is called
+    Then the result has the single key err and the record under err carries is_err set to true
+    And a valid source still returns the single key ok
+
+  # hd: python/honest-design/honest-design.hd::validate
+  Scenario: validate returns tagged bare faults
+    Given a module with a fault in it, or a document where a module belongs
+    When validate is called
+    Then it returns a list of bare records, each carrying is_err set to true and none wrapped in err
+    And a sound module still returns an empty list
+
+  # hd: python/honest-design/honest-design-result.hd::fault
+  Scenario: fault builds the record with an empty results list
+    Given a code, a message, a category and a detail
+    When fault is called
+    Then the record has exactly is_err, code, message, category, results and detail
+    And results is an empty list

@@ -22,9 +22,11 @@ module honest-parse
   }
 
   type Fault = {
+    is_err: bool
     code: str
     message: str
     category: str
+    results: list<any>
     detail: dict<str, any>
   }
 
@@ -52,7 +54,7 @@ module honest-parse
 
   orchestrator fn read_root_node : (source: bytes, language: str) -> Node | ParseFailure invokes grammar_for, read_tree, root_node_or_fault note "resolve the explicit grammar name. Give the grammar fault untouched or, when there is a resolved grammar, give the tree returned by read_tree to root_node_or_fault."
 
-  fn grammar_for : (language: str) -> GrammarHandle | ParseFailure invokes _unknown_grammar note "lookup in the immutable grammar table. Return the matched handle or the existing unknown_grammar fault."
+  fn grammar_for : (language: str) -> GrammarHandle | ParseFailure invokes _unknown_grammar note "lookup in the immutable grammar table. Return the matched handle or the existing unknown_grammar fault." note "The unknown_grammar inner record carries results as an empty list."
 
   fn root_node_or_fault : (result: Tree | ParseFailure) -> Node | ParseFailure note "extract the actual root from a returned tree, preserving ERROR and MISSING descendants. Pass an unknown_grammar fault through unchanged."
 
@@ -62,11 +64,11 @@ module honest-parse
 
   fn _pick : (flag: any, when_true: Callable, when_false: Callable) -> any note "look up the selector for the truth value of flag. Invoke only the corresponding zero-argument thunk once and return its exact answer. Effects of a selected operation belong to the caller that supplies it."
 
-  fn _unknown_grammar : (language: str) -> ParseFailure note "return the unknown_grammar server fault with the requested name and the sorted list of supported grammar names in the message."
+  fn _unknown_grammar : (language: str) -> ParseFailure note "return the unknown_grammar server fault, tagged is_err true, with the requested name and the sorted list of supported grammar names in the message."
 
   fn _checked_tree : (tree: Tree, path: str, language: str) -> CheckedTree | ParseFailure invokes _pick, _syntax_error note "wrap a clean tree in the ok arm. When its root contains a syntax error, return the located syntax_error fault for the same path and grammar."
 
-  fn _syntax_error : (root: Node, path: str, language: str) -> ParseFailure pure_call "honest-parse-tree.first_error_node" pure_call "honest-parse-tree.line_col" note "locate the first ERROR or MISSING node in an erroneous root. Return the syntax_error client fault with the path, grammar and one-based line and column in the message, and path, line and col in the detail."
+  fn _syntax_error : (root: Node, path: str, language: str) -> ParseFailure pure_call "honest-parse-tree.first_error_node" pure_call "honest-parse-tree.line_col" note "the fault is tagged is_err true; locate the first ERROR or MISSING node in an erroneous root. Return the syntax_error client fault with the path, grammar and one-based line and column in the message, and path, line and col in the detail." note "The syntax_error inner record carries results as an empty list."
 
   entry "export honest_parse" -> parse_source
   entry "export honest_parse" -> parse

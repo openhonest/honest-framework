@@ -50,9 +50,11 @@ def probe_language_of_split_publication():
     for path in (*unsupported, *uppercase):
         cases.append((path, {
             "err": {
+                "is_err": True,
                 "code": "unplaceable_extension",
                 "message": f"no grammar is declared for the extension of {path!r}; the table carries {supported}",
                 "category": "client",
+                "results": [],
                 "detail": {"path": path},
             },
         }))

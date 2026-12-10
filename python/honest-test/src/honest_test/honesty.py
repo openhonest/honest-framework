@@ -5,20 +5,18 @@ observed values into records with a kind, code, message and location.
 
 import copy
 
+from honest_auth import authenticate, fault_status
 from honest_parse import line_col, walk
 from honest_type import is_fault, link_meta
 
+from honest_test._gate_honesty import _finding, check_gate_honesty as check_gate_honesty
 from honest_test._util import _choose, _pick, _read_or
 from honest_test.generate import enumerate_test_cases
 
-_finding = lambda kind, code, message, location: {"kind": kind, "code": code, "message": message, "location": location}
-_is_ok = lambda result: hasattr(result, "get") and "ok" in result
-_err_fault = lambda result: _read_or(result, "err", None)
-
 _REBIND_METHODS = {"setattr", "setitem", "delattr", "setenv"}
-_MONITOR_CODES = {"io": "io_detected", "nondeterminism": "nondeterminism_detected"}
-_DEFAULT_STATUS = {"revoked": 401, "expired": 401, "missing": 401, "forged": 401, "malformed": 400, "valid": 200}
+_MONITOR_CODES = {"nondeterminism": "nondeterminism_detected"}
 _AUTH_PROBE_ORDER = ("valid", "malformed", "revoked", "expired", "missing", "forged")
+_RECOGNIZED_CLASSES = ("revoked", "expired", "forged")
 
 
 # inherits: hd=python/honest-test/honest-test.hd::invoke_probe -> feature=specs/features/honest-test.feature::invoke_probe leaves an awaitable answer untouched -> test=python/honest-test/conformance/probe_invoke_probe_awaitable.py::probe_invoke_probe_awaitable
@@ -193,12 +191,12 @@ def test_chain_contracts(links, vocab, binding):
     return run_chain_contract_check(links, vocab, binding)
 
 
-def compute_expected_status(token_class, fault_mapping):
-    """Map one token class to the HTTP status the auth-honesty check expects (section 4.7):
-    401 for revoked, expired, missing and forged, 400 for malformed by default. A provider
-    may override the default by keying fault_mapping on the token class."""
-    default = _read_or(_DEFAULT_STATUS, token_class, 401)
-    return _read_or(fault_mapping, token_class, default)
+# inherits: hd=python/honest-test/honest-test.hd::compute_expected_status -> feature=specs/features/honest-test.feature::compute_expected_status maps one token class to its expected HTTP status -> test=python/honest-test/conformance/probe_compute_expected_status.py::probe_compute_expected_status
+# hd: compute_expected_status
+def compute_expected_status(token_class, expected_status_override):
+    """Map one token class to the HTTP status the auth-honesty check expects (section 4.7): 401 for
+    malformed, and for revoked, expired, missing and forged the provider's override entry or 401."""
+    return _choose(token_class == "malformed", 401, _read_or(expected_status_override, token_class, 401))
 
 
 # inherits: hd=python/honest-test/honest-test.hd::auth_probe_mode -> feature=specs/features/honest-test.feature::auth_probe_mode selects the mode for each token class -> test=python/honest-test/conformance/probe_auth_probe_mode.py::probe_auth_probe_mode
@@ -215,18 +213,23 @@ def auth_probe_mode(token_class):
 # inherits: hd=python/honest-test/honest-test.hd::auth_probe_findings -> feature=specs/features/honest-test.feature::auth_probe_findings reports observations that violate the mode contract -> test=python/honest-test/conformance/probe_auth_probe_findings_broken.py::probe_auth_probe_findings_broken
 # inherits: hd=python/honest-test/honest-test.hd::auth_probe_findings -> feature=specs/features/honest-test.feature::auth_probe_findings accepts sound observations for each mode -> test=python/honest-test/conformance/probe_auth_probe_findings_sound.py::probe_auth_probe_findings_sound
 # hd: auth_probe_findings
-def auth_probe_findings(token_class, mode, accepted, resolved, fault_mapping, expected):
-    """Judge one auth observation according to the token's declared mode."""
+def auth_probe_findings(token_class, mode, accepted, result, provider, expected):
+    """Judge one auth observation according to the token's declared mode. A fault carrying
+    provider_error is unsound for every class, whatever status is expected."""
+    failed_as_expected = lambda: (
+        is_fault(result)
+        and _read_or(result, "auth_category", "") != "provider_error"
+        and _read_or(result, "auth_category", "") in provider["fault_mapping"]
+        and fault_status(provider, result) == expected
+    )
     match mode:
-        case "malformed":
-            sound = not accepted
         case "valid":
-            sound = accepted and _is_ok(resolved)
+            sound = not is_fault(result)
+        case "malformed":
+            sound = not accepted and failed_as_expected() and _read_or(result, "code", "") == "malformed_token"
         case _:
-            failure = _pick(accepted and hasattr(resolved, "get"), lambda: _err_fault(resolved), lambda: None)
-            sound = failure is not None and _read_or(
-                fault_mapping, _read_or(failure, "category", ""), None
-            ) == expected
+            gated = token_class in _RECOGNIZED_CLASSES
+            sound = (accepted or not gated) and failed_as_expected()
     return _choose(
         sound,
         [],
@@ -237,47 +240,29 @@ def auth_probe_findings(token_class, mode, accepted, resolved, fault_mapping, ex
 # inherits: hd=python/honest-test/honest-test.hd::run_auth_honesty_check -> feature=specs/features/honest-test.feature::run_auth_honesty_check propagates unexpected callback errors -> test=python/honest-test/conformance/probe_run_auth_honesty_check_exception.py::probe_run_auth_honesty_check_exception
 # inherits: hd=python/honest-test/honest-test.hd::run_auth_honesty_check -> feature=specs/features/honest-test.feature::run_auth_honesty_check probes token classes in order and resolves only eligible tokens -> test=python/honest-test/conformance/probe_run_auth_honesty_check_ordered.py::probe_run_auth_honesty_check_ordered
 # hd: run_auth_honesty_check
-def run_auth_honesty_check(provider):
-    """Collect observations from the provider in the declared token probe order."""
+def run_auth_honesty_check(provider, context):
+    """Collect observations from the provider in the declared token probe order. A token the verdict
+    already fails, an accepted malformed one or a rejected revoked, expired or forged one, is not sent
+    through authenticate."""
     generate = provider["test_token_generator"]
     recognizer = provider["actor_recognizer"]
-    resolve = provider["resolve_actor"]
-    fault_mapping = provider["fault_mapping"]
     findings = []
     for token_class in _AUTH_PROBE_ORDER:
         mode = auth_probe_mode(token_class)
-        token = invoke_probe(generate, token_class)
+        token = generate(token_class, context)
         accepted = bool(invoke_probe(recognizer, token))
-        resolved = _pick(accepted and mode != "malformed", lambda: invoke_probe(resolve, token), lambda: None)
-        expected = compute_expected_status(token_class, fault_mapping)
-        findings.extend(auth_probe_findings(token_class, mode, accepted, resolved, fault_mapping, expected))
+        skipped = (mode == "malformed" and accepted) or (token_class in _RECOGNIZED_CLASSES and not accepted)
+        result = _pick(not skipped, lambda: authenticate(provider, token), lambda: None)
+        expected = compute_expected_status(token_class, provider["expected_status_override"])
+        findings.extend(auth_probe_findings(token_class, mode, accepted, result, provider, expected))
     return findings
 
 
 # inherits: hd=python/honest-test/honest-test.hd::test_auth_honesty -> feature=specs/features/honest-test.feature::test_auth_honesty probes a provider with each token class -> test=python/honest-test/conformance/probe_test_auth_honesty.py::probe_test_auth_honesty
 # hd: test_auth_honesty
-def test_auth_honesty(provider):
-    """Return the auth-honesty findings for the supplied provider."""
-    return run_auth_honesty_check(provider)
-
-
-def check_gate_honesty(gates):
-    """Verify every declared gate names a proof-of-failure test (section 4.9): a gate with
-    no proof is gate_unverified, a proof that asserts only that some exception was raised
-    rather than binding the specific failure is gate_proof_unbound."""
-    def _gate_findings(gate):
-        proof = _read_or(gate, "proof", None)
-        return _pick(
-            proof is None,
-            lambda: [_finding("rejection", "gate_unverified", f"gate {gate['name']!r} names no proof-of-failure test", gate["location"])],
-            lambda: _choose(
-                proof["binds_failure"],
-                [],
-                [_finding("rejection", "gate_proof_unbound", f"gate {gate['name']!r} has a proof that does not bind the specific failure", gate["location"])],
-            ),
-        )
-
-    return [found for gate in gates for found in _gate_findings(gate)]
+def test_auth_honesty(provider, context):
+    """Return the auth-honesty findings for the supplied provider and context."""
+    return run_auth_honesty_check(provider, context)
 
 
 # inherits: hd=python/honest-test/honest-test.hd::body_findings -> feature=specs/features/honest-test.feature::body_findings returns empty for an honest test body -> test=python/honest-test/conformance/probe_body_findings_honest.py::probe_body_findings_honest
@@ -287,20 +272,28 @@ def body_findings(root):
     """Return one rejection per statement that rebinds a call target at runtime (section
     4.8): a monkeypatch fixture, a mock.patch, a setattr on an imported symbol, or an
     imported symbol rebound by attribute assignment. An honest body returns the empty list."""
+    # inherits: hd=python/honest-test/honest-test.hd::_call_is_rebind -> feature=specs/features/honest-test.feature::_call_is_rebind recognizes test-time patch calls -> test=python/honest-test/conformance/probe_body_findings_rebindings.py::probe_body_findings_rebindings
+    # hd: _call_is_rebind
     def _call_is_rebind(text):
         tokens = text.split(".")
         monkey = len(tokens) >= 2 and tokens[0] == "monkeypatch" and tokens[-1] in _REBIND_METHODS
         bare = text in {"setattr", "delattr"}
         return monkey or bare or "patch" in tokens
 
+    # inherits: hd=python/honest-test/honest-test.hd::_is_rebind_call -> feature=specs/features/honest-test.feature::_is_rebind_call reads call targets in a test body -> test=python/honest-test/conformance/probe_body_findings_rebindings.py::probe_body_findings_rebindings
+    # hd: _is_rebind_call
     def _is_rebind_call(call):
         function = call.child_by_field_name("function")
-        return _pick(function is None, lambda: False, lambda: _call_is_rebind(function.text.decode("utf-8")))
+        return function is not None and _call_is_rebind(function.text.decode("utf-8"))
 
+    # inherits: hd=python/honest-test/honest-test.hd::_is_attr_assignment -> feature=specs/features/honest-test.feature::_is_attr_assignment detects assignment to a call target attribute -> test=python/honest-test/conformance/probe_body_findings_rebindings.py::probe_body_findings_rebindings
+    # hd: _is_attr_assignment
     def _is_attr_assignment(assignment):
         left = assignment.child_by_field_name("left")
         return left is not None and left.type == "attribute"
 
+    # inherits: hd=python/honest-test/honest-test.hd::_rebind_rejection -> feature=specs/features/honest-test.feature::_rebind_rejection reports the offending syntax location -> test=python/honest-test/conformance/probe_body_findings_rebindings.py::probe_body_findings_rebindings
+    # hd: _rebind_rejection
     def _rebind_rejection(node):
         row, col = line_col(node)
         return _finding(

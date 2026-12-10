@@ -68,6 +68,7 @@ def _pick(flag, when_true, when_false):
 
 
 # inherits: hd=python/honest-parse/honest-parse.hd::_unknown_grammar -> feature=specs/features/honest-parse.feature::_unknown_grammar reports the request and sorted supported names -> test=python/honest-parse/conformance/probe__unknown_grammar_sorted_names.py::probe__unknown_grammar_sorted_names
+# inherits: hd=python/honest-parse/honest-parse.hd::_unknown_grammar -> feature=specs/features/honest-parse.feature::_unknown_grammar an unknown grammar answers a tagged fault inside the err envelope -> test=python/honest-parse/conformance/probe_unknown_grammar_tagged.py::probe_unknown_grammar_tagged
 # hd: _unknown_grammar
 def _unknown_grammar(language):
     """The unknown_grammar fault, returned as data for a grammar this module does not carry.
@@ -78,9 +79,11 @@ def _unknown_grammar(language):
     """
     return {
         "err": {
+            "is_err": True,
             "code": "unknown_grammar",
             "message": f"no grammar named {language!r}; honest-parse carries {', '.join(sorted(_LANGUAGES))}",
             "category": "server",
+            "results": [],
             "detail": {"language": language},
         }
     }
@@ -159,6 +162,7 @@ def first_error_node(root):
 
 
 # inherits: hd=python/honest-parse/honest-parse.hd::_syntax_error -> feature=specs/features/honest-parse.feature::_syntax_error reports the first recovery node location -> test=python/honest-parse/conformance/probe__syntax_error_first_recovery.py::probe__syntax_error_first_recovery
+# inherits: hd=python/honest-parse/honest-parse.hd::_syntax_error -> feature=specs/features/honest-parse.feature::_syntax_error a syntax error answers a tagged fault inside the err envelope -> test=python/honest-parse/conformance/probe_syntax_error_tagged.py::probe_syntax_error_tagged
 # hd: _syntax_error
 def _syntax_error(root, path: str, language: str):
     """The located syntax_error fault for a tree that already carries a parse error. Pure: it reads
@@ -166,9 +170,11 @@ def _syntax_error(root, path: str, language: str):
     line, col = line_col(first_error_node(root))
     return {
         "err": {
+            "is_err": True,
             "code": "syntax_error",
             "message": f"{path} does not parse under {language}: error at line {line}, column {col}",
             "category": "client",
+            "results": [],
             "detail": {"path": path, "line": line, "col": col},
         }
     }

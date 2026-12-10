@@ -1,4 +1,4 @@
-Feature: honest-auth — generated, one scenario per function (15 total for 12 functions)
+Feature: honest-auth — one or more scenarios per declared function
   honest-auth is a pure library: it owns no door, reader or orchestrator, and every function is
   pure composition over a provider's injected callables, reached by import. A failure returns as a
   bare union arm (value | Fault), recognized by honest-type's is_fault off the reserved is_err tag,
@@ -7,11 +7,11 @@ Feature: honest-auth — generated, one scenario per function (15 total for 12 f
 
   # --- building and holding faults and the registry -------------------------
 
+  # hd: python/honest-auth/honest-auth.hd::auth_fault
   Scenario: auth_fault builds one AuthFault record from its parts
-    Given category: FaultCategory and code: str and message: str and detail: dict<str, any>
+    Given category: Category and auth_category: AuthCategory and code: str and message: str and detail: dict<str, any>
     When auth_fault is called
-    Then it returns one Fault record carrying the category, the code, the message and the detail, with is_err set true, the single place honest-auth assembles a fault
-    And the Fault is carried by the return as a bare union arm recognized by is_fault, never raised and never wrapped in an envelope
+    Then it returns a Fault with is_err true, empty results and the five supplied values
 
   Scenario: empty_registry returns a fresh Registry with no provider
     Given nothing
@@ -19,12 +19,24 @@ Feature: honest-auth — generated, one scenario per function (15 total for 12 f
     Then it returns a fresh Registry whose provider field is NOTHING, the seed register_auth_provider extends
     And it reads no world and holds no module state, the registry being a value a run threads
 
+  # hd: python/honest-auth/honest-auth.hd::validate_provider
   Scenario: validate_provider checks a provider is well-formed before registration
-    Given provider: AuthProvider
+    Given a synthetic provider with all seven fields, a four-key fault_mapping and an empty expected_status_override
     When validate_provider is called
-    Then it returns the provider unchanged when all five fields — name, actor_recognizer, resolve_actor, test_token_generator, fault_mapping — are present and fault_mapping retains the unauthenticated category
-    And it invokes auth_fault to return a fault with code invalid_provider whose detail names the missing or malformed field when the provider is not well-formed
-    And it builds no registry, performs no I/O and reads no world
+    Then it returns the provider unchanged
+
+  # hd: python/honest-auth/honest-auth.hd::validate_provider
+  Scenario: validate_provider rejects unauthenticated mapped to anything but 401
+    Given a synthetic provider whose fault_mapping sends unauthenticated to a value other than 401
+    When validate_provider is called
+    Then it returns invalid_provider with category server and auth_category provider_error
+    And a provider that maps expired, revoked or forged to another status is still accepted
+
+  # hd: python/honest-auth/honest-auth.hd::validate_provider
+  Scenario: validate_provider rejects a missing field, a reserved key or an unknown override key
+    Given a synthetic provider lacking any one field, or lacking any one of the four mapping keys, or declaring provider_error in fault_mapping, or overriding valid or malformed
+    When validate_provider is called
+    Then it returns invalid_provider with category server and auth_category provider_error
 
   Scenario: registered_provider returns the registry's active provider or NOTHING
     Given registry: Registry
@@ -56,55 +68,116 @@ Feature: honest-auth — generated, one scenario per function (15 total for 12 f
 
   # --- authenticate, one scenario per decision path -------------------------
 
+  # hd: python/honest-auth/honest-auth.hd::authenticate
   Scenario: authenticate rejects a token that fails actor_recognizer before resolve_actor
-    Given provider: AuthProvider and token: Token
+    Given a synthetic provider whose recognizer rejects the token
     When authenticate is called
-    Then it first runs the provider's injected actor_recognizer on the token, and a token that fails it is malformed
-    And it invokes auth_fault to return at once, before resolve_actor runs, a fault with category unauthenticated
+    Then it returns malformed_token with category client and auth_category unauthenticated, and resolve_actor is not called
 
+  # hd: python/honest-auth/honest-auth.hd::authenticate
+  Scenario: authenticate lets a recognizer exception propagate
+    Given a synthetic recognizer that raises
+    When authenticate is called
+    Then the same exception propagates
+
+  # hd: python/honest-auth/honest-auth.hd::authenticate
   Scenario: authenticate hands a recognized token to resolve_actor and returns its result unchanged
-    Given provider: AuthProvider and token: Token
+    Given an accepted token whose resolver returns an Actor or a Fault
     When authenticate is called
-    Then a token that passes actor_recognizer is handed to the provider's injected resolve_actor, whose Actor or Fault is returned unchanged
-    And honest-auth performs no I/O here: the recognizer and resolve_actor are injected provider callables and the real reads live inside resolve_actor at the application's request boundary
+    Then that value is returned unchanged
 
+  # hd: python/honest-auth/honest-auth.hd::authenticate
+  Scenario: authenticate replaces a non-Actor non-Fault return with a contract violation
+    Given an accepted token whose resolver returns nothing, an empty text, list or record, a lone ok or err record, or a value actor_contract refuses
+    When authenticate is called
+    Then it returns provider_contract_violation with category server and auth_category provider_error
+
+  # hd: python/honest-auth/honest-auth.hd::fault_status
   Scenario: fault_status translates an AuthFault into an HTTP status
-    Given provider: AuthProvider and fault: Fault
+    Given a Fault whose auth_category is a key of fault_mapping
     When fault_status is called
-    Then it returns the HttpStatus found by looking the fault's category up in the provider's fault_mapping — unauthenticated to 401, forbidden to 403, conflict to 409, plus any category the provider added
-    And the lookup for the no-valid-identity categories always resolves, since unauthenticated is always mapped
+    Then it returns the mapped status
 
-  # --- the three per-class outcome checkers ---------------------------------
+  # hd: python/honest-auth/honest-auth.hd::fault_status
+  Scenario: fault_status answers 500 for provider_error
+    Given a Fault whose auth_category is provider_error and a fault_mapping without that key
+    When fault_status is called
+    Then it returns 500
 
+  # --- the four per-class outcome checkers ---------------------------------
+
+  # hd: python/honest-auth/honest-auth.hd::_expect_actor
   Scenario: _expect_actor checks the valid token class resolved to an Actor
-    Given cls: TokenClass and result: Actor | Fault
+    Given cls: TokenClass and provider: AuthProvider and accepted: bool and result: Actor | Fault
     When _expect_actor is called
-    Then it returns true when result is an Actor and not a fault, the valid class having to resolve to an actor, recognizing a Fault by its is_err tag through is_fault
-    And it reads no world and returns no fault, reached through the class_outcome table
+    Then it is true only when result is not a fault
 
-  Scenario: _expect_unauthenticated checks the revoked, expired, missing and forged classes failed
-    Given cls: TokenClass and result: Actor | Fault
-    When _expect_unauthenticated is called
-    Then it returns true when result is a Fault, the class having to fail as unauthenticated with no valid identity, recognizing the fault by its is_err tag through is_fault
-    And it reads no world and returns no fault, reached through the class_outcome table
+  # hd: python/honest-auth/honest-auth.hd::_expect_gated_fault
+  Scenario: _expect_gated_fault checks revoked, expired and forged failed at resolution
+    Given cls: TokenClass and provider: AuthProvider and accepted: bool and result: Actor | Fault
+    When _expect_gated_fault is called
+    Then it is true only when accepted, the auth_category is a key of fault_mapping, and the status equals the override or 401
+    And it is false for provider_error even when the override for cls is 500
 
+  # hd: python/honest-auth/honest-auth.hd::_expect_missing_fault
+  Scenario: _expect_missing_fault checks the missing class with either recognizer answer
+    Given cls: TokenClass and provider: AuthProvider and accepted: bool and result: Actor | Fault
+    When _expect_missing_fault is called
+    Then it applies the same fault and status test whether or not accepted
+    And it is false for provider_error even when the override for missing is 500
+
+  # hd: python/honest-auth/honest-auth.hd::_expect_recognizer_reject
   Scenario: _expect_recognizer_reject checks the malformed class was rejected at the recognizer
-    Given cls: TokenClass and result: Actor | Fault
+    Given cls: TokenClass and provider: AuthProvider and accepted: bool and result: Actor | Fault
     When _expect_recognizer_reject is called
-    Then it returns true when result is a Fault produced by the recognizer before resolve_actor ran, distinguished from a resolution fault by its code, confirming the token was rejected at actor_recognizer and not resolved
-    And it reads no world and returns no fault, reached through the class_outcome table
+    Then it is true only when not accepted, the code is malformed_token and the status is 401
 
   # --- the honesty verifier and the determinism check -----------------------
 
+  # hd: python/honest-auth/honest-auth.hd::authentication_honesty
   Scenario: authentication_honesty folds every token class through its required outcome
-    Given provider: AuthProvider and context: TestContext
+    Given a sound synthetic provider and context {}
     When authentication_honesty is called
-    Then it folds over every token class in token_classes and, for each, generates a token with the provider's injected test_token_generator against context, sends it through authenticate, and selects the right outcome checker through the class_outcome table
-    And it returns the provider unchanged when every class's outcome is right, or an auth_fault whose detail lists every class whose outcome was wrong
-    And it is pure over the injected generator and resolver, deterministic and mock-free, invoking authenticate, the class_outcome dispatch and auth_fault
+    Then it returns the provider unchanged
+
+  # hd: python/honest-auth/honest-auth.hd::authentication_honesty
+  Scenario: authentication_honesty fails a class that returns provider_error
+    Given a resolver that returns its own provider_error Fault, or a contract violation, for revoked, expired, missing or forged
+    And expected_status_override expects 500 for that class
+    When authentication_honesty is called
+    Then it returns dishonest_provider with category server and auth_category provider_error
+    And detail.wrong_classes lists exactly that class
 
   Scenario: resolve_actor_deterministic reports whether the same token resolves twice alike
     Given provider: AuthProvider and token: Token
     When resolve_actor_deterministic is called
-    Then it calls the provider's injected resolve_actor twice on token under the same backing state and compares the two returns — two Actors that match, or two faults of the same category
+    Then it calls the provider's injected resolve_actor twice on token under the same backing state and compares the two returns — two Actors that match, or two faults of the same auth_category
     And it returns true when they agree and false when they differ, propagating no honest-auth fault and reading no world of its own
+
+  # hd: python/honest-auth/honest-auth.hd::_is_member
+  Scenario: _is_member rejects non-Actors before provider membership
+    Then rejects absent, empty, or legacy envelope values before using the provider membership predicate.
+
+  # hd: python/honest-auth/honest-auth.hd::_resolved
+  Scenario: _resolved preserves legitimate resolution and refuses invalid results
+    Then resolves the token captured by authenticate, preserving a valid Actor or Fault and naming a resolver contract violation otherwise.
+
+  # hd: python/honest-auth/honest-auth.hd::_class_wrong
+  Scenario: _class_wrong reports the bad token class even for a matching error status
+    Then processes one class of the verifier using its captured provider and context, and answers whether its checker rejects the observation.
+
+  # hd: python/honest-auth/honest-auth.hd::_determinism_key
+  Scenario: _determinism_key compares equal fault categories and distinct actors
+    Then separates an Actor key from a Fault key and compares Faults by auth category.
+
+  # hd: python/honest-auth/honest-auth.hd::_mapping_problems
+  Scenario: _mapping_problems reports missing reserved and incorrect mapping keys
+    Then lists missing required, reserved, and incorrect fixed mapping keys of the provider being checked.
+
+  # hd: python/honest-auth/honest-auth.hd::_override_problems
+  Scenario: _override_problems reports an unsupported token class override
+    Then lists forbidden expected-status override keys of the provider being checked.
+
+  # hd: python/honest-auth/honest-auth.hd::_register_validated
+  Scenario: _register_validated admits only a validated provider to an empty registry
+    Then validates the captured provider for an empty registry and propagates its fault or constructs the new registry.

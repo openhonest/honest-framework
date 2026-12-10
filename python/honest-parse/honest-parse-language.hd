@@ -25,15 +25,17 @@ module honest-parse-language
     path: str
   } note "The original source path supplied to the chooser."
 
-  type LanguageSelectionFault = {
+  type Fault = {
+    is_err: bool
     code: language_selection_codes
     message: str
     category: language_selection_categories
+    results: list<any>
     detail: LanguageSelectionDetail
-  } note "The unsupported suffix fault. Its message identifies the original path and lists the supported suffixes in sorted order. The chooser adapter formats the message with the literal lowercase word extension."
+  } note "The unsupported suffix fault carries is_err true. Its message identifies the original path and lists the supported suffixes in sorted order. The chooser adapter formats the message with the literal lowercase word extension."
 
   type LanguageSelectionFailure = {
-    err: LanguageSelectionFault
+    err: Fault
   } note "The failure arm. The parser can pass the same fault through in its ParseFailure result."
 
   type ChosenLanguage = {

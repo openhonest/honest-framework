@@ -1,0 +1,13 @@
+# Ownership: this declaration owns python/honest-test/src/honest_test/_gate_honesty.py.
+module honest-test-gate
+
+  layer tooling
+
+  note "Checks whether each declared gate supplies a proof that binds the specific failure."
+
+  type Gate = foreign "honest-test" note "A gate declaration and its optional proof of failure."
+  type Finding = foreign "honest-test" note "A rejection in the Test findings vocabulary."
+
+  entry "export honest_test" -> check_gate_honesty
+  fn check_gate_honesty : (gates: list<Gate>) -> list<Finding> invokes _gate_findings note "the gate-honesty check (section 4.9): every declared gate must name a proof-of-failure test that supplies a known-bad input and requires the specific failure, because a gate whose failing arm has never executed carries no information when the run is green. gates is the list of self-declared gates; honest-test never guesses which checks are gates, since inferring that is undecidable the way inferring entry points is. It returns a gate_unverified rejection for a gate with no proof, and a gate_proof_unbound rejection for a proof that asserts only that some exception was raised rather than binding the specific failure type and message — a proof whose own observing arm can be unreachable. A gate that skips rather than fails is not handled here as a failure obligation but must surface its skip and reason in the run output, the coverage obligation. It returns one rejection per dishonest gate, empty when every gate is proven. It reads no world and returns pure data."
+  fn _gate_findings : (gate: Gate) -> list<Finding> note "Checks one gate for a supplied proof binding the specific failure."

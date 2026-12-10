@@ -41,9 +41,9 @@ _ACTOR = {"user_id": "u1"}
 
 _RESOLVE = {
     "tok:valid":   dict(_ACTOR),
-    "tok:revoked": {"is_err": True, "category": "revoked", "code": "revoked", "message": "the token was revoked", "detail": {}},
-    "tok:expired": {"is_err": True, "category": "expired", "code": "expired", "message": "the token has expired", "detail": {}},
-    "tok:forged":  {"is_err": True, "category": "forged",  "code": "forged",  "message": "the token maps to no identity", "detail": {}},
+    "tok:revoked": auth_fault("client", "revoked", "revoked", "the token was revoked", {}),
+    "tok:expired": auth_fault("client", "expired", "expired", "the token has expired", {}),
+    "tok:forged":  auth_fault("client", "forged", "forged", "the token maps to no identity", {}),
 }
 
 # The token each class is generated as (§2.4). malformed and missing do not match the recognizer.
@@ -62,7 +62,7 @@ def _recognizer(token):
 
 
 def _resolver(token):
-    return _RESOLVE.get(token, {"is_err": True, "category": "unauthenticated", "code": "unresolved", "message": "no identity", "detail": {}})
+    return _RESOLVE.get(token, auth_fault("client", "unauthenticated", "unresolved", "no identity", {}))
 
 
 def _generator(cls, context):
@@ -77,7 +77,9 @@ def _provider(**override):
         "actor_recognizer": _recognizer,
         "resolve_actor": _resolver,
         "test_token_generator": _generator,
-        "fault_mapping": {"unauthenticated": 401, "forbidden": 403, "conflict": 409},
+        "fault_mapping": {"unauthenticated": 401, "expired": 401, "revoked": 401, "forged": 401, "forbidden": 403, "conflict": 409},
+        "actor_contract": lambda value: "user_id" in value,
+        "expected_status_override": {},
     }
     base.update(override)
     return base
@@ -94,7 +96,7 @@ def _law_exports():
         "fault_status", "authentication_honesty", "resolve_actor_deterministic",
     ]
     # Reached only by invokes or the dispatch table, so importable attributes but not exported.
-    internal = ["auth_fault", "validate_provider", "_expect_actor", "_expect_unauthenticated", "_expect_recognizer_reject"]
+    internal = ["auth_fault", "validate_provider", "_expect_actor", "_expect_gated_fault", "_expect_missing_fault", "_expect_recognizer_reject"]
     all_ = getattr(A, "__all__", None)
     if all_ is None:
         bad.append("honest_auth declares no __all__")
@@ -109,13 +111,13 @@ def _law_exports():
 
 def _law_auth_fault():
     bad = []
-    f = auth_fault("unauthenticated", "already_registered", "a provider is already active", {"existing": "dev"})
+    f = auth_fault("server", "provider_error", "already_registered", "a provider is already active", {"existing": "dev"})
     if f.get("is_err") is not True:
         bad.append(f"auth_fault must set is_err true, the reserved arm tag: {f}")
     if not is_fault(f):
         bad.append("auth_fault's result must be recognized by is_fault off its is_err tag")
-    if (f.get("category"), f.get("code"), f.get("message"), f.get("detail")) != (
-        "unauthenticated", "already_registered", "a provider is already active", {"existing": "dev"}
+    if (f.get("category"), f.get("auth_category"), f.get("code"), f.get("message"), f.get("results"), f.get("detail")) != (
+        "server", "provider_error", "already_registered", "a provider is already active", [], {"existing": "dev"}
     ):
         bad.append(f"auth_fault must carry its parts unchanged: {f}")
     return bad
@@ -162,6 +164,9 @@ def _law_validate_provider():
             bad.append(f"a malformed provider faults with code invalid_provider: {out.get('code')}")
         if field not in str(out.get("detail")):
             bad.append(f"the fault detail must name the missing field {field}: {out.get('detail')}")
+        if (out.get("detail") != {"malformed_fields": [field]}
+                or field not in out.get("message", "")):
+            bad.append(f"invalid provider must identify the field to fix in its diagnostic: {out}")
     # A fault_mapping that dropped the required unauthenticated category is malformed (§2.5).
     out = validate_provider(_provider(fault_mapping={"forbidden": 403}))
     if not is_fault(out) or out.get("code") != "invalid_provider":
@@ -183,7 +188,9 @@ def _law_register_auth_provider():
         bad.append("register_auth_provider must not mutate its registry argument")
     # Already registered.
     out = register_auth_provider(r, _provider(name="other"))
-    if not is_fault(out) or out.get("code") != "already_registered":
+    if (not is_fault(out) or out.get("code") != "already_registered"
+            or out.get("category") != "server" or out.get("detail") != {"existing": p["name"]}
+            or "already active" not in out.get("message", "")):
         bad.append(f"registering a second provider must fault already_registered: {out}")
     # Malformed provider surfaces validate_provider's invalid_provider fault.
     out = register_auth_provider(empty_registry(), _provider(fault_mapping={"forbidden": 403}))
@@ -205,11 +212,11 @@ def _law_authenticate():
         bad.append(f"a malformed token must be rejected as a fault: {out}")
     if out.get("code") != _MALFORMED_CODE:
         bad.append(f"the recognizer reject must carry code {_MALFORMED_CODE}: {out.get('code')}")
-    if out.get("category") != "unauthenticated":
-        bad.append(f"the recognizer reject must carry category unauthenticated: {out.get('category')}")
+    if (out.get("category"), out.get("auth_category")) != ("client", "unauthenticated"):
+        bad.append(f"the recognizer reject must be client and unauthenticated: {out}")
     # A recognized token that the resolver fails returns the resolver's fault unchanged.
     out = authenticate(p, "tok:revoked")
-    if not is_fault(out) or out.get("category") != "revoked":
+    if not is_fault(out) or out.get("auth_category") != "revoked":
         bad.append(f"a recognized token's resolution fault must be returned unchanged: {out}")
     return bad
 
@@ -219,13 +226,13 @@ def _law_fault_status():
     p = _provider()
     cases = {"unauthenticated": 401, "forbidden": 403, "conflict": 409}
     for category, status in cases.items():
-        f = auth_fault(category, "x", "m", {})
+        f = auth_fault("client", category, "x", "m", {})
         got = fault_status(p, f)
         if got != status:
             bad.append(f"fault_status for {category} must be {status}: {got}")
     # A provider that extends the mapping maps its own category.
     custom = _provider(fault_mapping={"unauthenticated": 401, "rate_limited": 429})
-    got = fault_status(custom, auth_fault("rate_limited", "x", "m", {}))
+    got = fault_status(custom, auth_fault("client", "rate_limited", "x", "m", {}))
     if got != 429:
         bad.append(f"a provider's custom category must map through fault_mapping: {got}")
     return bad
@@ -233,25 +240,29 @@ def _law_fault_status():
 
 def _law_expect_checkers():
     bad = []
-    fault = auth_fault("unauthenticated", "revoked", "m", {})
-    reject = auth_fault("unauthenticated", _MALFORMED_CODE, "m", {})
-    # _expect_actor: true only for an Actor.
-    if A._expect_actor("valid", _ACTOR) is not True:
-        bad.append("_expect_actor must pass an Actor")
-    if A._expect_actor("valid", fault) is not False:
-        bad.append("_expect_actor must fail a Fault")
-    # _expect_unauthenticated: true only for a Fault.
-    if A._expect_unauthenticated("revoked", fault) is not True:
-        bad.append("_expect_unauthenticated must pass a Fault")
-    if A._expect_unauthenticated("revoked", _ACTOR) is not False:
-        bad.append("_expect_unauthenticated must fail an Actor")
-    # _expect_recognizer_reject: true only for a recognizer-reject fault, by its code.
-    if A._expect_recognizer_reject("malformed", reject) is not True:
-        bad.append("_expect_recognizer_reject must pass a recognizer-reject fault")
-    if A._expect_recognizer_reject("malformed", fault) is not False:
-        bad.append("_expect_recognizer_reject must fail a resolution fault (wrong code)")
-    if A._expect_recognizer_reject("malformed", _ACTOR) is not False:
-        bad.append("_expect_recognizer_reject must fail an Actor")
+    p = _provider()
+    fault = auth_fault("client", "unauthenticated", "revoked", "m", {})
+    reject = auth_fault("client", "unauthenticated", _MALFORMED_CODE, "m", {})
+    reserved = auth_fault("server", "provider_error", "backend_down", "m", {})
+    at_500 = _provider(expected_status_override={"revoked": 500, "missing": 500})
+    rows = (
+        (A._expect_actor, "valid", p, True, _ACTOR, True),
+        (A._expect_actor, "valid", p, True, fault, False),
+        (A._expect_gated_fault, "revoked", p, True, fault, True),
+        (A._expect_gated_fault, "revoked", p, False, fault, False),
+        (A._expect_gated_fault, "revoked", p, True, _ACTOR, False),
+        (A._expect_gated_fault, "revoked", at_500, True, reserved, False),
+        (A._expect_missing_fault, "missing", p, False, fault, True),
+        (A._expect_missing_fault, "missing", p, True, _ACTOR, False),
+        (A._expect_missing_fault, "missing", at_500, True, reserved, False),
+        (A._expect_recognizer_reject, "malformed", p, False, reject, True),
+        (A._expect_recognizer_reject, "malformed", p, True, reject, False),
+        (A._expect_recognizer_reject, "malformed", p, False, fault, False),
+        (A._expect_recognizer_reject, "malformed", p, False, _ACTOR, False),
+    )
+    for index, (checker, cls, provider, accepted, result, expected) in enumerate(rows):
+        if checker(cls, provider, accepted, result) is not expected:
+            bad.append(f"checker row {index} ({checker.__name__}) must be {expected}")
     return bad
 
 
@@ -294,6 +305,15 @@ def _law_resolve_actor_deterministic():
 
     if resolve_actor_deterministic(_provider(resolve_actor=_flaky), "tok:valid") is not False:
         bad.append("a non-deterministic resolver must be reported as not deterministic")
+    from laws_ha_adjudicated import _fault
+
+    for label, results in (
+        ("different Fault categories", [_fault("expired"), _fault("revoked")]),
+        ("Actor and Fault", [{"user_id": "a"}, _fault("revoked")]),
+    ):
+        pair = iter(results)
+        if resolve_actor_deterministic(_provider(resolve_actor=lambda _: next(pair)), "tok:revoked") is not False:
+            bad.append(f"{label} must be reported as non-deterministic")
     return bad
 
 

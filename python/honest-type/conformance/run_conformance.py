@@ -15,6 +15,7 @@ The runner builds the objects from the data and checks; no per-case hand-coded t
 """
 
 import asyncio
+import importlib
 import json
 import sys
 from pathlib import Path
@@ -413,10 +414,41 @@ def run(suite_path):
     return 0 if failed == 0 else 1
 
 
+# One probe file per feature scenario, named here so that a deleted or renamed file fails the run.
+_PROBES = (
+    "probe_fault_boundary_contracts",
+    "probe_catch_at_boundary_categorized_routes",
+    "probe_catch_at_boundary_legacy_category",
+    "probe_catch_at_boundary_missing_code",
+    "probe_catch_at_boundary_uncategorized_listed",
+    "probe_catch_at_boundary_uncategorized_unlisted",
+    "probe_is_fault_legacy_code_record",
+    "probe_is_fault_non_record",
+    "probe_is_fault_non_record_at_boundary",
+    "probe_is_fault_plain_record",
+    "probe_is_fault_tagged_record",
+)
+
+
+def run_probes():
+    failed = 0
+    for name in _PROBES:
+        try:
+            failures = getattr(importlib.import_module(name), name)()
+        except Exception as exc:  # a probe that raises fails itself and the rest still run
+            failures = [f"raised {type(exc).__name__}: {exc}"]
+        failed += bool(failures)
+        for failure in failures:
+            print(f"FAIL {name}: {failure}")
+    print(f"probes: {len(_PROBES) - failed} passed, {failed} failed, {len(_PROBES)} total")
+    return 0 if failed == 0 else 1
+
+
 if __name__ == "__main__":
     import laws_ht
 
     default = str(Path(__file__).parent / "suite.json")
     suite_status = run(sys.argv[1] if len(sys.argv) > 1 else default)
     laws_status = laws_ht.run()
-    raise SystemExit(suite_status or laws_status)
+    probe_status = run_probes()
+    raise SystemExit(suite_status or laws_status or probe_status)

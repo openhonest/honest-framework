@@ -52,4 +52,9 @@ def probe_render_markdown_rich_fixture():
         failures.append("Repeated rendering produced different bytes")
     if view != _VIEW:
         failures.append("Rendering mutated the ViewModel")
+    uneven = deepcopy(_VIEW)
+    uneven["sections"] = [{"heading": "Types", "kind": "types", "lines": [],
+                           "rows": [["Type", "Field"], ["Item"]]}]
+    if "| Type | Field |\n| --- | --- |\n| Item |" not in render_markdown(uneven):
+        failures.append("The table divider must use the header width regardless of the last row")
     return failures

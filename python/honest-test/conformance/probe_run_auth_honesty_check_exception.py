@@ -1,32 +1,26 @@
 # scenario: run_auth_honesty_check propagates unexpected callback errors
 # inherits: hd=python/honest-test/honest-test.hd::run_auth_honesty_check -> feature=specs/features/honest-test.feature::run_auth_honesty_check propagates unexpected callback errors
 
-from honest_type import ok
-
 from honest_test.honesty import run_auth_honesty_check
+
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+
+_PATH = Path(__file__).parents[2] / "honest-auth/conformance/laws_ha_adjudicated.py"
+_SPEC = spec_from_file_location("laws_ha_adjudicated", _PATH)
+_AUTH = module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_AUTH)
 
 
 def probe_run_auth_honesty_check_exception():
     error = RuntimeError("provider recognizer failed")
 
-    def generate(token_class):
-        return f"token:{token_class}"
-
     def recognize(token):
         raise error
 
-    def resolve(token):
-        return ok({"actor": token})
-
-    provider = {
-        "name": "broken-callback",
-        "test_token_generator": generate,
-        "actor_recognizer": recognize,
-        "resolve_actor": resolve,
-        "fault_mapping": {"unauthenticated": 401},
-    }
+    provider = {**_AUTH.provider(), "actor_recognizer": recognize}
     try:
-        run_auth_honesty_check(provider)
+        run_auth_honesty_check(provider, {})
     except RuntimeError as raised:
         return [] if raised is error else ["the original callback error was replaced"]
     return ["the recognizer's RuntimeError did not propagate"]

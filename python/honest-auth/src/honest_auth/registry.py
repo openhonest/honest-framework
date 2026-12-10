@@ -12,19 +12,26 @@ from honest_type import is_fault
 
 from honest_auth._util import _pick
 from honest_auth.types import (
+    FIXED_STATUSES,
     NOTHING,
+    OVERRIDE_CLASSES,
+    PROVIDER_ERROR,
     REQUIRED_CATEGORIES,
     REQUIRED_FIELDS,
     auth_fault,
 )
 
 
+# inherits: hd=python/honest-auth/honest-auth.hd::empty_registry -> feature=specs/features/honest-auth.feature::empty_registry returns a fresh Registry with no provider -> test=python/honest-auth/conformance/laws_ha.py::_law_empty_registry
+# hd: empty_registry
 def empty_registry():
     """Return a fresh Registry with no provider — its provider field is NOTHING (§3). The seed
     register_auth_provider extends. Pure: it takes nothing and reads no world."""
     return {"provider": NOTHING}
 
 
+# inherits: hd=python/honest-auth/honest-auth.hd::registered_provider -> feature=specs/features/honest-auth.feature::registered_provider returns the registry's active provider or NOTHING -> test=python/honest-auth/conformance/laws_ha.py::_law_registered_provider
+# hd: registered_provider
 def registered_provider(registry):
     """Return the registry's active provider, or NOTHING when none is registered (§3, §3.2). Having
     no provider is a valid bounded absence, not a failure, so the empty case is NOTHING: it carries no
@@ -32,31 +39,50 @@ def registered_provider(registry):
     return registry["provider"]
 
 
+# inherits: hd=python/honest-auth/honest-auth.hd::validate_provider -> feature=specs/features/honest-auth.feature::validate_provider rejects a missing field, a reserved key or an unknown override key -> test=python/honest-auth/conformance/laws_ha_adjudicated.py::_validate
+# hd: validate_provider
 def validate_provider(provider):
     """Check a provider is well-formed before it is registered (§3, §9.1). It confirms the provider
-    supplies all five AuthProvider fields and that fault_mapping retains the unauthenticated category
-    required of every mapping (§2.5). It returns the provider unchanged when well-formed, or an
+    supplies all seven AuthProvider fields, that fault_mapping holds the four required keys, maps
+    unauthenticated to 401 and does not declare provider_error, and that expected_status_override names only the classes it may
+    (§2.5, §2.7). It returns the provider unchanged when well-formed, or an
     auth_fault with code invalid_provider whose detail names the malformed fields (§3). Pure: it
     builds no registry, performs no I/O and reads no world."""
 
-    def _mapping_dropped():
-        # The required fault categories the provider's fault_mapping drops (§2.5). Read only when
-        # fault_mapping is present — an absent mapping is already a missing field, so the absent case
-        # returns an empty list rather than defaulting the read, which would file a missing mapping
-        # under a present one (P16).
+    # inherits: hd=python/honest-auth/honest-auth.hd::_mapping_problems -> feature=specs/features/honest-auth.feature::_mapping_problems reports missing reserved and incorrect mapping keys -> test=python/honest-auth/conformance/laws_ha_adjudicated.py::check
+    # hd: _mapping_problems
+    def _mapping_problems():
+        # Read only when fault_mapping is present — an absent mapping is already a missing field, and
+        # defaulting the read would file a missing mapping under a present one (P16).
         return _pick(
             "fault_mapping" in provider,
-            lambda: list(filter(lambda category: category not in provider["fault_mapping"], REQUIRED_CATEGORIES)),
+            lambda: list(filter(lambda key: key not in provider["fault_mapping"], REQUIRED_CATEGORIES))
+            + list(filter(lambda key: key == PROVIDER_ERROR, provider["fault_mapping"]))
+            # An absent key is already reported above, so only a present one is compared.
+            + list(filter(
+                lambda key: key in provider["fault_mapping"] and provider["fault_mapping"][key] != FIXED_STATUSES[key],
+                FIXED_STATUSES,
+            )),
+            lambda: [],
+        )
+
+    # inherits: hd=python/honest-auth/honest-auth.hd::_override_problems -> feature=specs/features/honest-auth.feature::_override_problems reports an unsupported token class override -> test=python/honest-auth/conformance/laws_ha_adjudicated.py::_validate
+    # hd: _override_problems
+    def _override_problems():
+        return _pick(
+            "expected_status_override" in provider,
+            lambda: list(filter(lambda key: key not in OVERRIDE_CLASSES, provider["expected_status_override"])),
             lambda: [],
         )
 
     missing = list(filter(lambda field: field not in provider, REQUIRED_FIELDS))
-    problems = missing + _mapping_dropped()
+    problems = missing + _mapping_problems() + _override_problems()
     return _pick(
         not problems,
         lambda: provider,
         lambda: auth_fault(
-            "conflict",
+            "server",
+            PROVIDER_ERROR,
             "invalid_provider",
             f"provider is malformed; fix these fields: {problems}",
             {"malformed_fields": problems},
@@ -64,6 +90,8 @@ def validate_provider(provider):
     )
 
 
+# inherits: hd=python/honest-auth/honest-auth.hd::register_auth_provider -> feature=specs/features/honest-auth.feature::register_auth_provider returns a new Registry on success -> test=python/honest-auth/conformance/laws_ha.py::_law_register_auth_provider
+# hd: register_auth_provider
 def register_auth_provider(registry, provider):
     """Register the single active provider, returning a new Registry carrying it on success or an
     auth_fault on failure, recognized by is_fault — no envelope (§3). It faults already_registered
@@ -71,6 +99,8 @@ def register_auth_provider(registry, provider):
     and invalid_provider — via validate_provider — when the provider is malformed. It never mutates
     its argument. Pure: it reads no world; registration happens at application startup."""
 
+    # inherits: hd=python/honest-auth/honest-auth.hd::_register_validated -> feature=specs/features/honest-auth.feature::_register_validated admits only a validated provider to an empty registry -> test=python/honest-auth/conformance/laws_ha.py::_law_register_auth_provider
+    # hd: _register_validated
     def _register_validated():
         # Admit a provider into a fresh registry once the registry is known empty: validate it, and
         # return the validation fault unchanged if malformed, or a new Registry carrying it if
@@ -86,7 +116,8 @@ def register_auth_provider(registry, provider):
         registered_provider(registry) is NOTHING,
         _register_validated,
         lambda: auth_fault(
-            "conflict",
+            "server",
+            PROVIDER_ERROR,
             "already_registered",
             "a provider is already active; exactly one provider is active per application",
             {"existing": registered_provider(registry)["name"]},

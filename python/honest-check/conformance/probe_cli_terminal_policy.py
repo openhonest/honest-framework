@@ -95,6 +95,8 @@ def probe_cli_terminal_policy() -> list[str]:
         "javascript, jinja, php, python, ruby"
     )
     expected_fault = {
+        "is_err": True,
+        "results": [],
         "code": "unknown_grammar",
         "category": "server",
         "detail": {"language": "zzz"},

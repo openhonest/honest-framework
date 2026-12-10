@@ -199,10 +199,30 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
     When is_link inspects it
     Then it answers yes only when the function carries link metadata
 
-  Scenario: is_fault reports whether a value is a fault
-    Given a value that is either a manifest or a fault
-    When is_fault inspects it
-    Then it answers yes when the value carries a code, the shape a fault has and a manifest does not
+  # hd: python/honest-type/honest-type.hd::is_fault
+  Scenario: is_fault answers no for a value that is not a record
+    Given value: any is nothing, a number, a boolean, text, bytes, a sequence, a set, or an object that exposes keys without being a Mapping, including values that contain code or is_err
+    When is_fault is called
+    Then it returns false and raises nothing
+
+  # hd: python/honest-type/honest-type.hd::is_fault
+  Scenario: is_fault recognizes a record by the presence of is_err
+    Given value: any is a record, either a dict or a read-only mapping, carrying is_err set to true or to false, and no code
+    When is_fault is called
+    Then it returns true
+
+  # hd: python/honest-type/honest-type.hd::is_fault
+  Scenario: is_fault keeps recognizing an untagged record that carries code during migration
+    Given value: any is a record, either a dict or a read-only mapping, carrying code and no is_err
+    When is_fault is called and a chain, an accumulating chain or a boundary receives that record from a link or handler
+    Then it returns true
+    And the chain stops on that record, the accumulating chain counts it as a fault, and the boundary routes it by its code or category
+
+  # hd: python/honest-type/honest-type.hd::is_fault
+  Scenario: is_fault answers no for a record with neither field
+    Given value: any is a record carrying neither is_err nor code
+    When is_fault is called
+    Then it returns false
 
   Scenario: link_meta returns a declared link's metadata
     Given a function
@@ -284,8 +304,49 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
     Given a handler, a table from fault codes to output, success output, and server and client defaults
     When catch_at_boundary wraps the handler and the wrapper runs
     Then a success is rendered by the success output
-    And a fault is rendered by its code's output, or the category default if its code is not listed
+    And a fault that carries a category is rendered by its code's output, or the category default if its code is not listed
     But an unhandled error from the handler is rendered as a server fault
+
+  # hd: python/honest-type/honest-type.hd::catch_at_boundary
+  Scenario: catch_at_boundary sends a fault with no category and an unlisted code to the server default
+    Given a handler returns a tagged fault that has a code and a message and no category
+    And the output table does not list its code
+    When the wrapper runs
+    Then server_default receives that record and answers
+    And the record has the same fields and values it had when the handler returned it
+    But success_output and client_default are not called, and the wrapper does not raise
+
+  # hd: python/honest-type/honest-type.hd::catch_at_boundary
+  Scenario: catch_at_boundary sends a fault with no category to the server default even when its code is listed
+    Given a handler returns a tagged fault with no category
+    And the output table lists its code
+    When the wrapper runs
+    Then server_default receives that record and answers
+    But the listed output is not called, and no category is written to the record
+
+  # hd: python/honest-type/honest-type.hd::catch_at_boundary
+  Scenario: catch_at_boundary keeps the routes of a fault that carries a category
+    Given a handler returns a fault with a code, whose category is client or server
+    When the wrapper runs
+    Then a listed code is rendered by its output
+    And an unlisted code is rendered by the default for its category
+
+  # hd: python/honest-type/honest-type.hd::catch_at_boundary
+  Scenario: catch_at_boundary keeps the routes of a legacy category until its producer migrates
+    Given a handler returns a fault with a code, whose category is unauthenticated, refused or conflict
+    When the wrapper runs
+    Then a listed code is rendered by its output
+    And an unlisted code is rendered by server_default
+    And the record has the same category it had when the handler returned it
+
+  # hd: python/honest-type/honest-type.hd::catch_at_boundary
+  Scenario: catch_at_boundary sends a fault with no code to the server default
+    Given a handler returns a tagged fault with no code
+    And its category is absent, client, server, unauthenticated, refused or conflict
+    When the wrapper runs
+    Then server_default receives that record and answers
+    And no code and no category is written to the record
+    But no listed output, success_output or client_default is called, and the wrapper does not raise
 
   Scenario: check_rejections turns manifest rejections into a result before the chain
     Given a manifest carrying rejections and a rejection policy

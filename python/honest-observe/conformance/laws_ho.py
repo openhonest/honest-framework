@@ -306,7 +306,7 @@ def _law_observe_fault():
     # runs the laws, not the value cases): the reserved is_err tag true, and the code, message and detail
     # carried through verbatim.
     fault = HO.observe_fault("emit_failed", "the append failed; retry", {"error": "boom"})
-    expected = {"is_err": True, "code": "emit_failed", "message": "the append failed; retry", "detail": {"error": "boom"}}
+    expected = {"is_err": True, "code": "emit_failed", "message": "the append failed; retry", "category": "server", "results": [], "detail": {"error": "boom"}}
     if fault != expected:
         bad.append(f"observe_fault must build exactly the fault record: got {fault}")
     if not is_fault(fault):

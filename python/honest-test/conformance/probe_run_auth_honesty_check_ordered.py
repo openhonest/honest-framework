@@ -1,53 +1,42 @@
 # scenario: run_auth_honesty_check probes token classes in order and resolves only eligible tokens
 # inherits: hd=python/honest-test/honest-test.hd::run_auth_honesty_check -> feature=specs/features/honest-test.feature::run_auth_honesty_check probes token classes in order and resolves only eligible tokens
 
-from honest_type import err, fault, ok
-
 from honest_test.honesty import run_auth_honesty_check
+
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+
+_PATH = Path(__file__).parents[2] / "honest-auth/conformance/laws_ha_adjudicated.py"
+_SPEC = spec_from_file_location("laws_ha_adjudicated", _PATH)
+_AUTH = module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_AUTH)
 
 
 def probe_run_auth_honesty_check_ordered():
-    calls = []
-
-    def generate(token_class):
-        calls.append(("generate", token_class))
-        return f"token:{token_class}"
-
-    def recognize(token):
-        calls.append(("recognize", token))
-        return token != "token:missing"
-
-    def resolve(token):
-        calls.append(("resolve", token))
-        if token == "token:valid":
-            return ok({"actor": "alice"})
-        return err(fault("rejected", "token rejected", "unauthenticated", [], {}))
-
-    provider = {
-        "name": "observed",
-        "test_token_generator": generate,
-        "actor_recognizer": recognize,
-        "resolve_actor": resolve,
-        "fault_mapping": {"unauthenticated": 401},
-    }
-    findings = run_auth_honesty_check(provider)
-    expected_calls = [
-        ("generate", "valid"), ("recognize", "token:valid"), ("resolve", "token:valid"),
-        ("generate", "malformed"), ("recognize", "token:malformed"),
-        ("generate", "revoked"), ("recognize", "token:revoked"), ("resolve", "token:revoked"),
-        ("generate", "expired"), ("recognize", "token:expired"), ("resolve", "token:expired"),
-        ("generate", "missing"), ("recognize", "token:missing"),
-        ("generate", "forged"), ("recognize", "token:forged"), ("resolve", "token:forged"),
-    ]
-    if calls != expected_calls:
-        return [f"got calls {calls!r}, expected {expected_calls!r}"]
-    classifications = [(item["kind"], item["code"]) for item in findings]
-    expected = [("failure", "auth_honesty"), ("failure", "auth_honesty")]
-    if classifications != expected:
-        return [f"got {classifications!r}, expected {expected!r}"]
+    seen = []
+    context = {"tenant": "t1"}
+    provider = _AUTH.provider(seen=seen, rejects=("malformed", "missing", "forged"))
+    findings = run_auth_honesty_check(provider, context)
+    order = ["valid", "malformed", "revoked", "expired", "missing", "forged"]
+    generated = [(entry[1], entry[2] is context) for entry in seen if entry[0] == "generate"]
+    if generated != [(token_class, True) for token_class in order]:
+        return [f"got generation {generated!r}"]
+    resolved = [entry[1] for entry in seen if entry[0] == "resolve"]
+    if resolved != ["valid", "revoked", "expired"]:
+        return [f"got resolved tokens {resolved!r}"]
     messages = [item["message"] for item in findings]
-    if "malformed" not in messages[0] or "missing" not in messages[1]:
-        return [f"expected failed malformed then missing observations, got {messages!r}"]
+    if len(messages) != 1 or "forged" not in messages[0]:
+        return [f"expected one forged finding, got {messages!r}"]
+    seen.clear()
+    accepting = _AUTH.provider(
+        seen=seen, rejects=(), answers={"malformed": _AUTH._fault("unauthenticated", code="malformed_token")}
+    )
+    findings = run_auth_honesty_check(accepting, context)
+    resolved = [entry[1] for entry in seen if entry[0] == "resolve"]
+    if resolved != ["valid", "revoked", "expired", "missing", "forged"]:
+        return [f"an incorrectly accepted malformed token must skip the resolver, got {resolved!r}"]
+    if len(findings) != 1 or "malformed" not in findings[0]["message"]:
+        return [f"expected one malformed finding, got {findings!r}"]
     return []
 
 

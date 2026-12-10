@@ -46,6 +46,7 @@ _FAULT_WORDS = {
 }
 
 
+# inherits: hd=python/honest-render/honest-render.hd::render_fault -> feature=specs/features/honest-render.feature::render_fault builds the record with an empty results list -> test=python/honest-render/conformance/laws_render_fault_results.py::probe_render_fault_results
 # hd: render_fault
 def render_fault(code, category, message, detail):
     """Assemble one honest-render Fault record from its four parts. The reserved is_err tag is always
@@ -55,6 +56,7 @@ def render_fault(code, category, message, detail):
         "code": code,
         "category": category,
         "message": message,
+        "results": [],
         "detail": detail,
     }
 
@@ -62,6 +64,7 @@ def render_fault(code, category, message, detail):
 # --- the reader on the filesystem side ------------------------------------------------------------
 
 
+# inherits: hd=python/honest-render/honest-render.hd::read_source -> feature=specs/features/honest-render.feature::read_source -> test=python/honest-render/conformance/laws_read_source.py::probe_read_source
 # hd: read_source
 def read_source(hd_path):
     """Read the .hd file's text and report a plain ReadOutcome. Thin: it builds no Fault. ok true with
@@ -93,6 +96,7 @@ _not_single_module_fault = lambda count: {
         lambda: _FAULT_WORDS["not_single_module"]["zero_message"],
         lambda: _FAULT_WORDS["not_single_module"]["multiple_message"],
     ),
+    "results": [],
     "detail": {"module_count": str(count)},
 }
 _resolve_ok_modules = lambda modules: _pick(
@@ -120,6 +124,7 @@ def read_ir(source):
     return _read_ir_arm(honest_design.read_hd(source))
 
 
+# inherits: hd=python/honest-render/honest-render.hd::draw_diagram -> feature=specs/features/honest-render.feature::draw_diagram -> test=python/honest-render/conformance/laws_draw_diagram.py::probe_draw_diagram
 # hd: draw_diagram
 def draw_diagram(module):
     """Hand the Module to honest-design's render and return the four-column Diagram it drew, unchanged.
@@ -436,6 +441,7 @@ _write_target = lambda path: _pick(
 )
 
 
+# inherits: hd=python/honest-render/honest-render.hd::write_document -> feature=specs/features/honest-render.feature::write_document -> test=python/honest-render/conformance/laws_write_document.py::probe_write_document
 # hd: write_document
 def write_document(document, output):
     """Write the document to exactly one side, chosen by output.path: a path string writes to that file
@@ -470,6 +476,7 @@ _after_write = lambda document, write_outcome: _pick(
 )
 
 
+# inherits: hd=python/honest-render/honest-render.hd::render_declaration -> feature=specs/features/honest-render.feature::render_declaration -> test=python/honest-render/conformance/laws_render_declaration.py::run
 # hd: render_declaration
 def render_declaration(request):
     """Compose the work above the pure core and own all fault construction. Pull the file text; on a
@@ -480,6 +487,8 @@ def render_declaration(request):
     write_failed server Fault. On a clean write return the document string. Every fault comes back as
     data, never raised; each decision is a closed two-row table (P01)."""
 
+    # inherits: hd=python/honest-render/honest-render.hd::_render_and_write -> feature=specs/features/honest-render.feature::_render_and_write keeps the write outcome for a valid module -> test=python/honest-render/conformance/laws_render_declaration.py::_law_render_declaration_failed_write_builds_write_failed
+    # hd: _render_and_write
     def _render_and_write(module):
         # A valid single Module in hand: draw the diagram, build the view, render the Markdown, write
         # it, and return the document or the write_failed Fault.
@@ -487,6 +496,8 @@ def render_declaration(request):
         document = render_markdown(build_view(module, diagram))
         return _after_write(document, write_document(document, request["output"]))
 
+    # inherits: hd=python/honest-render/honest-render.hd::_after_read_ir -> feature=specs/features/honest-render.feature::_after_read_ir preserves a Fault from the IR reader -> test=python/honest-render/conformance/laws_render_declaration.py::_law_render_declaration_passes_through_read_hd_fault_unchanged
+    # hd: _after_read_ir
     def _after_read_ir(module_or_fault):
         # read_ir returned either a Fault (a passed-through read_hd fault or the not_single_module
         # fault) or the one Module. Pass any Fault through unchanged; otherwise render and write.
@@ -496,6 +507,8 @@ def render_declaration(request):
             lambda: _render_and_write(module_or_fault),
         )
 
+    # inherits: hd=python/honest-render/honest-render.hd::_after_read_source -> feature=specs/features/honest-render.feature::_after_read_source reports a failed source read without rendering -> test=python/honest-render/conformance/laws_render_declaration.py::_law_render_declaration_failed_read_builds_file_unreadable
+    # hd: _after_read_source
     def _after_read_source(read_outcome):
         # Build the file_unreadable client Fault on a failed read, or obtain the Module via read_ir
         # and continue. A two-row table on the ReadOutcome's ok (P01).
@@ -515,6 +528,7 @@ def render_declaration(request):
 
 # --- the door -------------------------------------------------------------------------------------
 
+# inherits: hd=python/honest-render/honest-render.hd::render_file -> feature=specs/features/honest-render.feature::render_file -> test=python/honest-render/conformance/laws_render_file.py::probe_render_file
 # hd: render_file
 def render_file(request):
     """The single input boundary, the one door honest-render presents. It accepts a RenderRequest and

@@ -8,8 +8,9 @@ from honest_auth.registry import (
 from honest_auth.authenticate import authenticate, fault_status
 from honest_auth.honesty import (
     _expect_actor,
+    _expect_gated_fault,
+    _expect_missing_fault,
     _expect_recognizer_reject,
-    _expect_unauthenticated,
     authentication_honesty,
     resolve_actor_deterministic,
 )

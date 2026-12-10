@@ -145,7 +145,7 @@ requires-dist = [{ name = "honest-observe", editable = "honest-observe" }]
 
 [[package]]
 name = "honest-auth"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "honest-auth" }
 dependencies = [
     { name = "honest-type" },
@@ -377,9 +377,10 @@ requires-dist = [{ name = "honest-type", editable = "honest-type" }]
 
 [[package]]
 name = "honest-test"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "honest-test" }
 dependencies = [
+    { name = "honest-auth" },
     { name = "honest-parse" },
     { name = "honest-type" },
     { name = "pytest" },
@@ -392,6 +393,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "honest-auth", editable = "honest-auth" },
     { name = "honest-parse", editable = "honest-parse" },
     { name = "honest-type", editable = "honest-type" },
     { name = "pytest" },
@@ -402,7 +404,7 @@ dev = [{ name = "honest-check", editable = "honest-check" }]
 
 [[package]]
 name = "honest-type"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "honest-type" }
 
 [[package]]

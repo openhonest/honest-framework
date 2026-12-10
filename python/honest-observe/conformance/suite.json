@@ -8,7 +8,7 @@
   {"id": "value-extract-meta-present", "value_case": {"function": "extract_meta", "args": [{"auth": {"caller_id": "u1"}, "meta": {"release": "r1", "env": "prod"}}], "expected": {"release": "r1", "env": "prod"}}},
   {"id": "value-extract-meta-absent", "value_case": {"function": "extract_meta", "args": [{"auth": {"caller_id": "u1"}}], "expected": {}}},
 
-  {"id": "value-observe-fault", "value_case": {"function": "observe_fault", "args": ["emit_failed", "the log append failed; retry the emit or check the connection", {"error": "disk full"}], "expected": {"is_err": true, "code": "emit_failed", "message": "the log append failed; retry the emit or check the connection", "detail": {"error": "disk full"}}}},
+  {"id": "value-observe-fault", "value_case": {"function": "observe_fault", "args": ["emit_failed", "the log append failed; retry the emit or check the connection", {"error": "disk full"}], "expected": {"is_err": true, "code": "emit_failed", "message": "the log append failed; retry the emit or check the connection", "category": "server", "results": [], "detail": {"error": "disk full"}}}},
 
   {"id": "value-build-event-ok", "value_case": {"function": "build_event", "args": ["order.placed", "1.0", "order", "ord-1", {"total": 10}, {"caller_id": "u1"}, {"release": "r1"}, "eid-1", "2026-01-01T00:00:00.000000Z", 1], "expected": {"event_id": "eid-1", "event_type": "order.placed", "event_version": "1.0", "timestamp": "2026-01-01T00:00:00.000000Z", "sequence": 1, "aggregate_type": "order", "aggregate_id": "ord-1", "payload": {"total": 10}, "auth": {"caller_id": "u1"}, "meta": {"release": "r1"}}}},
 

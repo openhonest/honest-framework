@@ -221,6 +221,8 @@ emit(event_type, aggregate_type, aggregate_id, payload, context, event_version, 
 
 The appended `Event` on success. A `Fault` as data on failure: `emit_failed` when the sequence read fails (with a `sequence_read` stage marker in its detail) or the log append fails, or the envelope's own validation fault (`empty_required_field`) when a required field is empty. The fault is a bare union arm recognized by honest-type's `is_fault`, not an ok/err envelope. The caller decides whether to propagate it.
 
+Every observe `Fault` is the six-field record of honest-type §13.2: `is_err`, `code`, `message`, `category`, `results`, `detail`. `category` is `server` for `emit_failed`, `append_failed` and `empty_required_field`. `results` is an empty list. `observe_fault` writes both, so a caller of `observe_fault` passes the same three arguments as before.
+
 **Algorithm:**
 
 ```

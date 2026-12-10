@@ -390,21 +390,34 @@ Feature: honest-test — generated, one scenario per function (61 total)
 
   # hd: python/honest-test/honest-test.hd::auth_probe_findings
   Scenario: auth_probe_findings accepts sound observations for each mode
-    Given token_class: TokenClass and mode: str identify a probe, accepted: bool and resolved: any record its outcomes, and fault_mapping: dict<str, int> and expected: int describe the expected outcome
+    Given a resolved Actor for valid, a malformed_token fault for a rejected malformed token, or a mapped fault at the expected status
     When auth_probe_findings is called
-    Then it returns no findings when a malformed token is rejected, a valid token is accepted and resolves ok, or an accepted faulting token resolves to a fault whose category maps to the expected status
+    Then it returns no finding
 
   # hd: python/honest-test/honest-test.hd::auth_probe_findings
   Scenario: auth_probe_findings reports observations that violate the mode contract
-    Given token_class: TokenClass and mode: str identify a probe, accepted: bool and resolved: any record an observation that violates that mode, and fault_mapping: dict<str, int> and expected: int describe the expected outcome
+    Given an accepted malformed token, a rejected gated token, a non-fault for a faulting class, an unmapped auth_category or the wrong status
+    When auth_probe_findings is called
+    Then it returns the auth_honesty failure for that class
+
+  # hd: python/honest-test/honest-test.hd::auth_probe_findings
+  Scenario: auth_probe_findings fails provider_error even when 500 is expected
+    Given a fault carrying provider_error and expected 500
     When auth_probe_findings is called
     Then it returns the auth_honesty failure for that class
 
   # hd: python/honest-test/honest-test.hd::run_auth_honesty_check
   Scenario: run_auth_honesty_check probes token classes in order and resolves only eligible tokens
-    Given provider: AuthProvider supplies token generation, recognition, resolution, and expected statuses
+    Given a synthetic provider and a caller-supplied context
     When run_auth_honesty_check is called
-    Then it probes valid, malformed, revoked, expired, missing, and forged in that order, generates and recognizes each token once, and resolves only accepted non-malformed tokens
+    Then it generates valid, malformed, revoked, expired, missing and forged in that order, passing the same context to each
+    And resolve_actor sees only tokens the recognizer accepted and never an accepted malformed token
+
+  # hd: python/honest-test/honest-test.hd::run_auth_honesty_check
+  Scenario: run_auth_honesty_check reports a resolver provider_error under a 500 override
+    Given a resolver that returns provider_error for one of revoked, expired, missing or forged, overridden to 500
+    When run_auth_honesty_check is called
+    Then it returns exactly one auth_honesty failure naming that class
 
   # hd: python/honest-test/honest-test.hd::run_auth_honesty_check
   Scenario: run_auth_honesty_check propagates unexpected callback errors
@@ -517,18 +530,16 @@ Feature: honest-test — generated, one scenario per function (61 total)
 
   # hd: python/honest-test/honest-test.hd::test_auth_honesty
   Scenario: test_auth_honesty probes a provider with each token class
-    Given provider: AuthProvider
+    Given provider: AuthProvider and context: TestContext
     When test_auth_honesty is called
-    Then for each of the six token classes it generates a token with the provider's test_token_generator and asserts the outcome, returning an auth_honesty failure when the provider accepts a malformed token at the recognizer, rejects a valid one, or does not fault correctly for a class
-    And a malformed token must be rejected at the provider's actor_recognizer before resolve_actor; a valid token must resolve to ok(actor); every other class must fault with the expected HTTP status compute_expected_status derives
-    And it returns one failure per class that behaved wrongly, empty when sound; it performs no I/O of its own
+    Then it returns what run_auth_honesty_check returns for the same two arguments
+    And context {} is accepted and a call without context is refused
 
+  # hd: python/honest-test/honest-test.hd::compute_expected_status
   Scenario: compute_expected_status maps one token class to its expected HTTP status
-    Given token_class: TokenClass and fault_mapping: dict<str, int>
+    Given token_class: TokenClass and expected_status_override: dict<str, int>
     When compute_expected_status is called
-    Then it returns the expected status: 401 for revoked, expired, missing and forged (an unauthenticated fault), 400 or the provider's preferred status for malformed (rejected at the recognizer), and the ok path for valid carries no error status
-    And the provider may override the default through fault_mapping
-    And it reads no world and returns pure data
+    Then malformed is 401 and revoked, expired, missing and forged are the override entry or 401
 
   Scenario: check_gate_honesty rejects a gate with no proof or an unbound proof
     Given gates: list<Gate>
@@ -1197,3 +1208,23 @@ Feature: honest-test — generated, one scenario per function (61 total)
     When the host runs honest-test on that directory
     Then the process exits successfully
     And its diagnostic stream is empty
+
+  # hd: python/honest-test/honest-test-gate.hd::_gate_findings
+  Scenario: _gate_findings rejects a missing or unbound gate proof
+    Then checks one gate for a supplied proof binding the specific failure.
+
+  # hd: python/honest-test/honest-test.hd::_call_is_rebind
+  Scenario: _call_is_rebind recognizes test-time patch calls
+    Then distinguishes monkeypatch writes, setattr or delattr, and patch calls from ordinary call heads.
+
+  # hd: python/honest-test/honest-test.hd::_is_rebind_call
+  Scenario: _is_rebind_call reads call targets in a test body
+    Then reads the call head if present and applies the rebind verdict.
+
+  # hd: python/honest-test/honest-test.hd::_is_attr_assignment
+  Scenario: _is_attr_assignment detects assignment to a call target attribute
+    Then recognizes when the left side of an assignment names an attribute.
+
+  # hd: python/honest-test/honest-test.hd::_rebind_rejection
+  Scenario: _rebind_rejection reports the offending syntax location
+    Then builds the rejection using the offending syntax location reported by line_col.

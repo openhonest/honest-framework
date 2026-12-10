@@ -2,11 +2,13 @@ module honest-design-result
   layer tooling
   note "The public result constructors used by the declaration reader and its callers."
   type Fault = {
+    is_err: bool
     code: str
     message: str
     category: str
+    results: list<any>
     detail: dict<str, str>
-  } note "a failure on its way back to a caller: a code, a message, a category, and the detail that names what it refused"
+  } note "a failure on its way back to a caller: the reserved is_err tag, a code, a message, a category, and the detail that names what it refused"
 
   type Result = {
     ok: any
@@ -15,7 +17,7 @@ module honest-design-result
 
   fn ok : (value: any) -> Result note "wraps a value as a success"
   fn err : (failure: Fault) -> Result note "wraps a fault as a failure"
-  fn fault : (code: str, message: str, category: str, detail: dict<str, str>) -> Fault note "builds a fault as data, never raised: a code, a message, whether the client or the server is at fault, and the detail that names what went wrong"
+  fn fault : (code: str, message: str, category: str, detail: dict<str, str>) -> Fault note "builds a fault as data, never raised: is_err set to true by the constructor and not accepted from the caller, a code, a message, whether the client or the server is at fault, and the detail that names what went wrong" note "results is an empty list, written by the constructor, so the record has the six fields of honest-type 13.2."
   entry "export honest_design" -> ok
   entry "export honest_design" -> err
   entry "export honest_design" -> fault

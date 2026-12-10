@@ -1277,6 +1277,8 @@ The Fault does not carry the failing link and the input as top-level fields. Ins
 
 A `Fault` always carries `category`. It is not optional. A fault without a category is itself a server error.
 
+A module may declare a `Fault` that adds required fields to this schema. The six fields above keep their names and meanings. An `AuthFault` adds `auth_category` (`honest-auth-architecture.md` §2).
+
 ### 13.3 Fault Code Registry
 
 All framework-defined fault codes, their category, and their HTTP mapping:
@@ -1319,6 +1321,10 @@ FUNCTION catch_at_boundary(handler, fault_to_output):
             result ← handler(input)
 
             WHEN is_fault(result):
+                // code and category are checked before the code table. Phase 1 tests each for absence only.
+                IF result has no code OR result has no category:
+                    RETURN server_default(result)    // malformed fault: the record goes out as it came in
+
                 output ← fault_to_output.get(result.code,
                     server_default IF result.category = "server"
                     ELSE client_default)
@@ -1333,6 +1339,17 @@ FUNCTION catch_at_boundary(handler, fault_to_output):
                 category = "server",
             ))
 ```
+
+**A malformed fault.** A fault with no `code` has broken the schema of 13.2, in both phases below and whatever its `category`. The boundary renders it with `server_default`, and invents no `code` for it. The final contract is also that a fault whose `category` is absent, or is a value other than `"client"` or `"server"`, has broken the schema of 13.2. The boundary renders it with `server_default` without consulting `fault_to_output`. `server_default` receives the record the handler returned, and the boundary adds no field to it. This is a rendering rule. It gives no producer a default `category`.
+
+The contract arrives in two phases.
+
+| Phase | Goes to `server_default` without consulting the table | Still routed through the table |
+|---|---|---|
+| 1, in force | a fault with no `code`, or with no `category` | a fault with a `code` and any `category`, including a legacy word |
+| 2, pending | a fault with no `code`, with no `category`, or with a value other than `"client"` or `"server"` | a fault with a `code` whose `category` is `"client"` or `"server"` |
+
+Phase 1 is temporary compatibility. Some modules write other words into `category`, such as `unauthenticated`, `refused` and `conflict`, and an application may list their codes. In phase 1 a listed code keeps its output, and an unlisted one goes to `server_default` as before. Phase 2 starts only after every such producer has moved those words out of `category`.
 
 `fault_to_output` is a lookup table. Its values are output functions, not HTTP status codes. The HTTP layer supplies HTTP-specific output functions. The CLI layer supplies CLI-specific ones. The pattern is reused unchanged.
 

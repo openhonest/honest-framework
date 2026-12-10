@@ -213,3 +213,35 @@ Feature: honest-render — Rendering contracts
     And it sets the reserved is_err tag true and returns the Fault, carried by the return as a bare union arm and recognized by is_fault, never raised and never wrapped in an ok/err envelope
     And a passed-through honest-design read_hd fault is not built here; it keeps its own fields
     And it is pure: it reads no world
+
+  # hd: python/honest-render/honest-render.hd::read_ir
+  Scenario: read_ir passes honest-design's tagged fault through unchanged
+    Given source: str is malformed .hd text
+    When read_ir is called, and render_file is called on a file holding the same text
+    Then both return the bare record honest-design's read_hd put under err, unchanged and carrying is_err set to true
+    And render_file writes no document
+
+  # hd: python/honest-render/honest-render.hd::render_fault
+  Scenario: render_fault builds the record with an empty results list
+    Given a code, a category, a message and a detail
+    When render_fault is called
+    Then the record has exactly is_err, code, category, message, results and detail
+    And results is an empty list
+
+  # hd: python/honest-render/honest-render.hd::read_ir
+  Scenario: read_ir builds not_single_module with an empty results list
+    Given a document with zero modules or two
+    When read_ir is called
+    Then the not_single_module fault has an empty results list
+
+  # hd: python/honest-render/honest-render.hd::_render_and_write
+  Scenario: _render_and_write keeps the write outcome for a valid module
+    Then builds the diagram and Markdown, then writes to the requested output captured by render_declaration.
+
+  # hd: python/honest-render/honest-render.hd::_after_read_ir
+  Scenario: _after_read_ir preserves a Fault from the IR reader
+    Then propagates read_ir faults unchanged or forwards the single module to the render-and-write phase.
+
+  # hd: python/honest-render/honest-render.hd::_after_read_source
+  Scenario: _after_read_source reports a failed source read without rendering
+    Then turns a failed file read into file_unreadable or continues into the IR reader with the returned source.

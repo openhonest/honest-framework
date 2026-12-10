@@ -7,6 +7,7 @@ by value-check.py.
   uv run --package honest-design python honest-design/conformance/run_conformance.py
 """
 
+import importlib
 import json
 import sys
 from pathlib import Path
@@ -51,10 +52,28 @@ def run(suite_path):
     return 0 if failed == 0 else 1
 
 
+_PROBES = ("probe_fault_tagged", "probe_read_hd_tagged_envelope", "probe_validate_tagged_faults", "probe_fault_results")
+
+
+def run_probes():
+    failed = 0
+    for name in _PROBES:
+        try:
+            failures = getattr(importlib.import_module(name), name)()
+        except Exception as exc:  # a probe that raises fails itself and the rest still run
+            failures = [f"raised {type(exc).__name__}: {exc}"]
+        failed += bool(failures)
+        for failure in failures:
+            print(f"FAIL {name}: {failure}")
+    print(f"probes: {len(_PROBES) - failed} passed, {failed} failed, {len(_PROBES)} total")
+    return 0 if failed == 0 else 1
+
+
 if __name__ == "__main__":
     import laws_hd
 
     default = str(Path(__file__).parent / "suite.json")
     suite_status = run(sys.argv[1] if len(sys.argv) > 1 else default)
     laws_status = laws_hd.run()
-    raise SystemExit(suite_status or laws_status)
+    probe_status = run_probes()
+    raise SystemExit(suite_status or laws_status or probe_status)

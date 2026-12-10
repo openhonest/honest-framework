@@ -30,10 +30,18 @@ _REJECTION_CATEGORY = {
 }
 
 
+# inherits: hd=python/honest-type/honest-type.hd::catch_at_boundary -> feature=specs/features/honest-type.feature::catch_at_boundary sends a fault with no category and an unlisted code to the server default -> test=python/honest-type/conformance/probe_catch_at_boundary_uncategorized_unlisted.py::probe_catch_at_boundary_uncategorized_unlisted
+# inherits: hd=python/honest-type/honest-type.hd::catch_at_boundary -> feature=specs/features/honest-type.feature::catch_at_boundary sends a fault with no category to the server default even when its code is listed -> test=python/honest-type/conformance/probe_catch_at_boundary_uncategorized_listed.py::probe_catch_at_boundary_uncategorized_listed
+# inherits: hd=python/honest-type/honest-type.hd::catch_at_boundary -> feature=specs/features/honest-type.feature::catch_at_boundary keeps the routes of a fault that carries a category -> test=python/honest-type/conformance/probe_catch_at_boundary_categorized_routes.py::probe_catch_at_boundary_categorized_routes
+# inherits: hd=python/honest-type/honest-type.hd::catch_at_boundary -> feature=specs/features/honest-type.feature::catch_at_boundary keeps the routes of a legacy category until its producer migrates -> test=python/honest-type/conformance/probe_catch_at_boundary_legacy_category.py::probe_catch_at_boundary_legacy_category
+# inherits: hd=python/honest-type/honest-type.hd::catch_at_boundary -> feature=specs/features/honest-type.feature::catch_at_boundary sends a fault with no code to the server default -> test=python/honest-type/conformance/probe_catch_at_boundary_missing_code.py::probe_catch_at_boundary_missing_code
+# hd: catch_at_boundary
 def catch_at_boundary(handler, fault_to_output, success_output, server_default, client_default):
-    """Wrap a handler (section 13.4): on a value, render success; on a Fault, render via the
-    fault_to_output table, falling back to the category default; on an unhandled exception,
-    render a server fault. The wrapper holds no conditional logic beyond the Fault recognizer —
+    """Wrap a handler (section 13.4): on a value, render success; on a Fault that carries a
+    code and a category, render via the fault_to_output table, falling back to the category default; on a
+    Fault missing either one, render that same record with server_default without consulting the
+    table; on an unhandled exception, render a server fault. Migration phase 1: a present legacy
+    category still routes through the table until its producer migrates. The wrapper holds no conditional logic beyond the Fault recognizer —
     routing is a lookup."""
 
     def wrapped(value):
@@ -43,10 +51,14 @@ def catch_at_boundary(handler, fault_to_output, success_output, server_default, 
             return server_default(fault("unhandled_exception", str(exc), "server", [], {}))
         return _pick(
             is_fault(result),
-            lambda: _read_or(
-                fault_to_output,
-                result["code"],
-                _read_or({"server": server_default, "client": client_default}, result["category"], server_default),
+            lambda: _pick(
+                "code" in result and "category" in result,
+                lambda: _read_or(
+                    fault_to_output,
+                    result["code"],
+                    _read_or({"client": client_default}, result["category"], server_default),
+                ),
+                lambda: server_default,
             )(result),
             lambda: success_output(result),
         )

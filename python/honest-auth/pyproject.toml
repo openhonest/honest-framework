@@ -1,9 +1,9 @@
 [project]
 name = "honest-auth"
-version = "0.1.0"
+version = "0.2.0"
 description = "The authentication interface: the AuthProvider contract, a value registry, and the boundary dispatch. Identity is validated at the boundary and passed inward as data."
 requires-python = ">=3.11"
-dependencies = ["honest-type"]
+dependencies = ["honest-type>=0.2.0"]
 
 [tool.uv.sources]
 honest-type = { workspace = true }

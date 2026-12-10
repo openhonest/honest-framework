@@ -14,7 +14,9 @@ The framework deliberately ships no default provider (spec section 3.2) — a we
 ## What is already done for you
 
 - `actor_recognizer` — the JWT wire-format check (three base64url segments). All four are JWT-based.
-- `fault_mapping` — the standard `{unauthenticated: 401, forbidden: 403, conflict: 409}`.
+- `fault_mapping` — keyed by `auth_category`: `unauthenticated`, `expired`, `revoked` and `forged` at 401, `forbidden` at 403, `conflict` at 409.
+- `actor_contract` — accepts a record with a non-empty text `id`. Change it with your actor's shape.
+- `expected_status_override` — empty.
 - `name` and the provider value's shape.
 
 ## What you complete
@@ -28,7 +30,7 @@ Run the framework's acceptance check against your completed provider:
 
 ```python
 from honest_auth import authentication_honesty
-result = authentication_honesty(your_provider, context)   # ok(provider) when every token class is honest
+result = authentication_honesty(your_provider, context)   # the provider itself when every token class is honest
 ```
 
-Until `resolve_actor` is wired, this fails on the `valid` class — the honest signal that the template is still a template. The URLs and claim names above are the stable patterns; confirm them against each provider's current documentation before you ship.
+Until `resolve_actor` and `test_token_generator` are wired, this fails on the `valid`, `revoked`, `expired` and `forged` classes — the honest signal that the template is still a template. The URLs and claim names above are the stable patterns; confirm them against each provider's current documentation before you ship.

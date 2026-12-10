@@ -1,5 +1,5 @@
 # scenario: check_gate_honesty rejects a gate with no proof or an unbound proof
-# inherits: hd=python/honest-test/honest-test-pure.hd::check_gate_honesty -> feature=specs/features/honest-test.feature::check_gate_honesty rejects a gate with no proof or an unbound proof
+# inherits: hd=python/honest-test/honest-test-gate.hd::check_gate_honesty -> feature=specs/features/honest-test.feature::check_gate_honesty rejects a gate with no proof or an unbound proof
 """honest-test conformance: check_gate_honesty rejects a gate with no proof or an unbound proof.
 
 Spec section 4.9, feature "check_gate_honesty rejects a gate with no proof or an unbound

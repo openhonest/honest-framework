@@ -113,7 +113,7 @@ def _probe_size_faults():
     if "err" not in size("module m\n  fn broken : ("):
         bad.append("size on a malformed .hd should be an err Result")
     empty = size("# a comment, no module\n")
-    if empty != {"err": {"code": "no_module", "message": "the .hd declares no module", "category": "client", "detail": {}}}:
+    if empty != {"err": {"is_err": True, "code": "no_module", "message": "the .hd declares no module", "category": "client", "results": [], "detail": {}}}:
         bad.append(f"size on a module-less .hd should fault no_module exactly: {empty}")
     return bad
 

@@ -45,11 +45,14 @@ class Fault(TypedDict):
     honest-type's is_fault and never raised and never wrapped in an ok/err envelope. is_err is the
     reserved boolean tag, always true, the mark is_fault reads to tell the fault arm from the value
     arm. code is the specific reason (emit_failed, empty_required_field). message is the human
-    sentence naming what went wrong and what to do instead. detail is the structured context."""
+    sentence naming what went wrong and what to do instead. category is server for every observe code
+    and results is empty (honest-type section 13.2). detail is the structured context."""
 
     is_err: bool
     code: str
     message: str
+    category: str
+    results: list
     detail: dict[str, Any]
 
 
@@ -64,8 +67,11 @@ class WriteOutcome(TypedDict):
     detail: str
 
 
+# inherits: hd=python/honest-observe/honest-observe.hd::observe_fault -> feature=specs/features/honest-observe.feature::observe_fault builds a six-field server fault -> test=python/honest-observe/conformance/laws_observe_fault_shape.py::probe_observe_fault_shape
+# hd: observe_fault
 def observe_fault(code: str, message: str, detail: dict) -> Fault:
     """Build one observe Fault record from its parts -- the single place honest-observe assembles a
     fault. It sets is_err true and returns the Fault, carried by the return as a bare union arm and
     recognized by is_fault, never raised and never wrapped in an envelope. Pure: it reads no world."""
-    return {"is_err": True, "code": code, "message": message, "detail": detail}
+    return {"is_err": True, "code": code, "message": message, "category": "server",
+            "results": [], "detail": detail}
