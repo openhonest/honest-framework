@@ -1054,6 +1054,8 @@ For `hexdigest()`, resolve the receiver to a hash object created by an imported 
 
 **Other languages (Ruby, Go):** no watch list is published for them yet. The Python and JavaScript lists are the declared data in `python/honest-check/src/honest_check/watchlists.py`; an implementation for another language would publish its list the same way, and must cover every entry for its declared language.
 
+**Module-level mutable values.** An annotation without an initializer supplies no value for this check. If a later assignment binds the name, check the assigned value normally.
+
 **What is NOT in the watch list:** pure computation, data-structure construction and access on immutable types, module-level constants bound to immutable values, function definitions. These do not trigger HC008.
 
 **What global reads ARE flagged:** any read of a module-level `list`, `dict`, `set`, or other mutable container; any read of a module-level variable that is not `Final` / `const` / frozen. Reads of module-level function definitions and frozen constants (tuples, frozensets, `dataclasses.frozen=True`) are not flagged.

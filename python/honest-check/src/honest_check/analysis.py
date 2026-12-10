@@ -41,7 +41,7 @@ def _left_identifier(assignment):
     left = _field(assignment, "left")
     return choose(left is not None and left.type == "identifier", left, None)
 
-
+# inherits: hd=python/honest-check/honest-check.hd::module_mutable_globals -> feature=specs/features/honest-check.feature::module_mutable_globals skips a bare annotation and checks a later assignment normally -> test=python/honest-check/conformance/probe_module_mutable_globals_annotation.py::probe_module_mutable_globals_annotation
 def module_mutable_globals(ctx):
     """The module-level names bound to a not-provably-immutable value — the impure
     globals (§5.4, §HC008). Imported and def/class names are never assignment
@@ -53,8 +53,8 @@ def module_mutable_globals(ctx):
         map(_first_child, expressions),
     )
     mutable = filter(
-        lambda a: _left_identifier(a) is not None
-        and not is_immutable_value(_field(a, "right")),
+        lambda a: _left_identifier(a) is not None and (right := _field(a, "right")) is not None
+        and not is_immutable_value(right),
         assignments,
     )
     return set(map(lambda a: _left_identifier(a).text.decode("utf-8"), mutable))

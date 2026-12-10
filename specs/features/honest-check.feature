@@ -1076,6 +1076,12 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     When module_mutable_globals is called
     Then it returns the module-level names bound to a mutable (or not provably immutable) value, the globals a read of which makes a link impure; a name bound to an immutable value and an imported or def/class name are not included (HC008)
 
+  # hd: python/honest-check/honest-check.hd::module_mutable_globals
+  Scenario: module_mutable_globals skips a bare annotation and checks a later assignment normally
+    Given a Python module with names annotated with or without initializers
+    When the checker evaluates mutable globals for HC008
+    Then it skips declarations without values and classifies annotated initializers and later assignments normally
+
   # hd: python/honest-check/honest-check.hd::param_names
   Scenario: param_names
     Given param: Node
