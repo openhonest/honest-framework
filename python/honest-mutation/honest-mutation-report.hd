@@ -145,6 +145,7 @@ module honest-mutation-report
   } note "What the host holds between the two doors. When request.fault is present the request is invalid: fault holds that same Fault, frozen is NOTHING and the host stops before any suite. Any other fault here is an input fault of a valid request. It does not stop the gate. It makes the final status the report failure status."
 
   type ObservedChange = {
+    shared_run: int | Absent
     unit: str
     change_kind: str
     span: ByteSpan | NOTHING
@@ -192,7 +193,7 @@ module honest-mutation-report
     approval: Approval | NOTHING
     shared_run: int | NOTHING
     law: str | NOTHING
-  } note "law is optional in the file (section 9.7.5): absent decodes as NOTHING, and no matching or comparison reads it. format_minor is one higher than before this field. One inventory line. shared_run is NOTHING while the host runs each change on its own."
+  } note "law is optional in the file (section 9.7.5): absent decodes as NOTHING, and no matching or comparison reads it. format_minor is one higher than before this field. One inventory line. shared_run names the first raw position when multiple entries share one scheduled edit, or is NOTHING otherwise."
 
   type UnitRef = {
     path: str

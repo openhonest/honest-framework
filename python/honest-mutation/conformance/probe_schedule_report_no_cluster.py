@@ -160,6 +160,9 @@ def inject(name, spec):
             log({"event": "injected", "name": name})
             raise {"RuntimeError": RuntimeError, "KeyboardInterrupt": KeyboardInterrupt}[spec["error"]]("injected")
         value = real(*args)
+        if spec["do"] == "duplicate_first_candidate" and value:
+            first = value[0]
+            return [first, {**first, "change_kind": "synthetic_second_operator"}]
         if spec["do"] == "false" and len(seen) == spec["nth"]:
             log({"event": "injected", "name": name})
             return False

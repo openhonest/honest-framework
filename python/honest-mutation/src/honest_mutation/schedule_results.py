@@ -128,6 +128,7 @@ def bind_addresses(laws, held, directory):
 # inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory keeps every generated change and makes jobs for those that can run -> test=python/honest-mutation/conformance/probe_build_inventory_every_change.py::probe_build_inventory_every_change
 # inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory keeps a change listed twice as two candidates that repeat a located identity -> test=python/honest-mutation/conformance/probe_build_inventory_listed_twice.py::probe_build_inventory_listed_twice
 # inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory keeps a change whose location has no node as a candidate with no job -> test=python/honest-mutation/conformance/probe_build_inventory_unknown_site.py::probe_build_inventory_unknown_site
+# inherits: hd=python/honest-mutation/honest-mutation.hd::build_inventory -> feature=specs/features/honest-mutation.feature::build_inventory shares execution for verified physical edits while retaining all candidate labels -> test=python/honest-mutation/conformance/probe_build_inventory_exact_groups.py::probe_build_inventory_exact_groups
 # hd: build_inventory
 def build_inventory(sources, parsed):
     candidates, jobs = [], []
@@ -137,6 +138,7 @@ def build_inventory(sources, parsed):
         for node in walk(parsed["trees"][unit].root_node):
             spans.setdefault(f"{node.start_point}-{node.end_point}", []).append(node)
         data = source["text"].encode("utf-8")
+        leaders = {}
         for change in parsed["changes"][unit]:
             location, original, replacement = change["location"], change["original"], change["replacement"]
             match location in spans:
@@ -151,13 +153,37 @@ def build_inventory(sources, parsed):
                 case []:
                     span = None
             splice = splice_outcome(replacement == original, location in spans, span is not None)
+            label = f"{unit}:{change['change_kind']} {original}->{replacement}@{location}"
+            position = len(candidates)
+            candidate = new_candidate(unit, change["change_kind"], location, original, replacement, label, span, splice)
             match splice:
                 case None:
-                    changed = data[:span["start_byte"]] + replacement.encode("utf-8") + data[span["end_byte"]:]
-                    jobs.append({"position": len(candidates), "fqmn": source["fqmn"], "path": source["path"], "source": changed.decode("utf-8")})
-            label = f"{unit}:{change['change_kind']} {original}->{replacement}@{location}"
-            candidates.append(new_candidate(unit, change["change_kind"], location, original, replacement, label, span, splice))
+                    start, end = span["start_byte"], span["end_byte"]
+                    key = (start, end, original, replacement)
+                    match key in leaders:
+                        case True:
+                            leader = leaders[key]
+                            candidates[leader]["shared_run"] = leader
+                            candidate["shared_run"] = leader
+                        case False:
+                            leaders[key] = position
+                            changed = data[:start] + replacement.encode("utf-8") + data[end:]
+                            jobs.append({"position": position, "fqmn": source["fqmn"], "path": source["path"], "source": changed.decode("utf-8")})
+            candidates.append(candidate)
     return {"candidates": candidates, "jobs": jobs, "unparsed": parsed["unparsed"]}
+
+
+# inherits: hd=python/honest-mutation/honest-mutation.hd::share_results -> feature=specs/features/honest-mutation.feature::share_results copies the first observation only to siblings in the group -> test=python/honest-mutation/conformance/probe_share_results.py::probe_share_results
+# hd: share_results
+def share_results(inventory, results):
+    expanded = dict(results)
+    for position, candidate in enumerate(inventory["candidates"]):
+        match candidate:
+            case {"shared_run": leader}:
+                match leader in results:
+                    case True:
+                        expanded[position] = results[leader]
+    return expanded
 
 
 # inherits: hd=python/honest-mutation/honest-mutation.hd::start_schedule -> feature=specs/features/honest-mutation.feature::start_schedule is done at once with no jobs -> test=python/honest-mutation/conformance/probe_start_schedule_no_jobs.py::probe_start_schedule_no_jobs
@@ -376,6 +402,12 @@ def print_module(module, baseline, tally, inventory, reasons, stopped):
             messages += [("stderr", f"{name} the conformance suite does not pass on the unmutated source; adequacy is undefined until it is green (fix the suite first).")]
         case "survived":
             messages.append(("stdout", f"{name} {tally['caught']} caught, {tally['set_aside']} set aside, {len(tally['undeclared'])} undeclared, {len(tally['undecided'])} undecided of {tally['total']} mutants"))
+            match inventory:
+                case {"jobs": jobs, "candidates": candidates}:
+                    raw = sum(candidate["splice"] is None for candidate in candidates)
+                    match raw != len(jobs):
+                        case True:
+                            messages.append(("stdout", f"{name} {raw} runnable candidate labels, {len(jobs)} unique scheduled edits"))
             messages.extend(("stdout", f"  SURVIVED  {line}") for line in tally["undeclared"])
             for entry in tally["undecided"]:
                 standing = {True: "declared", False: "UNDECLARED — this is what fails the gate"}[entry["excused"]]

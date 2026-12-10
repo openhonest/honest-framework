@@ -33,6 +33,7 @@ module honest-mutation-capture
   } note "One observation of section 9.7.5 with its cause."
 
   type Candidate = {
+    shared_run: int | Absent
     unit: str
     change_kind: str
     location: str | NOTHING

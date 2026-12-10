@@ -406,7 +406,7 @@ def build_entries(frozen, changes):
                 for definition in sorted(around, key=lambda item: item["span"]["end_byte"] - item["span"]["start_byte"])[:1]:
                     base = definition["span"]["start_byte"]
                     anchor = {"definition_sha256": definition["sha256"], "span": {"start_byte": start - base, "end_byte": end - base}}
-        entries.append({"identity": identity, "anchor": anchor, "observation": change["observation"], "cause": change["cause"], "approval": None, "shared_run": None, "law": change["law"]})
+        entries.append({"identity": identity, "anchor": anchor, "observation": change["observation"], "cause": change["cause"], "approval": None, "shared_run": change.get("shared_run"), "law": change["law"]})
     return entries
 
 

@@ -119,7 +119,11 @@ def capture_change(candidate, outcome, law):
             named = law
         case _:
             named = None
-    return {"unit": candidate["unit"], "change_kind": candidate["change_kind"], "span": candidate["span"], "location": candidate["location"], "original": candidate["original"], "replacement": candidate["replacement"], "label": candidate["label"], "observation": seen["observation"], "cause": seen["cause"], "law": named}
+    captured = {"unit": candidate["unit"], "change_kind": candidate["change_kind"], "span": candidate["span"], "location": candidate["location"], "original": candidate["original"], "replacement": candidate["replacement"], "label": candidate["label"], "observation": seen["observation"], "cause": seen["cause"], "law": named}
+    match candidate:
+        case {"shared_run": leader}:
+            captured["shared_run"] = leader
+    return captured
 
 
 # inherits: hd=python/honest-mutation/honest-mutation-capture.hd::capture_run -> feature=specs/features/honest-mutation.feature::capture_run keeps one entry per candidate by position -> test=python/honest-mutation/conformance/probe_capture_run_by_position.py::probe_capture_run_by_position

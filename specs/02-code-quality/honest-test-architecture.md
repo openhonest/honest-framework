@@ -1030,6 +1030,16 @@ A dictionary literal contributes one key replacement in each direction for unequ
 
 Within one parsed source revision, omit identity edits and group identical spans and original and replacement bytes into one candidate. Retain the first operator as the compatibility label and attach all contributing operator kinds when they differ. Identical edits at different spans remain separate. Candidate grouping makes no approval decision. The generator retains the contributing kinds on the candidate. The unchanged standalone report format publishes the primary kind.
 
+The mutation gate may receive more than one raw candidate for an already verified physical edit.
+Within the same file snapshot, exact byte range, original, and replacement, it schedules only the
+first such candidate. Equal replacement bytes at another range, in another file, or with a different
+original do not share a run. The unchanged suite still precedes any edit execution. A refused splice
+never joins an executable group. Each original label keeps its own observation, bound or fault
+reason, caught law, and independently reviewed approval. A repeated located identity still fails
+the existing gate even when it shares an execution. When counts differ the passing-baseline human
+output gives the number of runnable candidate labels and the number of distinct scheduled edits
+separately. The standard adequacy tally continues to count raw candidate labels.
+
 Each change is a `Mutant`: the `location` in the source (the tree-sitter node's span), the `change_kind` naming which row of the table applied, the `original` text, and the `replacement` text. Running a mutant against the suite yields one result from a closed set: `caught` (at least one case failed), `survived` (the completed observation matches the baseline, pending independent disposition), or `undecided` (the run hit a time, memory or storage bound, or a harness fault, and produced no verdict). A `set_aside` or `undecided` mutant carries its reason, or the bound or fault that stopped it, so every judgment stands on the record by name.
 
 For each module, honest-test parses the source with tree-sitter, makes one such change at a time, and runs the module's conformance suite against the changed source. A change is **caught** when at least one case fails; the gate requires every change to be caught. This is measured only against a suite that **already passes on the unchanged source** — a suite failing for any other reason registers every change as caught and proves nothing. A change that cannot alter the result is **set aside** — but only when that is *demonstrated* (the change leaves the suite's observed output identical), never merely asserted, since an unjustified set-aside re-creates the self-checking gap this measure exists to close. Such changes are not rare; they fall into a few recurring kinds — a guard on a value the parser always supplies (a tree-sitter field that is never absent on a well-formed node), a trailing return that falls through to the same value, a constant shifted in a way that preserves order, an unreachable fallback, two operations reordered that commute — each listed by name with its reason, never left to pass unnoticed. The count of changes caught (plus those set aside) must equal the total, enforced as a gate alongside coverage. A change that passes every test is the one thing coverage cannot report: the line ran, but no test would fail if it were wrong.
@@ -1210,7 +1220,7 @@ Apart from a required artifact, a value the harness cannot determine is recorded
 
 #### 9.7.5 Inventory
 
-The report lists each change the generator produces for the units in scope that can be parsed. The list is fixed before the first change is judged. A change that was never applied or never run stays in the list. When several generated changes produce the same changed bytes and share one run, each keeps its own entry and the entries name the shared run.
+The report lists each change the generator produces for the units in scope that can be parsed. The list is fixed before the first change is judged. A change that was never applied or never run stays in the list. When several generated changes produce the same changed bytes and share one run, each keeps its own entry. Each member, including the first, names the shared run by the zero-based position of its first candidate in the raw inventory. An entry outside a group carries `null`. This identifier names planned work even when the unchanged suite did not pass.
 
 The observation of an entry comes from the job that ran its change (§9.6), or from the shared run that the entry names. Each entry records one observation from this closed set:
 

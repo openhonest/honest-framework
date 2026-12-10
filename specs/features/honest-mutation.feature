@@ -3760,3 +3760,20 @@ Feature: honest-mutation, the mutation gate harness
   Scenario: run_suite distinguishes the Honest Test cleanup marker from ordinary suite errors
     Then Honest Test exit 86 yields an undecided harness fault
     And ordinary OSError and another suite's exit 86 remain caught
+
+  Scenario: build_inventory shares execution for verified physical edits while retaining all candidate labels
+    Given duplicate labels for one verified edit and distinct ranges, files and replacements
+    When build_inventory enumerates jobs
+    Then the first label in each exact physical group owns its sole job
+    And each member retains its original label and shared run position
+
+  Scenario: share_results copies the first observation only to siblings in the group
+    Given two raw labels for one job and candidates without a job result
+    When share_results expands that job's results
+    Then the sibling labels carry the same observation, reason or law
+    And absence of a result does not supply a verdict
+
+  Scenario: schedule_report dispatches one job for two verified labels and records both observations
+    Given an inert selector whose generator produces two labels for one physical edit
+    When schedule_report executes the unchanged suite and the edit
+    Then there is one edit submission and both evidence entries name the same shared run

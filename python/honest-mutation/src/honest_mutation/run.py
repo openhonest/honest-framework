@@ -90,6 +90,7 @@ from .schedule_results import (
     print_record_fault,
     print_repeat,
     print_replication_refusal,
+    share_results,
     start_schedule,
     tally_gate,
 )
@@ -199,6 +200,7 @@ def run_report(argv, root, bounds, workers):
 # inherits: hd=python/honest-mutation/honest-mutation.hd::schedule_report -> feature=specs/features/honest-mutation.feature::schedule_report prints the closing line once after the module and before the session ends -> test=python/honest-mutation/conformance/probe_schedule_report_prints_the_closing_line_once.py::probe_schedule_report_prints_the_closing_line_once
 # inherits: hd=python/honest-mutation/honest-mutation.hd::schedule_report -> feature=specs/features/honest-mutation.feature::schedule_report prints no repeat diagnostic for a module without a repeated identity -> test=python/honest-mutation/conformance/probe_schedule_report_prints_no_repeat_diagnostic_without_a_repeated_identity.py::probe_schedule_report_prints_no_repeat_diagnostic_without_a_repeated_identity
 # inherits: hd=python/honest-mutation/honest-mutation.hd::schedule_report -> feature=specs/features/honest-mutation.feature::schedule_report prints the closing advice once for a run with a survivor -> test=python/honest-mutation/conformance/probe_schedule_report_prints_the_closing_advice_once_for_a_survivor.py::probe_schedule_report_prints_the_closing_advice_once_for_a_survivor
+# inherits: hd=python/honest-mutation/honest-mutation.hd::schedule_report -> feature=specs/features/honest-mutation.feature::schedule_report dispatches one job for two verified labels and records both observations -> test=python/honest-mutation/conformance/probe_schedule_report_shared_edits.py::probe_schedule_report_shared_edits
 # hd: schedule_report
 def schedule_report(argv, root, bounds, workers, search_path, server_program, run_parent):
     session = open_session(argv, root, bounds)
@@ -481,7 +483,9 @@ def schedule_report(argv, root, bounds, workers, search_path, server_program, ru
                                 case True:
                                     reasons = {-1: f"the unmutated source did not finish within {bounds['deadline_seconds']}s"}
                         case ("changes", _):
-                            outcomes, reasons, laws = reaped["outcomes"], reaped["reasons"], schedule["laws"]
+                            outcomes = share_results(inventory, reaped["outcomes"])
+                            reasons = share_results(inventory, reaped["reasons"])
+                            laws = share_results(inventory, schedule["laws"])
                 match halted:
                     case True:
                         break
