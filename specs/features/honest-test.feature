@@ -964,6 +964,7 @@ Feature: honest-test — generated, one scenario per function (61 total)
 
   Scenario: _observe_mutation_child drains the streams and records either completion, deadline, or sampled memory evidence
     Then drains the streams and records either completion, deadline, or sampled memory evidence.
+    And a sampler Fault observed before the deadline is returned unchanged.
 
   Scenario: _stop_mutation_group stops the group if present and waits for the source process
     Then stops the group if present and waits for the source process.

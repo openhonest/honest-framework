@@ -12,6 +12,8 @@ import subprocess
 import sys
 import time
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from honest_test import run_mutant_suite
 from honest_test import io_boundary as boundary
@@ -129,9 +131,25 @@ def probe_sampler_errors_and_deadline():
     ):
         failures.append(f"sampler timeout must explicitly refuse preflight: {preflight!r}")
 
+    # Check fault propagation independently of the operating system's scheduling.
+    fault = boundary._unbounded_child("Could not sample process-group memory: inert sampler failure")
+    ticks = iter((0.0, 0.005))
+    clock = SimpleNamespace(monotonic=lambda: next(ticks))
+    child = boundary._start_mutation_child("from signal import pause; pause()")
+    with child:
+        try:
+            with patch.object(boundary, "time", clock), patch.object(boundary, "_sample_group_rss", return_value=fault):
+                observed = boundary._observe_mutation_child(
+                    child, memory_limit_bytes=536870912, capture_limit_bytes=64,
+                    sample_interval_seconds=0.005, deadline_seconds=0.5,
+                )
+        finally:
+            boundary._stop_mutation_group(child)
+    if observed != fault:
+        failures.append(f"a failed live sample must return its processing Fault: {observed!r}")
+
     for program, interval, deadline, expected in (
         (stalled, 0.005, 0.12, {"output": "", "completed": False}),
-        ("exit 7", 0.005, 0.5, "unbounded_child"),
         ("exit 7", 0.25, 0.07, {"output": "", "completed": False}),
     ):
         with _sampler(program):
@@ -145,11 +163,7 @@ def probe_sampler_errors_and_deadline():
                     )
                 finally:
                     boundary._stop_mutation_group(child)
-        if isinstance(expected, str):
-            if (observed.get("code") != expected
-                    or not observed.get("message", "").startswith("Could not sample process-group memory:")):
-                failures.append(f"a failed live sample must return its processing Fault: {observed!r}")
-        elif observed != expected or time.monotonic() - started > 0.7:
+        if observed != expected or time.monotonic() - started > 0.7:
             failures.append(f"deadline must promptly produce the legacy incomplete observation: {observed!r}")
 
     with _sampler(f"printf '%s 1024\\n' {os.getpgrp()}; exit 7"):
