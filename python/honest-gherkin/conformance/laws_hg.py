@@ -7,9 +7,11 @@ returns a list of failures; run() aggregates.
 
 import io
 import re
+import runpy
+import sys
 import sys
 import tempfile
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from honest_gherkin import (
@@ -26,12 +28,13 @@ from honest_gherkin import (
 from honest_gherkin.cli import (
     _discover_features,
     _load_steps,
+    _now_ms,
     main,
     print_report,
     read_feature_source,
     run_cli,
 )
-from honest_gherkin.run import _classify_exception, _now_ms, run_feature
+from honest_gherkin.run import _classify_exception, run_feature
 
 
 def _step(text):
@@ -484,6 +487,112 @@ def _probe_io():
     return bad
 
 
+def _probe_entry_point():
+    from unittest.mock import patch
+
+    from honest_gherkin.cli import entry_point
+
+    sample = str(Path(__file__).parent / "_sample.feature")
+    failures = []
+    for arguments, expected in (
+        (["run", sample, "--steps", "_sample_steps"], 0),
+        (["run", sample], 1),
+    ):
+        stdout = io.StringIO()
+        with patch.object(sys, "argv", ["test-gherkin", *arguments]), redirect_stdout(stdout):
+            status = entry_point()
+        counts = "1 passed, 0 failed" if expected == 0 else "0 passed, 1 failed"
+        if status != expected or f"{sample}: {counts}" not in stdout.getvalue():
+            failures.append(f"entry_point for {arguments!r} returned {status!r} and {stdout.getvalue()!r}")
+
+    for arguments, expected, text in (
+        (["--help"], 0, "run a .feature file or a directory of them"),
+        (["run", "--help"], 0, "a .feature file or a directory searched recursively"),
+        (["run", "--help"], 0, "dotted step-module path (repeatable)"),
+        ([], 2, "the following arguments are required: command"),
+        (["run", sample], 1, "0 passed, 1 failed"),
+    ):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["test-gherkin", *arguments]), redirect_stdout(output), redirect_stderr(output):
+            try:
+                runpy.run_module("honest_gherkin.cli", run_name="__main__")
+            except SystemExit as result:
+                if result.code != expected:
+                    failures.append(f"module for {arguments!r} exited {result.code!r}, expected {expected}")
+            else:
+                failures.append(f"module for {arguments!r} did not exit")
+        rendered = output.getvalue()
+        if text not in rendered or (expected != 1 and "usage: honest-gherkin" not in rendered):
+            failures.append(f"module for {arguments!r} produced {rendered!r}")
+    return failures
+
+
+def _probe_structural_contracts():
+    from unittest.mock import patch
+
+    from honest_gherkin.parse import _flush
+
+    failures = []
+    current = {"name": "sample"}
+    if _flush({"current": current, "scenarios": []}) != {"current": None, "scenarios": [current]}:
+        failures.append("flush must clear the current scenario after appending it")
+
+    parsed = parse_feature(
+        "Heading before the feature\nFeature: first\nScenario: one\nGiven a step\n"
+        "Feature: second\nHeading after the second feature",
+        "reopened.feature",
+    )
+    expected = "Heading before the feature Heading after the second feature"
+    if parsed.get("ok", {}).get("description") != expected:
+        failures.append(f"initial and reopened headers must preserve descriptions: {parsed!r}")
+
+    malformed = "Feature: X\n  Given an orphan step\n"
+    path = "malformed.feature"
+    fault = parse_feature(malformed, path)["err"]
+    report = run_feature(malformed, path, empty_registry(), lambda: 0)
+    expected_report = {
+        "feature_name": path,
+        "source_path": path,
+        "scenarios": [{
+            "name": "bad feature syntax",
+            "status": "err",
+            "step_results": [{
+                "step": {"kind": "given", "resolved_kind": "given", "text": fault["detail"], "source_line": 0},
+                "status": "errored",
+                "fault": fault,
+            }],
+            "duration_ms": 0,
+        }],
+        "total_passed": 0,
+        "total_failed": 1,
+    }
+    if report != expected_report:
+        failures.append(f"parse failure must preserve the complete failure report: {report!r}")
+
+    context = {"preserved": True}
+    step = _step("missing extension")
+    foreign_fault = step_fault("unknown_match_status", "unexpected matcher rejection")
+    with patch("honest_gherkin.run.match_step", return_value={"err": foreign_fault}):
+        outcome = run_step(step, context, empty_registry(), "fallback")
+    if outcome != {
+        "context": context,
+        "result": {
+            "step": step,
+            "status": "errored",
+            "fault": step_fault(
+                "unknown_match_status", "unexpected matcher rejection",
+                scenario_name="fallback", step_text="missing extension",
+            ),
+        },
+    }:
+        failures.append(f"unknown match fault must retain its details with errored status: {outcome!r}")
+
+    with patch("honest_gherkin.cli.time.perf_counter", return_value=2.5):
+        if _now_ms() != 2500.0:
+            failures.append("the CLI clock must convert seconds to milliseconds")
+    return failures
+
+
 def run():
     probes = {
         "parse": _probe_parse(),
@@ -491,6 +600,8 @@ def run():
         "registry": _probe_registry(),
         "run": _probe_run(),
         "io": _probe_io(),
+        "entry_point": _probe_entry_point(),
+        "structural": _probe_structural_contracts(),
     }
     violations = [(name, messages) for name, messages in probes.items() if messages]
     for name, messages in violations:

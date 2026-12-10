@@ -128,7 +128,7 @@ Feature: honest-gherkin — generated, one scenario per function (26 total)
   Scenario: main hands argv to the orchestrator and returns the exit code
     Given an argv: list<str>
     When main is called
-    Then it hands argv straight to the orchestrator run_cli and returns the exit code run_cli decides, turning it into the process exit, holding no discovery, registry building, parsing or running, with the exit code 0 iff total_failed is 0 across all features and else 1, and the world reaches it through the cli:__main__ entry the entry-check reports UNCHECKED
+    Then it hands argv straight to the orchestrator run_cli and returns the exit code run_cli decides, turning it into the process exit, holding no discovery, registry building, parsing or running, with the exit code 0 iff total_failed is 0 across all features and else 1, when called directly from Python
 
   Scenario: _flush moves the scenario under construction into the completed list
     Given a parse state folded forward
@@ -144,3 +144,21 @@ Feature: honest-gherkin — generated, one scenario per function (26 total)
     Given the run model needs a scenario's duration
     When _now_ms reads the clock
     Then it returns the current monotonic time in milliseconds, the one impure seam the orchestrator injects as the run's now parameter so run_scenario brackets the fold without reading the clock itself, and a spoke may stub it to return 0 for a repeatable test mode
+
+
+  Scenario: _coerce_captures binds typed step captures
+    Given a successful pattern match with typed captures
+    When _coerce_captures reads the bindings
+    Then it returns the captured values coerced by type
+
+  Scenario: _parse_failure_report retains the parser Fault in a failed report
+    Given a StepFault from parsing and the feature path
+    When _parse_failure_report builds the report
+    Then it records one failed scenario carrying the original Fault
+
+
+  # hd: python/honest-gherkin/honest-gherkin-cli.hd::entry_point
+  Scenario: entry_point forwards process arguments and returns the CLI verdict
+    Given process arguments with a program name followed by the command and its arguments
+    When entry_point is called by the installed command or module shim
+    Then it excludes the program name and returns the outcome of run_cli

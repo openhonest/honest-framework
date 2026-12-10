@@ -6,15 +6,16 @@ module honest-gherkin-cli
 
   inputs = { "file"    : "the filesystem the feature-file reader read_feature_source and the feature-file discoverer _discover_features pull .feature text and paths from (spec §8)",
              "process" : "the running process the step-module loader _load_steps imports each --steps module from, to build the registry (spec §8.1, §8.2)",
-             "clock"   : "the wall clock the reader _now_ms reads for a scenario's duration, injected into the run so the engine stays pure (spec §6.2)" }
+             "clock": "the monotonic clock injected into the feature runner" }
   outputs = { "stdout" : "the standard-output stream the sink print_report writes each feature report's summary line to (spec §8)" }
 
   type FeatureReport = foreign "honest-gherkin.FeatureReport"
   type Registry = foreign "honest-gherkin.Registry"
 
-  reader fn _now_ms : () -> float side_effect reads "clock" note "the wall-clock read in milliseconds (spec §6.2), the one impure seam in the run model. It takes nothing and returns the current monotonic time in milliseconds; run_scenario calls it to bracket the step fold and record a duration. Reading the clock is its one side effect, which is why the duration a run reports is non-deterministic, and a spoke may stub _now_ms to return 0 for a fully repeatable test mode (spec §6.2)."
 
   # ---- the I/O boundary (spec §8): one door, one orchestrator, three readers, one sink ----
+
+  reader fn _now_ms : () -> float side_effect reads "clock" note "the monotonic clock read in milliseconds (spec §6.2), the one impure seam in the run model. It takes nothing and returns the current monotonic time in milliseconds; run_scenario calls it to bracket the step fold and record a duration. Reading the clock is its one side effect, which is why the duration a run reports is non-deterministic, and a spoke may stub _now_ms to return 0 for a fully repeatable test mode (spec §6.2)."
 
   reader fn read_feature_source : (path: str) -> str side_effect reads "file" note "the feature-file reader on the filesystem side (spec §8). path is the filesystem path of one .feature file, discovered by _discover_features before this reader is called. It reads that one file's text from disk and returns it, so the pure run_feature can parse and run it without touching the filesystem; it reads and does nothing else — it does not parse, match, run or write (spec §8). Its one side effect is reading the filesystem."
 
@@ -31,5 +32,8 @@ module honest-gherkin-cli
   # main is the CLI door the world reaches via `python -m honest_gherkin.cli`. It hands argv to one
   # orchestrator (run_cli), which builds the registry, discovers the features, runs the pure core
   # over each, and writes each report. A cli:__main__ entry, reported UNCHECKED by the entry-check.
-  entry "cli:__main__" -> main
+  boundary_in fn entry_point : () -> int invokes run_cli side_effect reads "process" note "Reads process arguments after the executable name for both process entry points."
+
+  entry "cli:__main__" -> entry_point
+  entry "cli:honest-gherkin" -> entry_point
   entry "export honest_gherkin" -> main

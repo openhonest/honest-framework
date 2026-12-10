@@ -298,7 +298,7 @@ I/O is confined to one door, one orchestrator, and three readers. Everything in 
 
 The distribution declares two modules. The boundaryless engine publishes its existing Python library functions through `honest_gherkin.__all__`. The CLI declares process input, filesystem reads, the injected clock, and stdout in its own module. It calls the engine's registry constructor and feature runner as pure dependencies. This declaration split leaves the existing Python package and command interfaces in place.
 
-The command-line door `main(argv) -> Integer` carries only I/O: it hands the argument vector to the orchestrator and returns the exit code the orchestrator decides. The orchestrator `run_cli(argv) -> Integer` holds the CLI's logic. It builds the registry from the `--steps` modules with the reader `_load_steps`, discovers the `.feature` files under the path with the reader `_discover_features`, and for each file reads the text with the reader `read_feature_source` and runs it with the pure `run_feature`, writes each report with the sink `print_report`, and returns `0` iff `total_failed == 0` across all features, else `1`.
+The direct Python entry `main(argv)` forwards the supplied arguments to the orchestrator. The installed `honest-gherkin` command and `python -m honest_gherkin.cli` share `entry_point()`, which reads process arguments without the executable name. Help exits 0 and invalid command usage exits 2. The orchestrator `run_cli(argv) -> Integer` holds the CLI's logic. It builds the registry from the `--steps` modules with the reader `_load_steps`, discovers the `.feature` files under the path with the reader `_discover_features`, and for each file reads the text with the reader `read_feature_source` and runs it with the pure `run_feature`, writes each report with the sink `print_report`, and returns `0` iff `total_failed == 0` across all features, else `1`.
 
 `run_feature(source: String, source_path: String, registry: StepRegistry, now) -> FeatureReport` is pure. It calls `parse_feature`, and on `ok` runs every scenario and folds the report; on a parse `err` it yields a `FeatureReport` whose single scenario carries the `bad_feature_syntax` fault. A parse failure is reported as a failure, never swallowed. The text is read at the boundary by `read_feature_source` and the clock reader `now` is injected, so the parse-and-run stays pure and a test drives it without touching the filesystem. `run_feature` threads `now` into each `run_scenario`.
 
@@ -382,6 +382,8 @@ The cross-tier test-of-record for these requirements lives in `specs/honest-conf
 ---
 
 ## 11. Result boundaries
+
+The ordered parser predicates and handler tables, placeholder lookup, match cardinality, runner outcomes and CLI status each select a declared case. Keep the parser's first structural error, skip only patterns that fail compilation, and stop a scenario at its first failed step. The unknown match-fault code fallback reports an errored step. The process and injected clock stay in boundary declarations.
 
 The Python implementation uses the local Result records specified in §§3–5. On malformed feature text or an unknown placeholder type, `parse_feature` and `compile_pattern` return a `bad_feature_syntax` StepFault in the error arm. `match_step` returns `step_unmatched` or `ambiguous_step` when the registry has zero or multiple matches.
 
