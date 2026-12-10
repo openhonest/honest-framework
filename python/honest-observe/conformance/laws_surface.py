@@ -28,12 +28,16 @@ _EXPECTED_SURFACE = {
     "append_in_transaction",
     "apply_projection",
     "event_log_schema",
+    "load_config",
+    "framework_event_enabled",
+    "include_manifests",
+    "include_tracebacks",
+    "auto_tail",
 }
 
 
 def probe_exports_surface():
-    """honest_observe.__all__ is exactly the published surface {emit, append_in_transaction,
-    apply_projection, event_log_schema}, and every published name resolves to a real module attribute."""
+    """The published surface matches its declared names and each name resolves."""
     bad = []
 
     declared = list(getattr(honest_observe, "__all__", []))

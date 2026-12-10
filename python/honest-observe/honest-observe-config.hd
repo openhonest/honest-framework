@@ -1,0 +1,44 @@
+# Ownership: this declaration owns python/honest-observe/src/honest_observe/config.py.
+module honest-observe-config
+
+  layer tooling
+  note "The pure configuration loader and toggle resolvers for Honest Observe section 11."
+
+  inputs = {}
+  outputs = {}
+
+  type Fault = {
+    is_err: bool
+    code: str
+    message: str
+    category: str
+    results: list<any>
+    detail: dict<str, any>
+  } note "The canonical Honest Type Fault shape. Invalid config names the offending path and the caller must correct it."
+
+  fn load_config : (raw: any) -> dict<str, any> | Fault invokes _invalid_config_path pure_call "honest-type.fault"
+    note "Merges a parsed configuration table over the six-section defaults and returns the complete configuration or a bare invalid_config Fault naming the exact dotted path. Pure, with file reading owned by its caller."
+
+  fn _invalid_config_path : (raw: any) -> str invokes _invalid_section_path
+    note "Returns the dotted path of the first invalid supplied setting, or an empty string for a valid configuration."
+
+  fn _invalid_section_path : (section: str, values: any, defaults: dict<str, any>) -> str
+    note "Checks one known section for table shape, closed keys, and exact field types, returning a dotted path or an empty string."
+
+  fn framework_event_enabled : (config: dict<str, any>, kind: str) -> bool
+    note "Reads a declared framework event kind and forces classify on when development is enabled."
+
+  fn include_manifests : (config: dict<str, any>) -> bool
+    note "Includes manifest values when development and its manifests toggle are enabled."
+
+  fn include_tracebacks : (config: dict<str, any>) -> bool
+    note "Includes tracebacks when development and its tracebacks toggle are enabled."
+
+  fn auto_tail : (config: dict<str, any>) -> bool
+    note "Streams automatically when development and its auto_tail toggle are enabled."
+
+  entry "export honest_observe" -> load_config
+  entry "export honest_observe" -> framework_event_enabled
+  entry "export honest_observe" -> include_manifests
+  entry "export honest_observe" -> include_tracebacks
+  entry "export honest_observe" -> auto_tail

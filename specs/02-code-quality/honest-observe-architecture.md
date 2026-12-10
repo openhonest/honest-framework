@@ -1591,17 +1591,19 @@ Projections are defined in `honest-observe.toml` or in application code. `honest
 
 ### 9.5 Development Mode
 
-In development mode (`environment = "development"` in config), honest-observe activates additional behavior:
+The configuration uses `[development].enabled` to activate development mode. `[otel].environment` labels telemetry and does not activate development behavior.
 
-- `tail` streams automatically to the terminal without requiring an explicit command
-- `hf.link.executed` payloads include the full input and output manifest values (production omits values for privacy)
-- `hf.app.error` payloads include full tracebacks
-- `hf.classify.completed` events are enabled (production default: disabled, high volume)
-- Browser events include full manifest contents
+With development mode enabled, `hf.classify.completed` events are enabled. Each convenience follows its own switch:
 
-Development mode is controlled by config, not by code. No `if DEBUG:` guards anywhere.
+- `auto_tail` streams the event log to the terminal automatically.
+- `manifests` includes manifest values in link and browser events.
+- `tracebacks` includes tracebacks in error events.
+
+With development mode disabled, these conveniences are off and classify events follow the base `framework_events.classify_events` setting.
 
 ### 9.6 Configuration
+
+This example explicitly enables development mode and all three conveniences.
 
 ```toml
 [development]
@@ -1652,6 +1654,8 @@ event_log_manifest = table_manifest(
 
 ## 11. Configuration
 
+This sample supplies application settings. For example, `otel.service` names the application.
+
 ```toml
 # honest-observe.toml
 
@@ -1686,11 +1690,20 @@ default_interval  = 1000           # snapshot every N events
 storage_table     = "honest_projection_snapshots"
 ```
 
-**Planned config loader.** Honest Observe’s current Python package does not publish `load_config`. The planned loader turns a parsed `honest-observe.toml` (a plain dict) into a complete, typed configuration. Reading the file is the boundary's concern; `load_config` is pure — a dict in, a validated configuration out. Every documented key has a default, and those defaults live in one place: a single defaults table the loader merges the supplied values over, so a missing key is resolved once, here at the boundary, and never as a scattered call-site fallback. A missing file is simply the empty table, which resolves to the all-defaults configuration. The result carries all six sections — `event_log`, `auth`, `framework_events`, `otel`, `snapshots`, and `development` — fully populated.
+**Configuration loader.** The pure `load_config(raw)` accepts a parsed TOML table and returns a complete configuration or a bare `invalid_config` client Fault. The host reads and parses the file. It supplies an empty table when the file is absent. The loader covers six sections and preserves explicitly supplied values.
 
-Validation is a fault as data, not an exception. `auth.provider` must be one of `honest-auth`, `custom`, or `none`, and `custom` requires a non-empty `fields` list. An unrecognised provider, or `custom` without fields, will return an `invalid_config` Fault. A well-formed table will return the configuration directly.
+| Section | Defaults |
+|---|---|
+| `event_log` | `table = "honest_event_log"`, `db_id = "primary"`, `retention_days = 365` |
+| `auth` | `provider = "honest-auth"`, `fields = []` |
+| `framework_events` | `chain_events`, `link_events`, `persist_events`, `migration_events`, `pool_events`, and `state_events` are true. `classify_events` is false. |
+| `otel` | `enabled = false`, `service = ""`, `environment = "production"` |
+| `snapshots` | `enabled = true`, `default_interval = 1000`, `storage_table = "honest_projection_snapshots"` |
+| `development` | `enabled`, `auto_tail`, `manifests`, and `tracebacks` are false. |
 
-**Acting on the toggles.** Whether an event kind is emitted, whether link and browser payloads carry manifest values, whether error payloads carry tracebacks, and whether `tail` auto-streams are all pure functions of the loaded configuration — there is no `if DEBUG` anywhere. Development mode (§9.5) is the `[development]` section, and it is an override layer, not a second switch. When `development.enabled` is set, `framework_event_enabled(config, "classify")` reads true regardless of the base `framework_events.classify_events`, and the three development conveniences each follow their own `[development]` sub-toggle: `include_manifests(config)` follows `development.manifests`, `include_tracebacks(config)` follows `development.tracebacks`, and `auto_tail(config)` follows `development.auto_tail`. With `development.enabled` false, `framework_event_enabled` reads each kind's base `framework_events` toggle and the three convenience resolvers all read false. The boundaries that emit consult these resolvers, so the decision is data and is the same decision everywhere it is asked.
+Each supplied section must be a table. Unknown sections or keys and values of the wrong type return `invalid_config` with the exact dotted input path in `detail.path` (for example, `event_log.retention_days`). The root path is `$`. A bad item in `auth.fields` uses its zero-based index, for example `auth.fields.0`. Scalar types follow the defaults table and booleans are distinct from integers. `auth.fields` is a list of strings. `auth.provider` accepts `honest-auth`, `custom`, or `none`. An invalid provider points to `auth.provider`. A custom provider requires a non-empty list and points to `auth.fields` if it is empty or missing.
+
+**Toggle resolvers.** Whether an event kind is emitted, whether link and browser payloads carry manifest values, whether error payloads carry tracebacks, and whether `tail` auto-streams are all pure functions of the loaded configuration — there is no `if DEBUG` anywhere. Development mode (§9.5) is the `[development]` section, and it is an override layer, not a second switch. When `development.enabled` is set, `framework_event_enabled(config, "classify")` reads true regardless of the base `framework_events.classify_events`, and the three development conveniences each follow their own `[development]` sub-toggle: `include_manifests(config)` follows `development.manifests`, `include_tracebacks(config)` follows `development.tracebacks`, and `auto_tail(config)` follows `development.auto_tail`. With `development.enabled` false, `framework_event_enabled` reads each kind's base `framework_events` toggle and the three convenience resolvers all read false. The emitting boundaries will consult these resolvers when the configuration unit is wired in.
 
 ---
 

@@ -195,3 +195,45 @@ Feature: honest-observe - generated, one scenario per function (17 total)
     Given an empty required envelope field
     When build_event is called
     Then the fault code is empty_required_field and its category is server
+
+  # hd: python/honest-observe/honest-observe-config.hd::load_config
+  Scenario: load_config follows the configuration contract
+    Given parsed settings or a loaded configuration
+    When load_config is called
+    Then Merges a parsed configuration table over the six-section defaults and returns the complete configuration or a bare invalid_config Fault naming the exact dotted path. Pure, with file reading owned by its caller.
+
+  # hd: python/honest-observe/honest-observe-config.hd::_invalid_config_path
+  Scenario: _invalid_config_path follows the configuration contract
+    Given parsed settings or a loaded configuration
+    When _invalid_config_path is called
+    Then Returns the dotted path of the first invalid supplied setting, or an empty string for a valid configuration.
+
+  # hd: python/honest-observe/honest-observe-config.hd::_invalid_section_path
+  Scenario: _invalid_section_path follows the configuration contract
+    Given parsed settings or a loaded configuration
+    When _invalid_section_path is called
+    Then Checks one known section for table shape, closed keys, and exact field types, returning a dotted path or an empty string.
+
+  # hd: python/honest-observe/honest-observe-config.hd::framework_event_enabled
+  Scenario: framework_event_enabled follows the configuration contract
+    Given parsed settings or a loaded configuration
+    When framework_event_enabled is called
+    Then Reads a declared framework event kind and forces classify on when development is enabled.
+
+  # hd: python/honest-observe/honest-observe-config.hd::include_manifests
+  Scenario: include_manifests follows the configuration contract
+    Given parsed settings or a loaded configuration
+    When include_manifests is called
+    Then Includes manifest values when development and its manifests toggle are enabled.
+
+  # hd: python/honest-observe/honest-observe-config.hd::include_tracebacks
+  Scenario: include_tracebacks follows the configuration contract
+    Given parsed settings or a loaded configuration
+    When include_tracebacks is called
+    Then Includes tracebacks when development and its tracebacks toggle are enabled.
+
+  # hd: python/honest-observe/honest-observe-config.hd::auto_tail
+  Scenario: auto_tail follows the configuration contract
+    Given parsed settings or a loaded configuration
+    When auto_tail is called
+    Then Streams automatically when development and its auto_tail toggle are enabled.

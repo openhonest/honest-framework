@@ -24,9 +24,18 @@ from honest_observe.emit import (
 from honest_observe.schema import event_log_schema
 from honest_observe.projections import apply_projection, matches
 
+from honest_observe.config import (
+    auto_tail, framework_event_enabled, include_manifests, include_tracebacks, load_config,
+)
+
 __all__ = [
     "emit",
     "append_in_transaction",
     "apply_projection",
     "event_log_schema",
+    "load_config",
+    "framework_event_enabled",
+    "include_manifests",
+    "include_tracebacks",
+    "auto_tail",
 ]
