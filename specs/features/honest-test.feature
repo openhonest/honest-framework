@@ -1526,3 +1526,16 @@ Feature: honest-test — generated, one scenario per function (61 total)
     And link "pure" yields zero warnings
     And the five links together yield five warnings: one, one, two, one and zero
     And the test covers every declared input of every link, so the warning counts are not inflated by the number of inputs
+
+  Scenario: _mutation_child_exited observes death without reaping the group leader
+    Given an exited owned child
+    When its exit is observed twice
+    Then its group identity is still pinned until cleanup reaps it
+
+  Scenario: _stop_mutation_group reports a refused signal for an owned group
+    Given the group signal is refused for an owned child
+    When cleanup attempts to stop the child directly
+    Then it still returns mutation_cleanup_failed as a server Fault
+
+  Scenario: _stop_mutation_group requires the pinned leader and only zombie group members
+    Then cleanup accepts a refused signal only if the table proves that the group has no live members

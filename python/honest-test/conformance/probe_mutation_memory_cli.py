@@ -9,7 +9,7 @@ import runpy
 import sys
 from tempfile import TemporaryDirectory
 
-from honest_test import run_suite
+from _cleanup_control import run_suite
 
 _HEAVY = (
     'if __name__ == "__main__":\n'

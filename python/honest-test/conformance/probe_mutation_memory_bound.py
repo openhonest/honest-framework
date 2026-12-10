@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from honest_test import run_mutant_suite
+from _cleanup_control import reject_cleanup_fault, run_mutant_suite
 from honest_test import io_boundary as boundary
 
 
@@ -144,7 +144,7 @@ def probe_sampler_errors_and_deadline():
                     sample_interval_seconds=0.005, deadline_seconds=0.5,
                 )
         finally:
-            boundary._stop_mutation_group(child)
+            reject_cleanup_fault(boundary._stop_mutation_group(child))
     if observed != fault:
         failures.append(f"a failed live sample must return its processing Fault: {observed!r}")
 
@@ -162,7 +162,7 @@ def probe_sampler_errors_and_deadline():
                         sample_interval_seconds=interval, deadline_seconds=deadline,
                     )
                 finally:
-                    boundary._stop_mutation_group(child)
+                    reject_cleanup_fault(boundary._stop_mutation_group(child))
         if observed != expected or time.monotonic() - started > 0.7:
             failures.append(f"deadline must promptly produce the legacy incomplete observation: {observed!r}")
 
@@ -195,12 +195,12 @@ def probe_deadline_and_group_cleanup():
             if observed != {"output": "", "completed": False}:
                 failures.append(f"an already-expired deadline must return immediately: {observed!r}")
         finally:
-            boundary._stop_mutation_group(child)
+            reject_cleanup_fault(boundary._stop_mutation_group(child))
 
     # This child shares the probe's group and has no separate group named by its PID.
     # The boundary must fall back to killing this single child and reap it.
     with subprocess.Popen([sys.executable, "-I", "-c", "from time import sleep; sleep(0.4)"]) as child:
-        boundary._stop_mutation_group(child)
+        reject_cleanup_fault(boundary._stop_mutation_group(child))
         if child.returncode != -signal.SIGKILL:
             failures.append(f"the fallback must kill and reap the child: {child.returncode!r}")
     return failures

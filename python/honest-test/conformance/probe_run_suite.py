@@ -23,7 +23,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from honest_test import adversarial_neighbors, run_suite
+from honest_test import adversarial_neighbors
+from _cleanup_control import run_suite
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 

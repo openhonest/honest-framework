@@ -22,7 +22,7 @@ def probe_run_suite_4t5() -> list[str]:
     import tempfile
     from pathlib import Path
 
-    import honest_test
+    from _cleanup_control import run_suite
 
     header = (
         "import time\n"
@@ -74,7 +74,7 @@ def probe_run_suite_4t5() -> list[str]:
             sys.path.insert(0, work)
             os.chdir(work)
             try:
-                report = honest_test.run_suite(str(scan))
+                report = run_suite(str(scan))
             finally:
                 os.chdir(original_cwd)
                 sys.path[:] = search_path

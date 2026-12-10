@@ -502,9 +502,12 @@ module honest-test
 
   fn _wrap : (name: str, original: Callable) -> Callable note "Builds a wrapper that records the call name and delegates to the original."
 
-  orchestrator fn _observe_mutation_child : (child: any, memory_limit_bytes: int, sample_interval_seconds: float, capture_limit_bytes: int, deadline_seconds: float) -> MutantObservation | MemoryLimitedObservation | Fault invokes _sample_group_rss, _read_mutation_events, _unbounded_child note "Drains the streams and records either completion, deadline, or sampled memory evidence."
+  orchestrator fn _observe_mutation_child : (child: any, memory_limit_bytes: int, sample_interval_seconds: float, capture_limit_bytes: int, deadline_seconds: float) -> MutantObservation | MemoryLimitedObservation | Fault invokes _mutation_child_exited, _sample_group_rss, _read_mutation_events, _unbounded_child note "Drains the streams and records either completion, deadline, or sampled memory evidence."
 
-  reader fn _stop_mutation_group : (child: any) -> NOTHING side_effect reads "process" note "Stops the group if present and waits for the source process."
+  reader fn _stop_mutation_group : (child: any) -> NOTHING | Fault side_effect reads "process" pure_call "honest-type.fault" note "Signals the group only while its owned leader remains unreaped, then reaps the leader. If the group signal is refused after leader exit, it checks for a zombie-only group. Without proof that no member is live, it attempts to stop the owned leader and returns mutation_cleanup_failed even when that succeeds."
+
+
+  reader fn _mutation_child_exited : (child: any) -> bool side_effect reads "process" note "Observes child exit without reaping the leader or releasing the group identity."
 
   fn _unbounded_child : (message: str) -> Fault pure_call "honest-type.fault" note "Builds the explicit Fault returned when sampling cannot be maintained."
 

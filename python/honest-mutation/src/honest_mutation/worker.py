@@ -178,6 +178,7 @@ def raise_suite_alarm():
 # inherits: hd=python/honest-mutation/honest-mutation.hd::run_suite -> feature=specs/features/honest-mutation.feature::run_suite answers worker_exception for a fault while restoring after the suite -> test=python/honest-mutation/conformance/probe_run_suite_restore_fault.py::probe_run_suite_restore_fault
 # inherits: hd=python/honest-mutation/honest-mutation.hd::run_suite -> feature=specs/features/honest-mutation.feature::run_suite answers worker_exception for a BaseException that no ending names -> test=python/honest-mutation/conformance/probe_run_suite_base_exception.py::probe_run_suite_base_exception
 # inherits: hd=python/honest-mutation/honest-mutation.hd::run_suite -> feature=specs/features/honest-mutation.feature::run_suite locates a loaded module without a __file__ by its __path__ -> test=python/honest-mutation/conformance/probe_run_suite_namespace_package.py::probe_run_suite_namespace_package
+# inherits: hd=python/honest-mutation/honest-mutation.hd::run_suite -> feature=specs/features/honest-mutation.feature::run_suite distinguishes the Honest Test cleanup marker from ordinary suite errors -> test=python/honest-mutation/conformance/probe_run_suite_cleanup_marker.py::probe_run_suite_cleanup_marker
 # hd: run_suite
 def run_suite(suite, job, timeout_seconds, fixtured):
     try:
@@ -230,11 +231,13 @@ def run_suite(suite, job, timeout_seconds, fixtured):
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                     exec(suite["runner_code"], {"__name__": "__main__", "__file__": runner_file})
             except SystemExit as stop:
-                match (stop.code, fixtured):
-                    case (None | 0, _):
+                match (stop.code, fixtured, package):
+                    case (None | 0, _, _):
                         ending = "exit_zero"
-                    case (2, True):
+                    case (2, True, _):
                         ending = "fixture_fault"
+                    case (86, _, "honest_test"):
+                        ending = "worker_exception"
                     case _:
                         ending = "exit_nonzero"
             except SuiteAlarm:

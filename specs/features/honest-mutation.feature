@@ -3756,3 +3756,7 @@ Feature: honest-mutation, the mutation gate harness
     Given the suite's worker alarm has fired
     When the signal handler calls raise_suite_alarm
     Then the suite stops and run_suite records alarm
+
+  Scenario: run_suite distinguishes the Honest Test cleanup marker from ordinary suite errors
+    Then Honest Test exit 86 yields an undecided harness fault
+    And ordinary OSError and another suite's exit 86 remain caught

@@ -230,7 +230,8 @@ def probe_apply_verified_mutation():
 
 def probe_complete_clause_removal():
     from honest_parse import walk
-    from honest_test import parse_source, run_mutant_suite
+    from honest_test import parse_source
+    from _cleanup_control import run_mutant_suite
     from honest_test.mutation_spans import apply_verified_mutation, build_mutation_span_index, plan_mutation_run
 
     source = "if False:\n    print('unused')\nelse:\n    print('only')\n"

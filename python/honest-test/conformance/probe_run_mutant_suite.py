@@ -14,7 +14,7 @@ No classes, no mocks. The source is a real string; the function called is the re
 honest_test.run_mutant_suite.
 """
 
-from honest_test import run_mutant_suite
+from _cleanup_control import run_mutant_suite
 from honest_test.io_boundary import _MUTATION_DEADLINE_SECONDS
 
 

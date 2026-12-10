@@ -303,6 +303,7 @@ probe_run_report_status
 probe_run_report_without_option
 probe_run_suite_alarm
 probe_run_suite_base_exception
+probe_run_suite_cleanup_marker
 probe_run_suite_endings
 probe_run_suite_memory_source
 probe_run_suite_namespace_package

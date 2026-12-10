@@ -27,7 +27,8 @@ def run(stop_on_failure):
     if stop_on_failure:
         # A complete CLI integration calls generators repeatedly. Let their narrow
         # probes report failures first, before the integration can hit a bound.
-        names.sort(key=lambda name: name == "probe_run_suite")
+        # Check cleanup itself before another probe can mistake a broken cleanup mutant for an infrastructure fault.
+        names.sort(key=lambda name: (name != "probe_mutation_group_ownership", name == "probe_run_suite"))
     failed = 0
     for name in names:
         module = importlib.import_module(name)

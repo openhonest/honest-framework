@@ -6,7 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import honest_test
-from honest_test import mutate_source, parse_source, run_mutant_suite, run_suite
+from honest_test import mutate_source, parse_source
+from _cleanup_control import run_mutant_suite, run_suite
 from honest_test.analyze import _literal_key, _unique_edits
 from honest_test.mutation_spans import apply_verified_mutation, build_mutation_span_index
 

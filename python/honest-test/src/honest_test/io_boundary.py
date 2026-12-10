@@ -190,15 +190,55 @@ def _unbounded_child(message):
     return type_fault("unbounded_child", message, "server", [], {})
 
 
-# inherits: hd=python/honest-test/honest-test.hd::_stop_mutation_group -> feature=specs/features/honest-test.feature::_stop_mutation_group stops the group if present and waits for the source process -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
+# inherits: hd=python/honest-test/honest-test.hd::_mutation_child_exited -> feature=specs/features/honest-test.feature::_mutation_child_exited observes death without reaping the group leader -> test=python/honest-test/conformance/probe_mutation_group_ownership.py::probe_group_ownership
+# hd: _mutation_child_exited
+def _mutation_child_exited(child):
+    return os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_stop_mutation_group -> feature=specs/features/honest-test.feature::_stop_mutation_group reports a refused signal for an owned group -> test=python/honest-test/conformance/probe_mutation_group_ownership.py::probe_refused_group_signal
+# inherits: hd=python/honest-test/honest-test.hd::_stop_mutation_group -> feature=specs/features/honest-test.feature::_stop_mutation_group requires the pinned leader and only zombie group members -> test=python/honest-test/conformance/probe_mutation_group_ownership.py::probe_quiescent_group
 # hd: _stop_mutation_group
 def _stop_mutation_group(child):
+    refusal = None
+    flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
     try:
-        os.killpg(child.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        child.kill()
-    finally:
+        # A successful non-reaping lookup pins the group number to our child.
+        os.waitid(os.P_PID, child.pid, flags)
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            child.kill()
+        except OSError as error:
+            refusal = str(error)
+            match error, os.waitid(os.P_PID, child.pid, flags):
+                case PermissionError(), None:
+                    pass
+                case PermissionError(), _:
+                    try:
+                        table = subprocess.run(
+                            ["/bin/ps", "-axo", "pid=,pgid=,stat="],
+                            capture_output=True, text=True, check=True, timeout=1,
+                        )
+                        rows = [(int(pid), int(pgid), state) for pid, pgid, state in map(str.split, table.stdout.splitlines())]
+                        members = filter(lambda row: row[1] == child.pid, rows)
+                        group = {pid: state for pid, _, state in members}
+                        match child.pid in group and all(state.startswith("Z") for state in group.values()):
+                            case True:
+                                refusal = None
+                    except (OSError, ValueError, subprocess.SubprocessError) as inspection:
+                        refusal = f"{refusal}; process table: {inspection}"
+            match refusal:
+                case str():
+                    child.kill()
         child.wait()
+    except OSError as error:
+        refusal = _pick(refusal is None, lambda: str(error), lambda: f"{refusal}; child cleanup: {error}")
+    return _pick(
+        refusal is None,
+        lambda: None,
+        lambda: type_fault("mutation_cleanup_failed", f"Could not stop the bounded source group: {refusal}", "server", [], {}),
+    )
 
 
 # inherits: hd=python/honest-test/honest-test.hd::_read_mutation_events -> feature=specs/features/honest-test.feature::_read_mutation_events reads the ready child streams -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_capture_and_configuration
@@ -229,7 +269,7 @@ def _observe_mutation_child(child, memory_limit_bytes, sample_interval_seconds, 
     with selectors.DefaultSelector() as selector:
         selector.register(child.stdout, selectors.EVENT_READ, buffers[0])
         selector.register(child.stderr, selectors.EVENT_READ, buffers[1])
-        while selector.get_map() or child.poll() is None:
+        while selector.get_map() or not _mutation_child_exited(child):
             now = time.monotonic()
             match _mutation_due(now, deadline):
                 case True:
@@ -242,7 +282,7 @@ def _observe_mutation_child(child, memory_limit_bytes, sample_interval_seconds, 
                             return {"output": "", "completed": False}
                         case {"code": _}:
                             return rss
-                    match (_memory_ceiling_exceeded(rss, memory_limit_bytes), rss == 0 and child.poll() is None):
+                    match (_memory_ceiling_exceeded(rss, memory_limit_bytes), rss == 0 and not _mutation_child_exited(child)):
                         case True, _:
                             return {"output": "", "completed": False, "memory_limit": {
                                 "observed_bytes": rss, "ceiling_bytes": memory_limit_bytes,
@@ -303,11 +343,13 @@ def _launch_bounded_child(source, bounds):
     match child:
         case {"code": _}:
             return child
-    with child:
-        try:
-            return _observe_mutation_child(child, **bounds, deadline_seconds=_MUTATION_DEADLINE_SECONDS)
-        finally:
-            _stop_mutation_group(child)
+    try:
+        observation = _observe_mutation_child(child, **bounds, deadline_seconds=_MUTATION_DEADLINE_SECONDS)
+    finally:
+        cleanup = _stop_mutation_group(child)
+        child.stdout.close()
+        child.stderr.close()
+    return _pick(cleanup is None, lambda: observation, lambda: cleanup)
 
 
 # inherits: hd=python/honest-test/honest-test.hd::run_mutant_suite -> feature=specs/features/honest-test.feature::run_mutant_suite runs one source through the conformance suite out of process -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
