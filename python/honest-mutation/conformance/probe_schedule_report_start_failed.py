@@ -234,7 +234,8 @@ def stand_ins(directory, names):
         target.chmod(0o700)
 
 
-SOURCE = "def f():\n    return True\n\n\ndef g():\n    return True\n"  # exactly two changes
+SOURCE = "def f():\n    return True\n\n\ndef g():\n    return True\n"
+CHANGE_COUNT = 4  # One Boolean replacement and one statement removal for each function.
 SUITE = """import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 from honest_@M@ import f, g
@@ -402,11 +403,14 @@ def judge(bad, label, seen, argv, fault):
     for number, module in enumerate(argv):
         mine = [i for i in spawned if items[i]["args"]["module"] == module]
         tag = f"{label} {module}"
-        check(bad, f"{tag} spawn_worker calls", len(mine), 1 if fault == 1 else 3)
+        check(bad, f"{tag} spawn_worker calls", len(mine), 1 if fault == 1 else 1 + CHANGE_COUNT)
         if len(tallies) == len(argv):
             tally = tallies[number]
             baseline = FAULT if fault == 1 else PASSED
-            outcomes = {} if fault == 1 else {"0": FAULT if fault == 2 else CAUGHT, "1": CAUGHT}
+            outcomes = {} if fault == 1 else {
+                str(position): FAULT if fault == 2 and position == 0 else CAUGHT
+                for position in range(CHANGE_COUNT)
+            }
             got = {key: {"observation": o["observation"], "cause": o["cause"]} for key, o in tally["outcomes"].items()}
             check(bad, f"{tag} baseline", {k: tally["baseline"][k] for k in baseline}, baseline)
             check(bad, f"{tag} outcomes", got, outcomes)
@@ -426,7 +430,7 @@ def judge(bad, label, seen, argv, fault):
         check(bad, f"{tag} remove_fixture", removed, [given] if module == "persist" else [])
         if module == "persist":
             check(bad, f"{tag} fixture directory gone", [e["gone"] for e in window["events"] if e["event"] == "removed"], [True])
-        if fault == 2 and len(mine) == 3:
+        if fault == 2 and len(mine) == 1 + CHANGE_COUNT:
             between = {"events": items[begin + 1:mine[2]]}
             check(bad, f"{tag} new Fixture before the next spawn", len(calls(between, "begin_fixture_prepare")), 1 if module == "persist" else 0)
     if "persist" not in argv:

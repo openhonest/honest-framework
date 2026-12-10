@@ -1,5 +1,5 @@
 # scenario: classify_predicate selects generation classes for declared syntax markers
-# inherits: hd=python/honest-test/honest-test-pure.hd::classify_predicate -> feature=specs/features/honest-test.feature::classify_predicate selects generation classes for declared syntax markers
+# inherits: hd=python/honest-test/honest-test-predicates.hd::classify_predicate -> feature=specs/features/honest-test.feature::classify_predicate selects generation classes for declared syntax markers
 """Verify declared classification markers and length comparison precedence."""
 
 from honest_parse import parse

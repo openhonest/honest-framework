@@ -1,5 +1,5 @@
 # scenario: enumerate_lengths generates no local cases for an unbounded upper range
-# inherits: hd=python/honest-test/honest-test-pure.hd::enumerate_lengths -> feature=specs/features/honest-test.feature::enumerate_lengths generates no local cases for an unbounded upper range
+# inherits: hd=python/honest-test/honest-test-predicates.hd::enumerate_lengths -> feature=specs/features/honest-test.feature::enumerate_lengths generates no local cases for an unbounded upper range
 """Pure lower bounds must fall through to supplied values."""
 
 from honest_parse import parse

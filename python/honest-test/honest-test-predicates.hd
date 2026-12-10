@@ -1,0 +1,41 @@
+# Ownership: this declaration owns python/honest-test/src/honest_test/predicate_analysis.py.
+module honest-test-predicates
+
+  layer tooling
+
+  note "Computes predicate classifications and test inputs from supplied source syntax and values."
+
+  set predicate_classes = {
+    "numeric"         : "the predicate contains int(), float() or a numeric comparison; tested by the Fibonacci sequence outward from zero (section 3.3)",
+    "length_bounded"  : "the predicate constrains string length with len(s) and a comparison operator; tested by enumerating every valid length plus the boundary lengths just outside (section 3.4)",
+    "character_class" : "the predicate calls s.isdigit(), s.isalpha() or s.isupper(); tested by enumerating character classes",
+    "external_lookup" : "the predicate calls a function not defined in the codebase; generation is skipped and values are taken from honest-test.toml, a missing entry reported not passed over (section 3.6)",
+    "composite"       : "the predicate calls a function defined in the codebase; the AST walk recurses into the callee at any depth",
+    "catch_all"       : "the predicate accepts nearly all inputs; rejected at vocabulary construction by HC011, never generated here (section 2)"
+  } note "the six classes honest-test sorts a predicate into by analyzing its AST (section 2); the class picks the generation strategy. Declared so the classifier's output space is named and a scenario can assert which class a given predicate falls in."
+
+  vocabulary PredicateClass = { predicate_classes } note "the closed class a predicate is sorted into (section 2); classify_predicate returns exactly one."
+
+  type SuppliedCases = {
+    valid: list<str>
+    invalid: list<str>
+    missing: bool
+  } note "what supplied_cases returns for one predicate (section 3.6). valid is the supplied values that must be accepted; invalid is the supplied values that must be rejected. missing is true when the predicate had no entry in the supplied config, the case that yields a missing_supplied_values warning; when missing is true both lists are empty. honest-test runs the valid values and confirms they are accepted, runs the invalid values and confirms they are rejected."
+
+  type LengthCases = {
+    valid: list<str>
+    invalid: list<str>
+  } note "the strings enumerate_lengths derives from a length-bounded predicate (section 3.4). valid is one string at every length the predicate accepts, built by repeating the alphabet so lengths beyond the alphabet are still generated. invalid is the boundary lengths just outside the valid range that must be rejected: always one over the maximum, and one under the minimum when the minimum is greater than one — a minimum of one means the under-length string is empty, already an empty_token rejection handled elsewhere (section 9.3). Boundary testing is symmetric: both the under and the over case, not only the over."
+
+  fn classify_predicate : (predicate_node: Node) -> PredicateClass pure_call "honest-parse-tree.walk" note "sorts one predicate into its generation class by analyzing its AST (section 2). predicate_node is the parsed syntax-tree node of the predicate's body. It reads the node for the markers that decide the class: int() or float() or a numeric comparison means numeric; a len(s) comparison means length_bounded; s.isdigit() or s.isalpha() or s.isupper() means character_class; a call to a function not defined in the codebase means external_lookup; a call to a codebase-defined function means composite, and the AST walk recurses into that callee at any depth; a predicate that accepts nearly all inputs is catch_all, already rejected at vocabulary construction by HC011. It returns exactly one PredicateClass, which picks the downstream strategy. It reads no world and returns pure data." note "For the numeric comparison marker, inspect Python comparison_operator nodes in the predicate and their direct operand nodes. An integer or float literal operand is numeric evidence, including a decimal or exponent-form float such as 1.5 or 1e3. A comparison operator alone, with no known numeric marker, supplies no such evidence. A len comparison follows the length_bounded rule. This syntax walk belongs to the classifier."
+  entry "export honest_test" -> classify_predicate
+  fn enumerate_lengths : (predicate_node: Node) -> LengthCases invokes _from_comparison note "generates the strings for a length-bounded predicate (section 3.4). predicate_node is the parsed predicate; enumerate_lengths reads the minimum and maximum length from the comparison operators it holds, distinguishing == (one exact length) from <= (a range up to a maximum) from < (a range up to one below). It returns a LengthCases: one valid string at every length in the range, and the invalid boundary lengths just outside — one over the maximum always, one under the minimum when the minimum exceeds one. A pure lower bound with no maximum is unbounded above and not finitely enumerable, so it falls to supplied values (section 3.6) rather than generating here. It reads no world and returns pure data."
+  entry "export honest_test" -> enumerate_lengths
+  fn fibonacci_sequence : (limit: int, negative: bool) -> list<int> note "generates the numeric probe values for a predicate classified numeric (section 3.3): the Fibonacci sequence from zero up to limit, giving logarithmically distributed values dense among small numbers and spaced among large ones so boundary conditions are probed without exhaustive enumeration. limit is the ceiling, the configurable value whose documented default is 1,000,000, carried from the predicate's honest-test.toml entry. negative says whether to include the negative direction — the negatives of the sequence prepended — which the config may disable. It returns the probe values, the negatives followed by the non-negatives when negative is true, the non-negatives alone otherwise. For a float predicate each value is divided by 100. This probes a numeric range rather than enumerating it, because a range bounds the value but leaves the set of values infinite; the coverage report says probing, never exhaustion. It reads no world and returns pure data."
+  entry "export honest_test" -> fibonacci_sequence
+  fn supplied_cases : (predicate_name: str, supplied_values: SuppliedConfig) -> SuppliedCases note "resolves one predicate's programmer-supplied test values from the config the reader handed in (section 3.6), the external-lookup path where honest-test cannot analyze the predicate. predicate_name is the predicate to look up; supplied_values is the resolved SuppliedConfig keyed by predicate name. It returns a SuppliedCases carrying that predicate's valid and invalid values when the config has an entry, and missing true with empty lists when it does not — the case the runner turns into a missing_supplied_values warning rather than passing over. It reads no file: the supplied values entered through read_config at the boundary, and supplied_cases reads only the record it was handed. It returns pure data."
+  entry "export honest_test" -> supplied_cases
+  fn _lower_from : (before: list<str>) -> int | NOTHING note "Derives the lower length from operators before the length expression."
+  fn _upper_from : (after: list<str>) -> list<tuple<int | NOTHING, int>> note "Derives the upper length from operators after the length expression."
+  fn _range_cases : (low: int, high: int) -> LengthCases note "Enumerates valid lengths and the adjacent rejection boundaries."
+  fn _from_comparison : (comparison: Node) -> LengthCases invokes _lower_from, _upper_from, _range_cases note "Builds length cases from the parsed comparison."

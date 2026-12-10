@@ -11,7 +11,8 @@ from honest_mutation.run import worker_message
 
 _SILENT = [("returned", None), ("exit_zero", None), ("exit_nonzero", None), ("suite_exception", None)]
 _WORDED = [("memory_error", None, "the suite ran out of memory"), ("os_error", 28, "the suite stopped on operating system error 28"),
-           ("worker_exception", None, "the worker raised outside the suite")]
+           ("worker_exception", None, "the worker raised outside the suite"),
+           ("storage_error", 28, "job-tree preparation stopped on storage error 28")]
 
 
 def message(ending, errno):

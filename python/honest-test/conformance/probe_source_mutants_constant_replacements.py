@@ -26,7 +26,7 @@ def probe_source_mutants_constant_replacements():
     actual = [
         (mutant["original"], mutant["replacement"], _splice_if_original_matches(_SOURCE, mutant))
         for mutant in mutations
-        if mutant["change_kind"] == "constant_replace"
+        if "constant_replace" in mutant.get("operator_kinds", [mutant["change_kind"]])
     ]
     if actual != _CASES:
         return [f"constant_replace produced {actual!r}, expected {_CASES!r}"]

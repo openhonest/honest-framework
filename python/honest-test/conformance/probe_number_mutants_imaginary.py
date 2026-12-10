@@ -11,6 +11,18 @@ _EXPECTED = [
         "location": f"{Point(0, 0)}-{Point(0, 1)}",
         "change_kind": "number_shift",
         "original": '7',
+        "replacement": '6',
+    },
+    {
+        "location": f"{Point(0, 0)}-{Point(0, 1)}",
+        "change_kind": "number_shift",
+        "original": '7',
+        "replacement": '8',
+    },
+    {
+        "location": f"{Point(3, 0)}-{Point(3, 1)}",
+        "change_kind": "number_shift",
+        "original": '9',
         "replacement": '8',
     },
     {

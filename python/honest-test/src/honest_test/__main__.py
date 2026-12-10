@@ -8,6 +8,24 @@ surface — it only routes the command-line argument to the declared door.
 import sys
 
 from honest_test import run_cli
+from honest_type import is_fault
 
+# inherits: hd=python/honest-test/honest-test.hd::run_cli -> feature=specs/features/honest-test.feature::run_cli reports its returned Fault as an unsuccessful process exit -> test=python/honest-test/conformance/probe_cli_host.py::probe_fault_exits_unsuccessfully
+# inherits: hd=python/honest-test/honest-test.hd::run_cli -> feature=specs/features/honest-test.feature::run_cli exits successfully after a completed run -> test=python/honest-test/conformance/probe_cli_host.py::probe_completed_run_exits_successfully
 if __name__ == "__main__":
-    run_cli((sys.argv[1:] or ["."])[0])
+    result = run_cli((sys.argv[1:] or ["."])[0])
+    match is_fault(result):
+        case True:
+            sys.stderr.write(f"{result['code']}: {result['message']}\n")
+            raise SystemExit(1)
+    match "mutation_undecided" in result:
+        case True:
+            raise SystemExit(1)
+
+    match result:
+        case {"problem": problem, "remedy": remedy}:
+            # probe_fault_exits_unsuccessfully: status 2, Fault problem and remedy on stderr.
+            sys.stderr.write(f"{problem}\n{remedy}\n")
+            sys.exit(2)
+        # probe_completed_run_exits_successfully: a RunReport matches no case, so the
+        # process falls through to the implicit status 0 with an empty stderr.

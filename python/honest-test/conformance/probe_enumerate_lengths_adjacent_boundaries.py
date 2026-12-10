@@ -1,5 +1,5 @@
 # scenario: enumerate_lengths returns valid lengths and adjacent rejection boundaries
-# inherits: hd=python/honest-test/honest-test-pure.hd::enumerate_lengths -> feature=specs/features/honest-test.feature::enumerate_lengths returns valid lengths and adjacent rejection boundaries
+# inherits: hd=python/honest-test/honest-test-predicates.hd::enumerate_lengths -> feature=specs/features/honest-test.feature::enumerate_lengths returns valid lengths and adjacent rejection boundaries
 """Generate exactly one string at each declared length, including past one alphabet."""
 
 from honest_parse import parse

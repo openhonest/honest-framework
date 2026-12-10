@@ -3,6 +3,7 @@
 import contextlib
 import ctypes
 import ctypes.util
+import errno as error_numbers
 import functools
 import importlib.abc
 import importlib.machinery
@@ -90,6 +91,8 @@ def run_worker(root, module, timeout_seconds, tasks, results, fixture, addresses
     match tree:
         case None:
             run = {"ending": "worker_exception", "errno": None}
+        case {"storage_errno": number}:
+            run = {"ending": "storage_error", "errno": number}
         case {"top": top}:
             run = run_suite({**suite, "tree": tree}, job, timeout_seconds, bool(addresses))
             remove_job_tree(top)
@@ -99,7 +102,7 @@ def run_worker(root, module, timeout_seconds, tasks, results, fixture, addresses
         case {"directory": directory}:
             law = read_law(directory)
     match (run["ending"], fixture):
-        case ("worker_exception", _) | (_, None):
+        case ("worker_exception" | "storage_error", _) | (_, None):
             cleaned = True
         case _:
             cleaned = drop_targets()
@@ -214,34 +217,36 @@ def run_suite(suite, job, timeout_seconds, fixtured):
 
         ending, errno = "returned", None
         signal.signal(signal.SIGALRM, expire_suite)
-        signal.alarm(timeout_seconds)
         try:
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                match suite:
-                    case {"tree": {"top": top, "runner_path": runner_file}}:
-                        os.chdir(top)
-                        sys.path[sys.path.index(conformance)] = os.path.dirname(runner_file)
-                    case _:
-                        runner_file = suite["runner_path"]
-                exec(suite["runner_code"], {"__name__": "__main__", "__file__": runner_file})
-        except SystemExit as stop:
-            match (stop.code, fixtured):
-                case (None | 0, _):
-                    ending = "exit_zero"
-                case (2, True):
-                    ending = "fixture_fault"
+            match suite:
+                case {"tree": {"top": top, "runner_path": runner_file}}:
+                    conformance_slot = sys.path.index(conformance)
+                    os.chdir(top)
+                    sys.path[conformance_slot] = os.path.dirname(runner_file)
                 case _:
-                    ending = "exit_nonzero"
-        except SuiteAlarm:
-            ending = "alarm"
-        except MemoryError:
-            ending = "memory_error"
-        except TimeoutError:
-            ending = "suite_exception"  # the suite's own, although it is an OSError
-        except OSError as error:
-            ending, errno = "os_error", error.errno
-        except Exception:
-            ending = "suite_exception"
+                    runner_file = suite["runner_path"]
+            signal.alarm(timeout_seconds)
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    exec(suite["runner_code"], {"__name__": "__main__", "__file__": runner_file})
+            except SystemExit as stop:
+                match (stop.code, fixtured):
+                    case (None | 0, _):
+                        ending = "exit_zero"
+                    case (2, True):
+                        ending = "fixture_fault"
+                    case _:
+                        ending = "exit_nonzero"
+            except SuiteAlarm:
+                ending = "alarm"
+            except MemoryError:
+                ending = "memory_error"
+            except TimeoutError:
+                ending = "suite_exception"  # the suite's own, although it is an OSError
+            except OSError as error:
+                ending, errno = "os_error", error.errno
+            except Exception:
+                ending = "suite_exception"
         finally:
             signal.alarm(0)
             for module, before in saved:
@@ -371,10 +376,21 @@ def make_job_tree(base, runner_path, job, owner):
                         shutil.copytree(entry, top / entry.name, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
                     case False:
                         shutil.copy2(entry, top / entry.name)
-            except OSError:
-                continue  # an entry this user cannot read is not in the copy, as it was not readable in place
+            except PermissionError as error:
+                match error.filename:
+                    case str() as path:
+                        match pathlib.Path(path).is_relative_to(entry):
+                            case True:
+                                continue  # unreadable in the original workspace
+                raise
         target = top / pathlib.Path(job["path"]).resolve().relative_to(root)
         target.write_text(job["source"], encoding="utf-8")
+    except OSError as error:
+        shutil.rmtree(top, ignore_errors=True)
+        match error.errno:
+            case error_numbers.ENOSPC | error_numbers.EDQUOT:
+                return {"storage_errno": error.errno}
+        return None
     except BaseException:
         shutil.rmtree(top, ignore_errors=True)
         return None
@@ -506,6 +522,8 @@ def worker_message(run, cleaned, timeout_seconds, law):
             reason = f"did not finish within {timeout_seconds}s"
         case "memory_error":
             reason = "the suite ran out of memory"
+        case "storage_error":
+            reason = f"job-tree preparation stopped on storage error {run['errno']}"
         case "os_error":
             reason = f"the suite stopped on operating system error {run['errno']}"
         case "worker_exception":

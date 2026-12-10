@@ -46,6 +46,8 @@ def probe_check_test_body():
         elif got != []:
             bad.append(f"check_test_body returned {got!r} for an honest body, expected []")
     except Exception as e:  # noqa: BLE001
+        if "; 3:5:" not in str(e):
+            bad.append(f"separate violations must have distinct locations in the diagnostic, got {e!r}")
         bad.append(f"check_test_body raised on an honest test body, expected []: {e!r}")
     finally:
         os.unlink(path)
@@ -54,6 +56,7 @@ def probe_check_test_body():
     dishonest = (
         "def test_patched(monkeypatch):\n"
         '    monkeypatch.setattr(service, "fetch", lambda: 1)\n'
+        '    monkeypatch.setattr(service, "send", lambda: 2)\n'
         "    assert service.run() == 1\n"
     )
     collector, path = _collector_over(dishonest)
@@ -100,7 +103,7 @@ def probe_check_test_body():
     except Exception as error:
         reported = str(error)
         missing = sorted(site for site in locations if site not in reported)
-        if "collection_failure" not in reported or missing:
+        if "collection_failure" not in reported or missing or "; 4:5:" not in reported:
             bad.append(f"expected collection_failure identifying both rebinding sites, missing {missing!r}: {reported!r}")
     finally:
         os.unlink(path)

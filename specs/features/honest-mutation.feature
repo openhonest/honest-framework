@@ -2206,6 +2206,7 @@ Feature: honest-mutation, the mutation gate harness
     Given runner_path: str whose job path is outside the workspace root
     When make_job_tree is called
     Then it answers NOTHING and no honest-mutation-job directory remains
+    And ENOSPC or EDQUOT during job-tree setup removes the incomplete tree and returns the storage error number
 
   # hd: python/honest-mutation/honest-mutation.hd::remove_job_tree
   # spec: 9.6
@@ -3243,6 +3244,7 @@ Feature: honest-mutation, the mutation gate harness
     Given suite: Suite and job: Job and timeout_seconds: int, in a process whose working directory is deleted, with a runner that writes a marker by absolute path and raises OSError with ENOENT
     When run_suite is called
     Then it answers ending worker_exception with errno NOTHING, nothing is raised and no marker exists
+    And a healthy original directory with a missing nested job directory also returns worker_exception before any suite code runs
 
   # hd: python/honest-mutation/honest-mutation.hd::run_suite
   # spec: 9.6

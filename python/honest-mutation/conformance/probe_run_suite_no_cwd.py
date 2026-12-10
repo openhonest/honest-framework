@@ -36,6 +36,8 @@ root = payload["root"]
 import honest_mutation.run as unit
 suite = unit.prepare_worker(root, "fx", None, {})
 job = {"position": 0, "fqmn": "honest_fx", "path": os.path.join(root, "honest_fx.py"), "source": ""}
+if payload.get("nested_missing"):
+    suite["tree"] = {"top": os.path.join(root, "missing-job-tree"), "runner_path": suite["runner_path"]}
 if payload["delete"]:
     gone = tempfile.mkdtemp(dir=root)
     os.chdir(gone)
@@ -67,4 +69,13 @@ def probe_run_suite_no_cwd():
         return [f"child: {done}"]
     bad = []
     check(bad, "observed", seen, {"run": {"ending": "worker_exception", "errno": None}, "ran": False})
+    with tempfile.TemporaryDirectory() as tmp:
+        root = os.path.realpath(tmp)
+        runner = RUNNER.replace("@MARKER@", repr(os.path.join(root, "ran")))
+        build_tree(root, {"honest-fx/conformance/run_conformance.py": runner})
+        seen, done = child(root, CHILD, {"root": root, "delete": False, "nested_missing": True}, root, {}, 60)
+    if seen is None:
+        return bad + [f"child: {done}"]
+    check(bad, "an unusable nested job tree is an infrastructure failure",
+          seen, {"run": {"ending": "worker_exception", "errno": None}, "ran": False})
     return bad

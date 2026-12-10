@@ -11,6 +11,7 @@ def O(observation, cause):
 
 _CASES = [
     ('ENOSPC', {"ending": 'os_error', "errno": errno.ENOSPC}, O("undecided", "storage_bound")),
+    ('setup ENOSPC', {"ending": 'storage_error', "errno": errno.ENOSPC}, O("undecided", "storage_bound")),
     ('EDQUOT', {"ending": 'os_error', "errno": errno.EDQUOT}, O("undecided", "storage_bound")),
     ('ENOENT', {"ending": 'os_error', "errno": errno.ENOENT}, O("caught", None)),
     ('EIO', {"ending": 'os_error', "errno": errno.EIO}, O("caught", None)),

@@ -15,6 +15,7 @@ honest_test.run_mutant_suite.
 """
 
 from honest_test import run_mutant_suite
+from honest_test.io_boundary import _MUTATION_DEADLINE_SECONDS
 
 
 def probe_run_mutant_suite():
@@ -41,6 +42,8 @@ def probe_run_mutant_suite():
     if observation.get("completed") is not True:
         bad.append(f"a trivial source that terminates at once should finish inside the bound, completed True: {observation}")
 
+    if _MUTATION_DEADLINE_SECONDS != 15:
+        bad.append(f"the standard subprocess deadline must remain 15 seconds: {_MUTATION_DEADLINE_SECONDS!r}")
     return bad
 
 

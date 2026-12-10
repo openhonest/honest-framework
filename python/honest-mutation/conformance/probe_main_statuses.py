@@ -76,11 +76,12 @@ def CHILD(code, *args, stdin_pipe_closed=False):
     done = subprocess.run([sys.executable, "-c", HANDOFF + code, *loaded_source(), *args], env=env, capture_output=True, timeout=60)
     return done.returncode, done.stdout, done.stderr
 
-MAIN = "import sys\nfrom honest_mutation.report import main\nsys.exit(main(sys.argv[1:]))"
-
-
 def probe_main_statuses():
     bad = []
+    launcher = Path(__file__).resolve().parents[2] / "mutate_report.py"
+    if not launcher.is_file():
+        return ["the declared comparison launcher python/mutate_report.py is missing"]
+    command = f"__file__ = {str(launcher)!r}\n" + launcher.read_text(encoding="utf-8")
     k = ENTRY(IDENT())
     rows = [("held", [k], [k], {}, 0), ("revived", [k], [ENTRY(IDENT(), "survived")], {}, 10),
             ("unproven", [k], [], {}, 11), ("not_comparable", [k], [k], {"module": "type"}, 12)]
@@ -89,7 +90,7 @@ def probe_main_statuses():
             a, b = Path(tmp, answer + ".a.json"), Path(tmp, answer + ".b.json")
             a.write_bytes(DOC(REPORT(before)))
             b.write_bytes(DOC(REPORT(after, **over)))
-            code, out, err = CHILD(MAIN, "compare", str(a), str(b))
+            code, out, err = CHILD(command, "compare", str(a), str(b))
             CHECK(bad, answer + " status", code, status)
             CHECK(bad, answer + " answer", json.loads(out)["answer"] if out else None, answer)
     return bad

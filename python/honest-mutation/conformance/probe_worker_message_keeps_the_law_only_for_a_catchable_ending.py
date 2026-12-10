@@ -11,7 +11,7 @@ def check(bad, label, got, expect):
 
 
 KEPT = ("exit_nonzero", "suite_exception", "os_error")
-DROPPED = ("returned", "exit_zero", "alarm", "memory_error", "worker_exception", "fixture_fault")
+DROPPED = ("returned", "exit_zero", "alarm", "memory_error", "worker_exception", "fixture_fault", "storage_error")
 
 
 def probe_worker_message_keeps_the_law_only_for_a_catchable_ending():

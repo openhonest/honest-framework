@@ -12,8 +12,9 @@ No classes, no mocks: the links are real functions, and io_monitor is the real r
 restore instrumentation, not a test double.
 """
 
-import json
-import subprocess
+from contextlib import redirect_stderr, redirect_stdout
+import builtins
+import io
 import sys
 
 from honest_test import io_monitor
@@ -37,27 +38,18 @@ def _pure_link(manifest):
     return {**manifest, "seen": True}
 
 
-_INPUT_PROBE_SOURCE = r"""
-import json
-import sys
-from honest_test import io_monitor
-
-def stream_calls(manifest):
+def _stream_calls(manifest):
     manifest["line"] = input()
     manifest["remaining"] = sys.stdin.read()
     print("stdout through print")
     sys.stdout.write("stdout direct\n")
     sys.stderr.write("stderr direct\n")
 
-manifest = {}
-calls = io_monitor(stream_calls, manifest)
-print(json.dumps({"calls": calls, "manifest": manifest}))
-"""
-
 
 def probe_io_monitor():
     bad = []
 
+    bindings = (builtins.open, builtins.print, builtins.input)
     recorded = io_monitor(_io_link, {"a": 1})
     if not any(name.split(".")[-1] == "open" for name in recorded):
         bad.append(f"io_monitor should record the open() call a link makes, got {recorded!r}")
@@ -69,29 +61,28 @@ def probe_io_monitor():
     if not any(name.split(".")[-1] == "write" for name in streamed):
         bad.append(f"io_monitor should record a direct sys.stdout.write call, got {streamed!r}")
 
-    child = subprocess.run(
-        [sys.executable, "-c", _INPUT_PROBE_SOURCE],
-        input="one\ntwo\n",
-        capture_output=True,
-        text=True,
-        timeout=5,
-        check=False,
-    )
-    if child.returncode != 0:
-        bad.append(f"io_monitor could not record the real stream calls: {child.stderr!r}")
-    else:
-        result = json.loads(child.stdout.splitlines()[-1])
-        names = set(result["calls"])
-        expected = {"print", "input", "stdout.write", "stderr.write", "stdin.read"}
-        observed = {name.removeprefix("builtins.").removeprefix("sys.") for name in names}
-        if observed != expected:
-            bad.append(f"io_monitor stream call names: expected {sorted(expected)!r}, got {sorted(observed)!r}")
-        if result["manifest"] != {"line": "one", "remaining": "two\n"}:
-            bad.append(f"io_monitor changed the real stdin results: {result['manifest']!r}")
-        if child.stdout.splitlines()[:-1] != ["stdout through print", "stdout direct"]:
-            bad.append(f"io_monitor changed stdout: {child.stdout!r}")
-        if child.stderr != "stderr direct\n":
-            bad.append(f"io_monitor changed stderr: {child.stderr!r}")
+    manifest = {}
+    stdout, stderr = io.StringIO(), io.StringIO()
+    original_stdin = sys.stdin
+    sys.stdin = io.StringIO("one\ntwo\n")
+    try:
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            names = set(io_monitor(_stream_calls, manifest))
+    finally:
+        sys.stdin = original_stdin
+
+    expected = {"builtins.print", "builtins.input", "sys.stdout.write", "sys.stderr.write", "sys.stdin.read"}
+    if names != expected:
+        bad.append(f"io_monitor stream call names: expected {sorted(expected)!r}, got {sorted(names)!r}")
+    if manifest != {"line": "one", "remaining": "two\n"}:
+        bad.append(f"io_monitor changed the real stdin results: {manifest!r}")
+    if stdout.getvalue().splitlines() != ["stdout through print", "stdout direct"]:
+        bad.append(f"io_monitor changed stdout: {stdout.getvalue()!r}")
+    if stderr.getvalue() != "stderr direct\n":
+        bad.append(f"io_monitor changed stderr: {stderr.getvalue()!r}")
+
+    if (builtins.open, builtins.print, builtins.input) != bindings:
+        bad.append("io_monitor did not restore the original builtin bindings")
 
     clean = io_monitor(_pure_link, {"a": 1})
     if clean != []:

@@ -8,7 +8,32 @@ negated. It reads no world and returns a list of ints.
 honest-test has no code yet, so importing honest_test fails — the correct red state.
 """
 
+import os
+import sys
+
 from honest_test import fibonacci_sequence
+
+
+def _fibonacci_with_progress_bound(limit, negative):
+    """A known small input must finish in a bounded number of function steps."""
+    if os.environ.get("HONEST_MUTATION") != "1":
+        return fibonacci_sequence(limit, negative)
+    previous = sys.gettrace()
+    remaining = 128
+
+    def record(frame, event, arg):
+        nonlocal remaining
+        if frame.f_code is fibonacci_sequence.__code__ and event == "line":
+            remaining -= 1
+            if remaining == 0:
+                raise AssertionError(f"the recurrence made no bounded progress at {limit!r}")
+        return record
+
+    sys.settrace(record)
+    try:
+        return fibonacci_sequence(limit, negative)
+    finally:
+        sys.settrace(previous)
 
 
 def probe_fibonacci_sequence():
@@ -33,7 +58,7 @@ def probe_fibonacci_sequence():
     ]
 
     for limit, negative, expected in cases:
-        got = fibonacci_sequence(limit, negative)
+        got = _fibonacci_with_progress_bound(limit, negative)
         if got != expected:
             bad.append(
                 f"fibonacci_sequence({limit}, {negative}) = {got!r}, expected {expected!r}"
@@ -41,7 +66,7 @@ def probe_fibonacci_sequence():
 
     # The non-negative direction is always a prefix-free suffix: with negative=False
     # every value is >= 0, and the sequence is non-decreasing after the seed.
-    plain = fibonacci_sequence(100, False)
+    plain = _fibonacci_with_progress_bound(100, False)
     if any(v < 0 for v in plain):
         bad.append(f"negative=False must yield no negative values: {plain!r}")
     if plain[0] != 0:

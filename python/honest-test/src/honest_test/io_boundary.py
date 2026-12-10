@@ -8,17 +8,23 @@ the pure core and touch the world only through them.
 import builtins
 import copy
 import importlib
+import io
 import json
+import math
+import os
+import selectors
+import signal
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
-from honest_type import is_fault
+from honest_type import fault as type_fault, is_fault
 from honest_type.chains import chain_meta, is_chain, is_link, link_meta
 from honest_type.state_machine import transition
 
-from honest_test._util import _choose, _pick
+from honest_test._util import _choose, _pick, _read_or
 from honest_test.analyze import classify_mutant_result, parse_source, resolve_supplied_config, source_mutants
 from honest_test.generate import adversarial_neighbors, enumerate_sets, enumerate_test_cases
 from honest_test.honesty import (
@@ -32,6 +38,7 @@ from honest_test.honesty import (
     server_rejection,
 )
 from honest_test.machines import test_adversarial_state_machine, test_invalid_transitions, test_valid_transitions
+from honest_test.mutation_spans import apply_verified_mutation, build_mutation_span_index, plan_mutation_run
 from honest_test.report import (
     build_coverage_report,
     build_run_report,
@@ -39,25 +46,32 @@ from honest_test.report import (
     render_report,
 )
 
-_LIVE_FIELDS = (
-    "vocabularies", "bindings", "links", "link_declarations", "chains",
-    "machines", "schemas", "components", "providers", "gates",
-)
-
 NONDETERMINISTIC_CALLS = (
-    "time.time", "time.time_ns", "time.monotonic", "time.perf_counter", "time.process_time",
-    "random.random", "random.randint", "uuid.uuid4", "os.urandom",
+    "time.time", "time.time_ns", "time.monotonic", "time.perf_counter", "time.process_time", "time.sleep",
+    "random.random", "random.randint", "random.getrandbits", "random.choice", "random.randrange",
+    "secrets.choice", "secrets.randbelow", "secrets.randbits", "secrets.token_bytes", "secrets.token_hex", "secrets.token_urlsafe",
+    "uuid.uuid1", "uuid.uuid3", "uuid.uuid4", "uuid.uuid5", "os.urandom",
+    "os.getenv", "os.getlogin", "os.getpid", "os.getppid", "os.getcwd", "os.uname", "os.environ.get", "getpass.getuser",
+    "platform.machine", "platform.node", "platform.release", "platform.system", "platform.version", "platform.python_version",
+    "threading.current_thread", "threading.get_ident", "threading.active_count",
+    "multiprocessing.current_process", "multiprocessing.cpu_count",
+    "asyncio.get_event_loop", "asyncio.current_task",
+    "id",
 )
 
 
 # ---- readers ---------------------------------------------------------------
 
 
+# inherits: hd=python/honest-test/honest-test.hd::read_source -> feature=specs/features/honest-test.feature::read_source pulls one source file's text from disk -> test=python/honest-test/conformance/probe_read_source.py::probe_read_source
+# hd: read_source
 def read_source(path):
     """Pull one source file's complete text from disk (section 11)."""
     return Path(path).read_text(encoding="utf-8")
 
 
+# inherits: hd=python/honest-test/honest-test.hd::read_config -> feature=specs/features/honest-test.feature::read_config reads honest-test.toml and decodes it to a plain table -> test=python/honest-test/conformance/probe_read_config.py::probe_read_config
+# hd: read_config
 def read_config(path):
     """Read honest-test.toml once and decode it to the plain parsed table; the empty table
     when the file does not exist (sections 3.6, 10)."""
@@ -65,6 +79,8 @@ def read_config(path):
     return _pick(source.exists(), lambda: tomllib.loads(source.read_text(encoding="utf-8")), lambda: {})
 
 
+# inherits: hd=python/honest-test/honest-test.hd::read_template -> feature=specs/features/honest-test.feature::read_template reads one shipped step-library template file -> test=python/honest-test/conformance/probe_read_template.py::probe_read_template
+# hd: read_template
 def read_template(path):
     """Read one shipped step-library template file's complete text (sections 8.2, 8.4,
     8.6)."""
@@ -100,6 +116,8 @@ def load_under_test(src_dir):
     machines = list(filter(lambda value: hasattr(value, "get") and "transitions" in value and "states" in value, attributes))
     chains = list(filter(is_chain, attributes))
 
+    # inherits: hd=python/honest-test/honest-test.hd::_contract -> feature=specs/features/honest-test.feature::_contract builds a link contract row from the declared chain metadata -> test=python/honest-test/conformance/probe_load_under_test.py::probe_load_under_test
+    # hd: _contract
     def _contract(chain):
         chain_links = chain_meta(chain)["links"]
         upstream = link_meta(chain_links[0])
@@ -120,23 +138,193 @@ def load_under_test(src_dir):
     }
 
 
-def run_mutant_suite(source):
-    """Run one source through the conformance harness out of process under a time bound and
-    return a MutantObservation (section 9.6): the observed output as text and whether the run
-    finished inside the bound. The mutant runs out of process, never inline, so an
-    infinite-loop mutant cannot run in honest-test's own process."""
+_MUTATION_DEFAULTS = {
+    "memory_limit_bytes": 536_870_912,
+    "sample_interval_seconds": 0.05,
+    "capture_limit_bytes": 1_048_576,
+}
+_MUTATION_DEADLINE_SECONDS = 15
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_validate_mutation_bounds -> feature=specs/features/honest-test.feature::_validate_mutation_bounds validates positive integer byte limits and a positive finite sampling interval -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
+# hd: _validate_mutation_bounds
+def _validate_mutation_bounds(memory_limit_bytes, sample_interval_seconds, capture_limit_bytes):
+    limits = (memory_limit_bytes, capture_limit_bytes)
+    valid_bytes = all(type(value) is int and value > 0 for value in limits)
+    valid_interval = (
+        type(sample_interval_seconds) in (int, float)
+        and 0 < sample_interval_seconds < math.inf
+    )
+    return _pick(
+        valid_bytes and valid_interval,
+        lambda: None,
+        lambda: type_fault(
+            "invalid_mutation_bounds",
+            "Use positive integer byte limits and a positive finite sample interval.",
+            "server", [], {},
+        ),
+    )
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_sample_group_rss -> feature=specs/features/honest-test.feature::_sample_group_rss reads and sums ps resident KiB for the requested process group and returns bytes -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
+# hd: _sample_group_rss
+def _sample_group_rss(group, timeout):
+    """Return summed RSS in bytes, with zero for a group that has already exited."""
     try:
-        completed = subprocess.run(
-            [sys.executable, "-I", "-c", source],
-            capture_output=True,
-            text=True,
-            timeout=15,
+        result = subprocess.run(
+            ["ps", "-axo", "pgid=,rss="],
+            capture_output=True, check=True, timeout=timeout,
         )
-        return {"output": completed.stdout + completed.stderr, "completed": True}
+        pgid = _pick(group is None, os.getpgrp, lambda: group)
+        rows = [tuple(map(int, line.split())) for line in result.stdout.splitlines()]
+        return sum(kib * 1024 for _, kib in filter(lambda row: row[0] == pgid, rows))
     except subprocess.TimeoutExpired:
-        return {"output": "", "completed": False}
+        return type_fault("sample_timeout", "The process sampler exhausted its deadline.", "server", [], {})
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return _unbounded_child(f"Could not sample process-group memory: {error}")
 
 
+# inherits: hd=python/honest-test/honest-test.hd::_unbounded_child -> feature=specs/features/honest-test.feature::_unbounded_child builds the explicit Fault returned when sampling cannot be maintained -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
+# hd: _unbounded_child
+def _unbounded_child(message):
+    return type_fault("unbounded_child", message, "server", [], {})
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_stop_mutation_group -> feature=specs/features/honest-test.feature::_stop_mutation_group stops the group if present and waits for the source process -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
+# hd: _stop_mutation_group
+def _stop_mutation_group(child):
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        child.kill()
+    finally:
+        child.wait()
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_read_mutation_events -> feature=specs/features/honest-test.feature::_read_mutation_events reads the ready child streams -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_capture_and_configuration
+# hd: _read_mutation_events
+def _read_mutation_events(selector, timeout):
+    return [(key, os.read(key.fd, io.DEFAULT_BUFFER_SIZE)) for key, _ in selector.select(timeout)]
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_mutation_due -> feature=specs/features/honest-test.feature::_mutation_due includes the exact cutoff -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_released_bounds
+# hd: _mutation_due
+def _mutation_due(now, cutoff):
+    return now >= cutoff
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_memory_ceiling_exceeded -> feature=specs/features/honest-test.feature::_memory_ceiling_exceeded permits equality with the ceiling -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_released_bounds
+# hd: _memory_ceiling_exceeded
+def _memory_ceiling_exceeded(resident_bytes, ceiling_bytes):
+    return resident_bytes > ceiling_bytes
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_observe_mutation_child -> feature=specs/features/honest-test.feature::_observe_mutation_child drains the streams and records either completion, deadline, or sampled memory evidence -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
+# hd: _observe_mutation_child
+def _observe_mutation_child(child, memory_limit_bytes, sample_interval_seconds, capture_limit_bytes, deadline_seconds):
+    started = time.monotonic()
+    deadline = started + deadline_seconds
+    next_sample = started + sample_interval_seconds
+    buffers = (bytearray(), bytearray())
+    with selectors.DefaultSelector() as selector:
+        selector.register(child.stdout, selectors.EVENT_READ, buffers[0])
+        selector.register(child.stderr, selectors.EVENT_READ, buffers[1])
+        while selector.get_map() or child.poll() is None:
+            now = time.monotonic()
+            match _mutation_due(now, deadline):
+                case True:
+                    return {"output": "", "completed": False}
+            match _mutation_due(now, next_sample):
+                case True:
+                    rss = _sample_group_rss(child.pid, deadline - now)
+                    match rss:
+                        case {"code": "sample_timeout"}:
+                            return {"output": "", "completed": False}
+                        case {"code": _}:
+                            return rss
+                    match (_memory_ceiling_exceeded(rss, memory_limit_bytes), rss == 0 and child.poll() is None):
+                        case True, _:
+                            return {"output": "", "completed": False, "memory_limit": {
+                                "observed_bytes": rss, "ceiling_bytes": memory_limit_bytes,
+                            }}
+                        case _, True:
+                            return _unbounded_child("The sampler cannot observe the running source group.")
+                    next_sample = now + sample_interval_seconds
+            wait = max(0, min(next_sample, deadline) - time.monotonic())
+            for key, block in _read_mutation_events(selector, wait):
+                _pick(
+                    bool(block),
+                    lambda: key.data.extend(block[:max(0, capture_limit_bytes - len(key.data))]),
+                    lambda: selector.unregister(key.fileobj),
+                )
+    stdout, stderr = (buffer.decode("utf-8", errors="replace") for buffer in buffers)
+    return {"output": stdout + stderr, "completed": True}
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_supports_mutation_sampling -> feature=specs/features/honest-test.feature::_supports_mutation_sampling recognizes the supported platforms -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_released_bounds
+# hd: _supports_mutation_sampling
+def _supports_mutation_sampling(platform):
+    return platform in {"darwin", "linux"}
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_check_mutation_sampling -> feature=specs/features/honest-test.feature::_check_mutation_sampling verifies platform and process group sampling before launch -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_sampler_scope
+# hd: _check_mutation_sampling
+def _check_mutation_sampling(timeout, platform):
+    match _supports_mutation_sampling(platform):
+        case False:
+            return _unbounded_child("No supported sampler can observe this process group.")
+    rss = _sample_group_rss(None, timeout)
+    match rss:
+        case {"code": "sample_timeout", "message": message}:
+            return _unbounded_child(message)
+        case {"code": _}:
+            return rss
+        case 0:
+            return _unbounded_child("No supported sampler can observe this process group.")
+    return None
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_start_mutation_child -> feature=specs/features/honest-test.feature::_start_mutation_child starts the source in an isolated group -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_memory_limit
+# hd: _start_mutation_child
+def _start_mutation_child(source):
+    try:
+        return subprocess.Popen(
+            [sys.executable, "-I", "-c", source], start_new_session=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+    except (OSError, ValueError) as error:
+        return _unbounded_child(f"Could not start a bounded source process: {error}")
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_launch_bounded_child -> feature=specs/features/honest-test.feature::_launch_bounded_child launches and reaps the sampled source process -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_memory_limit
+# hd: _launch_bounded_child
+def _launch_bounded_child(source, bounds):
+    child = _start_mutation_child(source)
+    match child:
+        case {"code": _}:
+            return child
+    with child:
+        try:
+            return _observe_mutation_child(child, **bounds, deadline_seconds=_MUTATION_DEADLINE_SECONDS)
+        finally:
+            _stop_mutation_group(child)
+
+
+# inherits: hd=python/honest-test/honest-test.hd::run_mutant_suite -> feature=specs/features/honest-test.feature::run_mutant_suite runs one source through the conformance suite out of process -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
+# hd: run_mutant_suite
+def run_mutant_suite(source, **settings):
+    """Observe an isolated child through the deadline and sampled process-group memory bound."""
+    bounds = {**_MUTATION_DEFAULTS, **settings}
+    invalid = _validate_mutation_bounds(**bounds)
+    match invalid is not None:
+        case True:
+            return invalid
+    unavailable = _check_mutation_sampling(_MUTATION_DEADLINE_SECONDS, sys.platform)
+    return _pick(unavailable is not None, lambda: unavailable, lambda: _launch_bounded_child(source, bounds))
+
+
+# inherits: hd=python/honest-test/honest-test.hd::io_monitor -> feature=specs/features/honest-test.feature::io_monitor records the link's I/O calls while leaving its result unchanged -> test=python/honest-test/conformance/probe_io_monitor.py::probe_io_monitor
+# hd: io_monitor
 def io_monitor(link, test_manifest):
     """The boundary-isolation monitor (section 4.4), the kind=io plug run_suite injects into
     verify_under_monitor. Record-and-restore instrumentation: it patches the known I/O
@@ -147,12 +335,18 @@ def io_monitor(link, test_manifest):
     uniform way."""
     record = []
 
+    # inherits: hd=python/honest-test/honest-test.hd::_wrap -> feature=specs/features/honest-test.feature::_wrap builds a wrapper that records the call name and delegates to the original -> test=python/honest-test/conformance/probe_io_monitor.py::probe_io_monitor
+    # hd: _wrap
     def _wrap(name, original):
+        # inherits: hd=python/honest-test/honest-test.hd::_recording -> feature=specs/features/honest-test.feature::_recording records a monitored call and delegates with the original arguments -> test=python/honest-test/conformance/probe_io_monitor.py::probe_io_monitor
+        # hd: _recording
         def _recording(*args, **kwargs):
             record.append(name)
             return original(*args, **kwargs)
         return _recording
 
+    # inherits: hd=python/honest-test/honest-test.hd::_install -> feature=specs/features/honest-test.feature::_install installs recording wrappers while retaining the original attributes for restoration -> test=python/honest-test/conformance/probe_io_monitor.py::probe_io_monitor
+    # hd: _install
     def _install(targets, saved):
         for owner, attr, name in targets:
             original = getattr(owner, attr)
@@ -160,6 +354,8 @@ def io_monitor(link, test_manifest):
             saved.append((owner, attr, original))
         return saved
 
+    # inherits: hd=python/honest-test/honest-test.hd::_restore -> feature=specs/features/honest-test.feature::_restore restores the original monitored attributes -> test=python/honest-test/conformance/probe_io_monitor.py::probe_io_monitor
+    # hd: _restore
     def _restore(saved):
         for owner, attr, original in saved:
             setattr(owner, attr, original)
@@ -182,51 +378,76 @@ def io_monitor(link, test_manifest):
     return record
 
 
-def call_monitor(link, test_manifest):
-    """The non-determinism monitor (section 4.5), the kind=nondeterminism plug run_suite
-    injects into verify_under_monitor, the exact parallel of io_monitor. Record-and-restore
-    instrumentation: for each call-form in NONDETERMINISTIC_CALLS it imports the owning module
-    and patches the attribute so each records its own call-form name then delegates to the real
-    function, runs the link once, and restores every original in a finally — so the patch never
-    leaks and no result changes. It returns the list of detected non-deterministic call-form
-    names, empty when the link made no such call. By patching the target symbols it catches
-    non-determinism that enters through an attribute chain or dynamic dispatch, the dynamic
-    paths static HC008 misses."""
-    record = []
+# inherits: hd=python/honest-test/honest-test.hd::_available_call_target -> feature=specs/features/honest-test.feature::_available_call_target permits absent platform-specific bindings only -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
+# hd: _available_call_target
+def _available_call_target(target):
+    name, owner, attr = target
+    return name not in {"os.getlogin", "os.uname"} or hasattr(owner, attr)
 
-    def _wrap(name, original):
-        def _recording(*args, **kwargs):
+
+# inherits: hd=python/honest-test/honest-test.hd::call_monitor -> feature=specs/features/honest-test.feature::call_monitor records the link's non-deterministic calls while leaving its result unchanged -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
+# hd: call_monitor
+def call_monitor(link, test_manifest):
+    """Record concrete section 4.5 calls while preserving their behavior and bindings."""
+    record = []
+    saved = []
+
+    # inherits: hd=python/honest-test/honest-test.hd::_wrap_call -> feature=specs/features/honest-test.feature::_wrap_call creates a forwarding wrapper for the concrete target -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
+    # hd: _wrap_call
+    def _wrap_call(name, original):
+        # inherits: hd=python/honest-test/honest-test.hd::_record_call -> feature=specs/features/honest-test.feature::_record_call records the published name and forwards the call -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
+        # hd: _record_call
+        def _record_call(*args, **kwargs):
             record.append(name)
             return original(*args, **kwargs)
-        return _recording
+        return _record_call
 
-    def _target(name):
-        module_name, attr = name.rsplit(".", 1)
-        return (importlib.import_module(module_name), attr, name)
+    # inherits: hd=python/honest-test/honest-test.hd::_call_target -> feature=specs/features/honest-test.feature::_call_target resolves builtins, module attributes and the environment mapping method -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
+    # hd: _call_target
+    def _call_target(name):
+        owner, _, attr = name.rpartition(".")
+        match owner:
+            case "":
+                return builtins, attr
+            case "os.environ":
+                return importlib.import_module("os").environ, attr
+            case _:
+                return importlib.import_module(owner), attr
 
-    def _install(targets, saved):
-        for owner, attr, name in targets:
+    # inherits: hd=python/honest-test/honest-test.hd::_install_calls -> feature=specs/features/honest-test.feature::_install_calls installs wrappers and saves binding ownership for restoration -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
+    # hd: _install_calls
+    def _install_calls(targets):
+        for name, owner, attr in targets:
             original = getattr(owner, attr)
-            setattr(owner, attr, _wrap(name, original))
-            saved.append((owner, attr, original))
-        return saved
+            direct = attr in vars(owner)
+            setattr(owner, attr, _wrap_call(name, original))
+            saved.append((owner, attr, original, direct))
 
-    def _restore(saved):
-        for owner, attr, original in saved:
-            setattr(owner, attr, original)
-        return None
+    # inherits: hd=python/honest-test/honest-test.hd::_restore_calls -> feature=specs/features/honest-test.feature::_restore_calls restores bindings in reverse order and removes inherited-method overrides -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
+    # hd: _restore_calls
+    def _restore_calls():
+        for owner, attr, original, direct in reversed(saved):
+            match direct:
+                case True:
+                    setattr(owner, attr, original)
+                case _:
+                    delattr(owner, attr)
 
-    saved = _install([_target(name) for name in NONDETERMINISTIC_CALLS], [])
+    targets = [(name, *_call_target(name)) for name in NONDETERMINISTIC_CALLS]
+    available = filter(_available_call_target, targets)
     try:
+        _install_calls(available)
         link(test_manifest)
     finally:
-        _restore(saved)
+        _restore_calls()
     return record
 
 
 # ---- doors -----------------------------------------------------------------
 
 
+# inherits: hd=python/honest-test/honest-test.hd::run_cli -> feature=specs/features/honest-test.feature::run_cli opens the CLI door and drives the whole run -> test=python/honest-test/conformance/probe_run_cli.py::probe_run_cli
+# hd: run_cli
 def run_cli(src_dir):
     """The CLI door (section 11): hand src_dir to run_suite and return what it returned —
     the assembled RunReport, or the Fault run_suite passed outward. Raises nothing."""
@@ -261,6 +482,8 @@ def run_body_check(source):
 
 
 # inherits: hd=python/honest-test/honest-test.hd::run_suite -> feature=specs/features/honest-test.feature::run_suite drives the whole CLI run from source directory to report -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+# inherits: hd=python/honest-test/honest-test.hd::run_suite -> feature=specs/features/honest-test.feature::run_suite applies exact mutation spans in source with non-ASCII characters -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite_non_ascii_mutation_spans
+# inherits: hd=python/honest-test/honest-test.hd::run_suite -> feature=specs/features/honest-test.feature::run_suite returns a parse Fault before importing any module -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite_parse_fault_before_import
 # hd: run_suite
 def run_suite(src_dir):
     """Drive the whole CLI run over a source directory (section 11): resolve the config,
@@ -268,33 +491,69 @@ def run_suite(src_dir):
     pure core — enumerate, measure coverage, tally mutation, assemble the RunReport, print
     it and write coverage.json. A file that does not parse comes back as the Fault
     source_mutants answered, passed outward rather than swallowed."""
+    # inherits: hd=python/honest-test/honest-test.hd::_is_fault -> feature=specs/features/honest-test.feature::_is_fault recognizes a source diagnostic with its problem field -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _is_fault
     def _is_fault(value):
-        return hasattr(value, "get") and "problem" in value
+        return "problem" in value
 
+    # inherits: hd=python/honest-test/honest-test.hd::_first_fault -> feature=specs/features/honest-test.feature::_first_fault finds the first source diagnostic in input order -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _first_fault
     def _first_fault(sources):
         return next(filter(lambda pair: _is_fault(pair[1]), sources), None)
 
+    # inherits: hd=python/honest-test/honest-test.hd::_vocab_coverage -> feature=specs/features/honest-test.feature::_vocab_coverage computes coverage for each live vocabulary -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _vocab_coverage
     def _vocab_coverage(live):
-        return {str(index): coverage_ratio(len(enumerate_sets(vocab)), len(enumerate_sets(vocab)) or 1) for index, vocab in enumerate(live["vocabularies"])}
+        counts = map(lambda vocab: len(enumerate_sets(vocab)), live["vocabularies"])
+        return {str(index): coverage_ratio(count, max(1, count)) for index, count in enumerate(counts)}
 
+    # inherits: hd=python/honest-test/honest-test.hd::_mutation_tally -> feature=specs/features/honest-test.feature::_mutation_tally runs the baseline and candidate in order, tracking catches and memory-limited observations -> test=python/honest-test/conformance/probe_mutation_memory_cli.py::run
+    # hd: _mutation_tally
     def _mutation_tally(sources):
         caught = 0
         total = 0
-        for text, mutants in sources:
-            baseline = run_mutant_suite(text)
-            for mutant in mutants:
-                observation = run_mutant_suite(text.replace(mutant["original"], mutant["replacement"], 1))
-                verdict = classify_mutant_result(baseline["output"], observation["output"], observation["completed"])
-                total = total + 1
-                caught = caught + _choose(verdict["verdict"] == "caught", 1, 0)
-        return caught, total
+        undecided = []
+        active = list(filter(lambda pair: bool(pair[1]), sources))
+        match bool(active):
+            case True:
+                unavailable = _check_mutation_sampling(_MUTATION_DEADLINE_SECONDS, sys.platform)
+                match unavailable is not None:
+                    case True:
+                        return unavailable
+        for text, mutants in active:
+            baseline = _launch_bounded_child(text, bounds)
+            for edit, location in mutants:
+                total += 1
+                match "completed" in baseline and baseline["completed"]:
+                    case False:
+                        observation = baseline
+                    case _:
+                        observation = _launch_bounded_child(edit["source"], bounds)
+                match is_fault(observation):
+                    case True:
+                        return observation
+                match "memory_limit" in observation:
+                    case True:
+                        undecided.append({"location": location, "memory_limit": observation["memory_limit"]})
+                    case _:
+                        verdict = classify_mutant_result(
+                            baseline["output"], observation["output"], observation["completed"],
+                        )
+                        caught += _choose(verdict["verdict"] == "caught", 1, 0)
+        return caught, total, undecided
 
+    # inherits: hd=python/honest-test/honest-test.hd::_is_vocab -> feature=specs/features/honest-test.feature::_is_vocab recognizes a vocabulary record by its base types -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _is_vocab
     def _is_vocab(accepts):
         return hasattr(accepts, "get") and "base_types" in accepts
 
+    # inherits: hd=python/honest-test/honest-test.hd::_checkable -> feature=specs/features/honest-test.feature::_checkable chooses non-boundary links that accept a vocabulary -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _checkable
     def _checkable(pair):
         return (not pair[1]["boundary"]) and _is_vocab(pair[1]["accepts"])
 
+    # inherits: hd=python/honest-test/honest-test.hd::_link_findings -> feature=specs/features/honest-test.feature::_link_findings runs the link on independent manifests and checks result equality and input mutation -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _link_findings
     def _link_findings(link, accepts):
         findings = []
         for manifest in enumerate_sets(accepts):
@@ -306,11 +565,15 @@ def run_suite(src_dir):
             findings.extend(mutation_findings(before, manifest))
         return findings
 
+    # inherits: hd=python/honest-test/honest-test.hd::_honesty_failures -> feature=specs/features/honest-test.feature::_honesty_failures tallies failure findings for checkable links -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _honesty_failures
     def _honesty_failures(live):
         checkable = filter(_checkable, zip(live["links"], live["link_declarations"]))
         findings = [found for link, decl in checkable for found in _link_findings(link, decl["accepts"])]
         return len(list(filter(lambda found: found["kind"] == "failure", findings)))
 
+    # inherits: hd=python/honest-test/honest-test.hd::_contract_failures -> feature=specs/features/honest-test.feature::_contract_failures tallies downstream server rejections for the live chains -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _contract_failures
     def _contract_failures(live):
         checkable = filter(lambda entry: _is_vocab(entry["vocab"]), live["chain_declarations"])
         findings = []
@@ -327,24 +590,36 @@ def run_suite(src_dir):
                     findings.extend(chain_contract_findings(rejected))
         return len(list(filter(lambda found: found["kind"] == "failure", findings)))
 
+    # inherits: hd=python/honest-test/honest-test.hd::_machine_checks -> feature=specs/features/honest-test.feature::_machine_checks collects valid, invalid and adversarial transition findings -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _machine_checks
     def _machine_checks(machine):
         return test_valid_transitions(machine, transition) + test_invalid_transitions(machine, transition) + test_adversarial_state_machine(machine, transition)
 
+    # inherits: hd=python/honest-test/honest-test.hd::_machine_failures -> feature=specs/features/honest-test.feature::_machine_failures tallies failure findings across live state machines -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _machine_failures
     def _machine_failures(live):
         findings = [found for machine in live["machines"] for found in _machine_checks(machine)]
         return len(list(filter(lambda found: found["kind"] == "failure", findings)))
 
+    # inherits: hd=python/honest-test/honest-test.hd::_machine_adversarial_total -> feature=specs/features/honest-test.feature::_machine_adversarial_total counts the adversarial neighbors generated for states and events -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _machine_adversarial_total
     def _machine_adversarial_total(machine):
         return sum(len(adversarial_neighbors(name)) for name in machine["states"]) + sum(len(adversarial_neighbors(name)) for name in machine["events"])
 
+    # inherits: hd=python/honest-test/honest-test.hd::_machine_adversarial_failures -> feature=specs/features/honest-test.feature::_machine_adversarial_failures counts unexpected adversarial transition results for one machine -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _machine_adversarial_failures
     def _machine_adversarial_failures(machine):
         return len(list(filter(lambda found: found["kind"] == "failure", test_adversarial_state_machine(machine, transition))))
 
+    # inherits: hd=python/honest-test/honest-test.hd::_adversarial_rejected -> feature=specs/features/honest-test.feature::_adversarial_rejected counts adversarial inputs the live machines rejected -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _adversarial_rejected
     def _adversarial_rejected(live):
         total = sum(_machine_adversarial_total(machine) for machine in live["machines"])
         failures = sum(_machine_adversarial_failures(machine) for machine in live["machines"])
         return total - failures
 
+    # inherits: hd=python/honest-test/honest-test.hd::_warnings -> feature=specs/features/honest-test.feature::_warnings counts warnings from monitored sample manifests -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
+    # hd: _warnings
     def _warnings(live):
         checkable = filter(_checkable, zip(live["links"], live["link_declarations"]))
         findings = []
@@ -359,42 +634,91 @@ def run_suite(src_dir):
             findings.extend(found)
         return len(list(filter(lambda found: found["kind"] == "warning", findings)))
 
+    # inherits: hd=python/honest-test/honest-test.hd::_complete_run -> feature=specs/features/honest-test.feature::_complete_run measures the selected source and renders and records the report when observation is available -> test=python/honest-test/conformance/probe_mutation_memory_cli.py::run
+    # hd: _complete_run
     def _complete_run(sources):
+        tally = _mutation_tally(sources)
+        match is_fault(tally):
+            case True:
+                return tally
+        caught, total, undecided = tally
         live = load_under_test(src_dir)
         permutations = sum(len(enumerate_sets(vocab)) for vocab in live["vocabularies"])
         coverage = build_coverage_report(_vocab_coverage(live), {}, {}, {})
-        caught, total = _mutation_tally(sources)
         report = build_run_report(
             len(live["chains"]), len(live["links"]), len(live["vocabularies"]),
             permutations, _honesty_failures(live) + _contract_failures(live) + _machine_failures(live),
             _adversarial_rejected(live), _warnings(live), coverage, caught, total,
         )
-        print_report(render_report(report))
+        match bool(undecided):
+            case True:
+                report["mutation_undecided"] = undecided
+        evidence = _pick(bool(undecided), lambda: f"  mutation undecided: {json.dumps(undecided)}\n", lambda: "")
+        print_report(render_report(report) + evidence)
         write_coverage(report)
         return report
 
-    resolve_supplied_config(read_config(str(Path(src_dir) / "honest-test.toml")))
-    sources = [read_source(str(path)) for path in sorted(Path(src_dir).glob("*.py"))]
-    sources_and_mutants = [(text, source_mutants(parse_source(text))) for text in sources]
+    config = read_config(str(Path(src_dir) / "honest-test.toml"))
+    resolve_supplied_config(config)
+    runner = _read_or(config, "runner", {})
+    match isinstance(runner, dict):
+        case False:
+            return type_fault("invalid_mutation_bounds", "The runner setting must be a TOML table.", "server", [], {})
+    bounds = {key: _read_or(runner, key, default) for key, default in _MUTATION_DEFAULTS.items()}
+    invalid_bounds = _validate_mutation_bounds(**bounds)
+    match invalid_bounds is not None:
+        case True:
+            return invalid_bounds
+    texts = [read_source(str(path)) for path in sorted(Path(src_dir).glob("*.py"))]
+    roots = [parse_source(text) for text in texts]
+    sources_and_mutants = [(text, source_mutants(root)) for text, root in zip(texts, roots)]
     fault = _first_fault(sources_and_mutants)
-    return _pick(fault is not None, lambda: fault[1], lambda: _complete_run(sources_and_mutants))
+    outcomes = _pick(
+        fault is not None,
+        lambda: [],
+        lambda: [
+            (text, [apply_verified_mutation(text, index, mutant) for mutant in mutants])
+            for (text, mutants), root in zip(sources_and_mutants, roots)
+            for index in [build_mutation_span_index(root, text)]
+        ],
+    )
+    files = [{"source": text, "applications": results} for text, results in outcomes]
+    plan = plan_mutation_run(files)
+    return _pick(
+        fault is not None,
+        lambda: fault[1],
+        lambda: _pick(
+            "runnable" in plan,
+            lambda: _complete_run([
+                (entry["source"], list(zip(entry["edits"], (mutant["location"] for mutant in mutants))))
+                for entry, (_, mutants) in zip(plan["runnable"], sources_and_mutants)
+            ]),
+            lambda: plan,
+        ),
+    )
 
 
 # ---- sinks -----------------------------------------------------------------
 
 
+# inherits: hd=python/honest-test/honest-test.hd::print_report -> feature=specs/features/honest-test.feature::print_report writes the rendered report text to stdout -> test=python/honest-test/conformance/probe_print_report.py::probe_print_report
+# hd: print_report
 def print_report(text):
     """Write the already-rendered report text to standard output (section 11)."""
     sys.stdout.write(text)
     return None
 
 
+# inherits: hd=python/honest-test/honest-test.hd::write_coverage -> feature=specs/features/honest-test.feature::write_coverage writes the report's coverage as coverage.json -> test=python/honest-test/conformance/probe_write_coverage.py::probe_write_coverage
+# hd: write_coverage
 def write_coverage(report):
     """Write the report's CoverageReport as coverage.json (sections 11, 9.5)."""
     Path("coverage.json").write_text(json.dumps(report["coverage"]), encoding="utf-8")
     return None
 
 
+# inherits: hd=python/honest-test/honest-test.hd::write_scaffolding -> feature=specs/features/honest-test.feature::write_scaffolding writes one do-not-edit scaffolding file -> test=python/honest-test/conformance/probe_write_scaffolding.py::probe_write_scaffolding
+# hd: write_scaffolding
 def write_scaffolding(path, source):
     """Write one do-not-edit scaffolding file into the configured scaffolding directory
     (sections 8.2, 10)."""
@@ -402,6 +726,8 @@ def write_scaffolding(path, source):
     return None
 
 
+# inherits: hd=python/honest-test/honest-test.hd::emit_proof_event -> feature=specs/features/honest-test.feature::emit_proof_event emits one proof event through the injected observe runtime -> test=python/honest-test/conformance/probe_emit_proof_event.py::probe_emit_proof_event
+# hd: emit_proof_event
 def emit_proof_event(event, runtime):
     """Emit one hf.proof.checked event through the injected honest-observe runtime (section
     8.5). A pure local run with no runtime wired emits nothing; here a runtime is present."""

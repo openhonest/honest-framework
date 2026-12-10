@@ -41,6 +41,13 @@ def probe_enumerate_lengths():
         ("3 <= len(s) <= 8", [_s(n) for n in range(3, 9)], [_s(9), _s(2)]),
         # A pure lower bound with no maximum generates nothing here.
         ("len(s) >= 3", [], []),
+        ("3 <= len(s)", [], []),
+        ("s.isalpha()", [], []),
+        ("len(s) == 0", [""], [_s(1)]),
+        ("len(s) == -1", [""], [""]),
+        ("5 >= len(s) <= 5", [_s(n) for n in range(1, 6)], [_s(6)]),
+        ("3 < len(s) <= 8", [_s(n) for n in range(4, 9)], [_s(9), _s(3)]),
+        ("len(s) == 36", [_s(36)], [_s(36) + "a", _s(35)]),
     ]
 
     for body, want_valid, want_invalid in cases:

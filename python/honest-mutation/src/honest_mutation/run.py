@@ -877,7 +877,7 @@ def read_worker(process, worker):
                 message = process["results"].recv()
                 has_result = True
                 match message["ending"]:
-                    case "returned" | "exit_zero" | "exit_nonzero" | "alarm" | "memory_error" | "os_error" | "suite_exception" | "worker_exception" | "cleanup_failed" | "fixture_fault":
+                    case "returned" | "exit_zero" | "exit_nonzero" | "alarm" | "memory_error" | "os_error" | "storage_error" | "suite_exception" | "worker_exception" | "cleanup_failed" | "fixture_fault":
                         pass
                     case _:
                         message, channel_failed = None, True

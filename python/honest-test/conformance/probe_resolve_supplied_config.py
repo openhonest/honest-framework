@@ -68,6 +68,10 @@ def probe_resolve_supplied_config():
         if entry.get("invalid") != []:
             bad.append(f"order_amount invalid = {entry.get('invalid')!r}, expected [] when none supplied")
 
+    defaulted = resolve_supplied_config({"predicates": {"legacy": {}}})
+    if defaulted != {"legacy": {"valid": [], "invalid": [], "strategy": "supplied_only"}}:
+        bad.append(f"an existing entry with no strategy uses the established config default: {defaulted!r}")
+
     # A table with no predicates resolves to the empty map.
     if resolve_supplied_config({}) != {}:
         bad.append("an empty table should resolve to the empty SuppliedConfig")

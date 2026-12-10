@@ -15,13 +15,15 @@ NOTHING = None
 
 from honest_test.analyze import (
     classify_mutant_result,
-    classify_predicate,
-    enumerate_lengths,
     extract_predicates,
-    fibonacci_sequence,
     mutate_source,
     parse_source,
     resolve_supplied_config,
+)
+from honest_test.predicate_analysis import (
+    classify_predicate,
+    enumerate_lengths,
+    fibonacci_sequence,
     supplied_cases,
 )
 from honest_test.generate import (

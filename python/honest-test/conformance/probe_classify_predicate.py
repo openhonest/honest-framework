@@ -33,6 +33,8 @@ def probe_classify_predicate():
         ("@recognizer\ndef is_five(s):\n    return len(s) == 5\n", "length_bounded"),
         ("@recognizer\ndef is_digits(s):\n    return s.isdigit()\n", "character_class"),
         ("@recognizer\ndef is_alpha(s):\n    return s.isalpha()\n", "character_class"),
+        ("@recognizer\ndef is_lower(s):\n    return s.islower()\n", "character_class"),
+        ("@recognizer\ndef is_alnum(s):\n    return s.isalnum()\n", "character_class"),
     ]
 
     for source, expected in cases:

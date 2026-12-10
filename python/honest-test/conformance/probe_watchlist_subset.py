@@ -1,11 +1,9 @@
 """honest-test conformance: the trapped non-determinism call-forms do not drift (§4.5).
 
 honest-test carries its own call-form subset of the non-determinism watch list rather than
-importing honest-check at runtime (honest-test builds before honest-check). This probe is
-the guard that keeps the two from drifting: every call-form honest-test traps must be
-covered by honest-check's published list, exactly or by its module wildcard (so "random.random"
-is covered by "random.*"). If honest-check drops or renames an entry honest-test still traps,
-this fails.
+importing honest-check at runtime (honest-test builds before honest-check). Each concrete entry
+must match an exact HC008 spelling or its module wildcard. The call-monitor probe verifies the
+full runtime inventory separately by making the real calls.
 
 No classes, no mocks: it reads honest-test's own NONDETERMINISTIC_CALLS and honest-check's
 published _HC008_WATCH as data.

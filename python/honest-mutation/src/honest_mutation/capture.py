@@ -36,7 +36,7 @@ def suite_outcome(ending, errno):
             return {"observation": "undecided", "cause": "time_bound"}
         case ("memory_error", _):
             return {"observation": "undecided", "cause": "memory_bound"}
-        case ("os_error", error_numbers.ENOSPC | error_numbers.EDQUOT):
+        case ("storage_error", _) | ("os_error", error_numbers.ENOSPC | error_numbers.EDQUOT):
             return {"observation": "undecided", "cause": "storage_bound"}
         case ("os_error", _):
             return {"observation": "caught", "cause": None}

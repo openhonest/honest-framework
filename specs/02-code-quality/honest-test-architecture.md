@@ -409,28 +409,22 @@ FUNCTION verify_under_monitor(link, test_manifest, monitor, kind="io"):   // §4
 
 ### 4.5 Non-Determinism Detection
 
-Links not declared `boundary=True` must not access non-deterministic sources. The watch list is the same exhaustive, conformance-tested list published in honest-check (HC008 section) — `NONDETERMINISTIC_WATCH_LIST` per language. Both tools trap the same entries; both are verified by the same conformance fixtures.
+Links not declared `boundary=True` receive a `nondeterminism_detected` warning when the runtime monitor records a watched call. Python Honest Test publishes the following concrete runtime targets drawn from the HC008 watch list.
 
-```
-FUNCTION verify_under_monitor(link, test_manifest, monitor, kind="nondeterminism"):   // §4.5, same function as §4.4
-    // The published list is honest-check's NONDETERMINISTIC_WATCH_LIST (its
-    // watchlists module, HC008). honest-test builds before honest-check, so it
-    // carries the call-form subset it traps rather than importing that module;
-    // its conformance suite verifies the subset against the published list, so
-    // the two cannot drift.
+- `time.time`, `time.time_ns`, `time.monotonic`, `time.perf_counter`, `time.process_time`, `time.sleep`
+- `random.random`, `random.randint`, `random.getrandbits`, `random.choice`, `random.randrange`
+- `secrets.choice`, `secrets.randbelow`, `secrets.randbits`, `secrets.token_bytes`, `secrets.token_hex`, `secrets.token_urlsafe`
+- `uuid.uuid1`, `uuid.uuid3`, `uuid.uuid4`, `uuid.uuid5`, `os.urandom`
+- `os.getenv`, `os.getlogin`, `os.getpid`, `os.getppid`, `os.getcwd`, `os.uname`, `os.environ.get`, `getpass.getuser`
+- `platform.machine`, `platform.node`, `platform.release`, `platform.system`, `platform.version`, `platform.python_version`
+- `threading.current_thread`, `threading.get_ident`, `threading.active_count`
+- `multiprocessing.current_process`, `multiprocessing.cpu_count`
+- `asyncio.get_event_loop`, `asyncio.current_task`
+- `id`
 
-    WITH call_monitor(NONDETERMINISTIC_WATCH_LIST):
-        result ← link(test_manifest)
+Platform-specific OS functions are wrapped when exported by the interpreter. The named exports of `random`, `secrets` and `platform` define runtime coverage of those wildcard families. Interactive `getpass.getpass` remains a static watch target. Bare reads of environment and process values, methods on immutable C types such as `datetime.datetime.now`, calls through previously captured references, and conditional hash and digest provenance are outside this record-and-restore monitor. HC008 has its own coverage for statically recognizable reads and targets. Its current implementation lacks the published conditional hash and digest checks.
 
-    IF call_monitor.detected_calls AND NOT link.boundary:
-        EMIT warning("nondeterminism_detected",
-            f"Link '{link.name}' called {call_monitor.calls}. "
-            "Non-deterministic calls belong at boundaries.")
-```
-
-**The runtime trap is stricter than the static check.** honest-check HC008 is AST-based and cannot detect non-determinism that enters through an attribute chain or dynamic dispatch (e.g., `getattr(time, "time")()`). honest-test's `call_monitor` patches the target symbols at import time, catching dynamic paths that slip through static analysis. Any source in `NONDETERMINISTIC_WATCH_LIST` called by a non-boundary link fails this check regardless of how it was invoked.
-
-**Conformance.** An implementation fails the honest-test conformance suite if any symbol in the published watch list is NOT trapped at runtime. The conformance fixture calls each symbol from inside a supposedly-pure link and verifies that honest-test emits the non-determinism warning for each.
+`call_monitor` installs wrappers around the listed symbols while the link runs once with the supplied manifest. Each wrapper records its published call name and forwards arguments, return values and exceptions. The monitor restores the original bindings when the link returns or raises. A dynamic lookup during the link can therefore reach a wrapper even when HC008 cannot resolve the call target. The nested `os.environ.get` target preserves the environment object's identity. Conformance calls each available symbol through the normal monitor and checks the exact recorded name, restoration, unaffected calls and the warning policy in `run_suite`.
 
 ### 4.6 Chain Contract Testing
 
@@ -989,6 +983,9 @@ honest-test writes `coverage.json` that honest-check reads for HC-P009 (roled fu
 
 ### 9.6 Mutation Adequacy
 
+An executable candidate applies to the exact source snapshot from which it was generated. Before dispatch, resolve its declared location to a source range and verify that the original content occupies that range. Replace only those bytes. Equal text outside the range is unaffected. A stale, ambiguous, or invalid span makes the mutation run incomplete and is never counted as a catch. The invoking boundary reports the failure. A parse fault takes precedence over mutation preflight. When every source parses, the first refusal in file and candidate order determines the reported failure. All preflight checks finish before any source is loaded for execution or any mutation is run.
+
+
 Coverage (§9.1–9.4) measures whether the suite reaches every line; it does not measure whether the suite would catch a line that is wrong. honest-test adds that measure: it changes the module's own source in small, mechanical ways and requires the conformance suite to fail on each change. The changes are a fixed, finite list, applied to every place they fit — the way the generators enumerate a Set:
 
 | Change | Example |
@@ -1001,15 +998,29 @@ Coverage (§9.1–9.4) measures whether the suite reaches every line; it does no
 | Line removed | delete one statement or one branch arm |
 | Membership or key changed | `in` ↔ `not in`, a dict key → a sibling key |
 
-For the increment pass over Python source, use each integer literal’s numeric value. Hexadecimal, octal and binary prefixes are case-insensitive, and underscores retain their Python digit-separator meaning. Unprefixed tokens use decimal interpretation, including leading-zero digit sequences accepted by the parser. Emit the successor as decimal text and retain the original literal text and span. Unary operators stay outside the literal span. An imaginary literal ending in `j` or `J` is outside this integer pass, even when the syntax tree labels its node `integer`. Emit the integer increments in tree traversal order, in the existing position of the number-shift pass.
+Python numeric shifts visit real integer and floating-point tokens once in parser order. Both directions are emitted lower then upper when the native numeric value changes. Source prefixes and underscores are decoded before shifting. Imaginary and non-finite tokens are excluded. Render a newly negative value with parentheses so a neighboring unary operator, exponent, or trailer cannot capture the new sign.
 
-For the Python `and` ↔ `or` condition flip, use the parsed operator token as the mutation site. Emit one mutant per token in source order. Its location spans only that token, its original is the token text, and its replacement is the other operator. Applying the mutant retains every operand and all whitespace and punctuation outside the token span. Operator words inside strings or comments are outside this pass. Keep the Boolean flips in the existing condition-flip position among the mutation families.
+Boolean and membership token flips keep their existing sites and order. Remove a parsed not operator using its token span. Complete tests on if, elif, while, assert, and conditional expressions can be negated as one parenthesized expression. The same rule applies to comprehension filters and match guards. A condition already headed by not uses only its removal. Operators appearing only in comments and strings are outside these passes.
 
-Each change is a `Mutant`: the `location` in the source (the tree-sitter node's span), the `change_kind` naming which row of the table applied, the `original` text, and the `replacement` text. Running a mutant against the suite yields one result from a closed set: `caught` (at least one case failed), `set_aside` (the change left the suite's observed output identical, demonstrated not asserted), or `undecided` (the run hit a time, memory or storage bound, or a harness fault, and produced no verdict). A `set_aside` or `undecided` mutant carries its reason, or the bound or fault that stopped it, so every judgment stands on the record by name.
+A paired result swap requires a statically verified import of both legacy honest_type.types constructors. The runtime case preserves the argument bytes by replacing only the selected call target. Require every occurrence of a paired name outside its import binding to be a direct call, with that call occurring after both imports. A wildcard import or visible dynamic namespace operation invalidates the proof. A bare T or Fault shape supplies no pair.
+
+Delete a full parsed executable statement in a compound statement's suite or a complete branch arm, preserving all bytes outside the parser range. A lone statement in a required suite becomes pass. An already empty-equivalent pass is excluded. Refuse an edit that would leave invalid Python. The parser range can end before the trailing newline, which therefore remains exactly as it was.
+
+A dictionary literal contributes one key replacement in each direction for unequal, statically known sibling keys. Python recognizes real numeric tokens, booleans, None, and unescaped text literals in this pass. Check equality as Python compares key values, including cross-type equal keys. Key expressions with no proven literal value and keys in a different dictionary are outside this pass.
+
+Within one parsed source revision, omit identity edits and group identical spans and original and replacement bytes into one candidate. Retain the first operator as the compatibility label and attach all contributing operator kinds when they differ. Identical edits at different spans remain separate. Candidate grouping makes no approval decision. The generator retains the contributing kinds on the candidate. The unchanged standalone report format publishes the primary kind.
+
+Each change is a `Mutant`: the `location` in the source (the tree-sitter node's span), the `change_kind` naming which row of the table applied, the `original` text, and the `replacement` text. Running a mutant against the suite yields one result from a closed set: `caught` (at least one case failed), `survived` (the completed observation matches the baseline, pending independent disposition), or `undecided` (the run hit a time, memory or storage bound, or a harness fault, and produced no verdict). A `set_aside` or `undecided` mutant carries its reason, or the bound or fault that stopped it, so every judgment stands on the record by name.
 
 For each module, honest-test parses the source with tree-sitter, makes one such change at a time, and runs the module's conformance suite against the changed source. A change is **caught** when at least one case fails; the gate requires every change to be caught. This is measured only against a suite that **already passes on the unchanged source** — a suite failing for any other reason registers every change as caught and proves nothing. A change that cannot alter the result is **set aside** — but only when that is *demonstrated* (the change leaves the suite's observed output identical), never merely asserted, since an unjustified set-aside re-creates the self-checking gap this measure exists to close. Such changes are not rare; they fall into a few recurring kinds — a guard on a value the parser always supplies (a tree-sitter field that is never absent on a well-formed node), a trailing return that falls through to the same value, a constant shifted in a way that preserves order, an unreachable fallback, two operations reordered that commute — each listed by name with its reason, never left to pass unnoticed. The count of changes caught (plus those set aside) must equal the total, enforced as a gate alongside coverage. A change that passes every test is the one thing coverage cannot report: the line ran, but no test would fail if it were wrong.
 
 A change whose run does not complete is **undecided**. Each run is bounded in time and in memory, and a run that hits either bound produced no verdict: nothing observed the change, so nothing may be claimed about it. Recording such a run as caught asserts a detection that did not happen, and it fails in the direction that hides the defect — on a loaded machine more runs hit the bound, so more real survivors are reported as caught and the measure reports an adequacy it never established. The bound is a property of the harness and the machine it runs on, not of the change: elapsed time cannot distinguish a change that stopped the program from a machine that was busy.
+
+Honest Test starts each child in a new POSIX process group. On macOS and Linux the parent samples the sum of resident memory reported by `ps` for that group. The default ceiling is 536870912 bytes and the default sampling interval is 0.05 seconds. This sampled bound can miss a spike between samples or a process that leaves the group. Before launching source, the parent verifies that it can sample its own group. If sampling is unsupported or unavailable, it returns a server Fault with code `unbounded_child` and gives the source no unchecked run. If sampling fails after launch, it stops the group and returns the same Fault.
+
+The existing 15-second deadline also stops the whole group. The parent drains both streams and retains the first 1048576 bytes of each by default. An observed RSS above the ceiling stops the group and returns an incomplete observation with `memory_limit` evidence containing `observed_bytes` and `ceiling_bytes`. The run records that observation as undecided and gives it no caught credit. If this happens to the baseline, the source's mutants remain undecided and the runner does not compare them against incomplete output.
+
+The runner reads optional `memory_limit_bytes`, `sample_interval_seconds` and `capture_limit_bytes` fields from `[runner]` in `honest-test.toml`. The public `run_mutant_suite(source)` function uses the same defaults and accepts explicit keyword values for all three fields. Both byte counts must be strictly positive integers and the sampling interval must be strictly positive and finite. Invalid settings return `invalid_mutation_bounds` before a source child starts. A completed observation retains the existing output and completion fields, and a deadline retains the existing incomplete observation.
 
 Adequacy therefore requires two things, not one: caught plus set aside equals the total, **and** no change is left undecided. An undecided change is disclosed by name with the bound it hit, the way a set-aside change is, and it fails the gate exactly as an unexamined change does, because a change nothing judged is not evidence that the suite would catch it. A change that genuinely does not halt is then declared in the set-aside record with that as its reason, which puts the judgment on the record and with a person rather than inferring it from a clock. Such a declaration excuses an undecided change only when its run was stopped by the time bound or the memory bound.
 
@@ -1017,7 +1028,7 @@ The set-aside record is the approval record of the gate. When a module has no se
 
 A change is `caught` only when the suite itself fails on the changed source, including a failure the suite raises while loading it. A fault in the worker or harness while it prepares, runs, collects or cleans up a change is not a failure of the suite. The harness returns such a fault as a value, and the change is `undecided` with the cause `harness_fault`. A worker that stops without returning a verdict, outside a time, memory or storage bound, is the same case. A set-aside record does not excuse a harness fault, so a run with one does not pass.
 
-Before the harness executes the suite for a job, it establishes that the job has a context the suite can run in, including a working directory that exists. When it cannot establish that context, it does not execute the suite, and the change is `undecided` with the cause `harness_fault`. Loading the changed source and the suite is part of executing the suite. An operating system error that the suite itself raises after the context is established is a failure of the suite, and the change is `caught` unless a storage rule below applies. The error code alone does not decide between these two cases, because a missing file can come from either one. This check does not replace the new process that each job gets.
+Before the harness executes the suite for a job, it establishes that the job has a context the suite can run in, including entering the job tree's working directory and binding its conformance import path when the job has a separate tree. When it cannot establish that context, it does not execute the suite, and the change is `undecided` with the cause `harness_fault`. Loading the changed source and the suite is part of executing the suite. An operating system error that the suite itself raises after the context is established is a failure of the suite, and the change is `caught` unless a storage rule below applies. The error code alone does not decide between these two cases, because a missing file can come from either one. This check does not replace the new process that each job gets.
 
 Two controls verify this boundary, and both are required. In the first, the harness cannot establish the context of a job: the suite is not executed, and the change is `undecided` with `harness_fault`. In the second, the context is established and the suite raises a missing-file error: the change is `caught`.
 
@@ -1025,7 +1036,7 @@ Cleanup can also fail when no judged change is attached to it, as when the harne
 
 When the generator's output yields one located identity (§9.7.6) more than once, the harness cannot tell those changes apart. This is a harness fault of the run. Each of those changes keeps its own observation, and the run does not pass. The harness prints a diagnostic that names repeated located identity as the class of the failure. It prints this diagnostic with or without a report request, including when no change survived.
 
-When exhausted storage reaches the runner as a failure it can attribute to storage, the change is `undecided` with the cause `storage_bound`. This is a failure of the infrastructure and says nothing about the change. A set-aside record does not excuse it, so a run with one does not pass. A suite may catch the exhaustion itself and report only a failed case. The runner then sees a failure of the suite, records `caught`, and makes no claim to have detected the exhaustion.
+When exhausted storage reaches the runner as a failure it can attribute to storage, the change is `undecided` with the cause `storage_bound`. This is a failure of the infrastructure and says nothing about the change. This includes storage failures while preparing the job tree. An unsuccessful copy does not start the suite from a partial tree. A set-aside record does not excuse it, so a run with one does not pass. A suite may catch the exhaustion itself and report only a failed case. The runner then sees a failure of the suite, records `caught`, and makes no claim to have detected the exhaustion.
 
 When a source unit in scope cannot be parsed, the changes for that unit cannot be listed. The run reports that unit and does not pass. Its human output identifies every source unit the run has found unparsable. It does so also when the check of the unchanged source fails or is undecided, and the outcome of that check stays as it was. This rule does not require the harness to schedule a change or to continue the inventory after that check.
 
@@ -1237,6 +1248,8 @@ A digest of a short fragment or a short reason can be recovered by guessing. Who
 
 #### 9.7.8 Comparison
 
+Run `uv run python mutate_report.py compare EARLIER LATER` from `python/`. The command writes the JSON comparison on standard output. Its exit status is 0 for `held`, 10 for `revived`, 11 for `unproven`, 12 for `not_comparable` and 3 for invalid arguments or failed delivery.
+
 Comparison takes an earlier report and a later report. It reads and accepts nothing else. It answers one question: is each change that was `caught` earlier still `caught` later.
 
 Comparison answers `not_comparable` when either report is incomplete or has an unsupported major version. It also answers `not_comparable` when the two reports name different modules.
@@ -1298,6 +1311,8 @@ auto_generate_scaffolding = true
 ---
 
 ## 11. Runner and Output Format
+
+When a command-line run cannot complete, the command exits unsuccessfully and reports the problem and remedy to its diagnostic stream. A completed run exits successfully.
 
 The runner is honest-test's own boundary. The host starts a run two ways: the pytest plugin at collection time, and the CLI `python -m honest_test.cli [src_dir]`, which the gate invokes over the source tree the way it invokes honest-check. The two readers differ in what they take from a module, and this is the one way honest-test's boundary is wider than honest-check's. One reader reads each source file under `src/` as text, which feeds the checks decidable from source alone: predicate classification, case generation, mutation, and coverage. A second reader **loads** each module under test — it imports the module to obtain its live vocabularies, links, chains, and state machines — which feeds the checks that must call real functions: vocabulary permutations, honesty (purity, mutation, idempotency, boundary isolation, non-determinism), chain contracts, state machines, honest-persist contracts, and component isolation. Loading runs the module's own code, so it is a boundary, not pure analysis, and is declared as one. An orchestrator drives the pure core over both readers' results; a pure function renders the finished result into the report layout below, and two sinks write it out, one printing that rendered report to stdout and one writing the measured coverage record as `coverage.json` (§9.5). The sinks only write: the rendering is the pure function's work, because a door does not transform its input (honest-check-architecture.md HC-R006), while encoding the coverage record to its JSON file form is the write's own format boundary and stays in the sink. Classification, generation, measurement, and rendering are pure and return data; only the two readers and the two sinks touch the world.
 

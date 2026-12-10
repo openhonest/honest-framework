@@ -24,6 +24,8 @@ def probe_load_under_test_failed_import():
             selected_dir.mkdir()
             (cached_dir / f"{stem}.py").write_text("origin = 'cached'\n", encoding="utf-8")
             (selected_dir / f"{stem}.py").write_text(
+                "import sys\n"
+                "sys.path = list(sys.path)\n"
                 "raise RuntimeError('selected module failed during import')\n", encoding="utf-8"
             )
             sys.path.insert(0, str(cached_dir))

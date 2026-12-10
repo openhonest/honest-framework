@@ -1,5 +1,9 @@
 # scenario: run_suite drives the whole CLI run from source directory to report
+# scenario: run_suite applies exact mutation spans in source with non-ASCII characters
+# scenario: run_suite returns a parse Fault before importing any module
 # inherits: hd=python/honest-test/honest-test.hd::run_suite -> feature=specs/features/honest-test.feature::run_suite drives the whole CLI run from source directory to report
+# inherits: hd=python/honest-test/honest-test.hd::run_suite -> feature=specs/features/honest-test.feature::run_suite applies exact mutation spans in source with non-ASCII characters
+# inherits: hd=python/honest-test/honest-test.hd::run_suite -> feature=specs/features/honest-test.feature::run_suite returns a parse Fault before importing any module
 """honest-test conformance: run_suite, the CLI orchestrator.
 
 run_suite drives the whole run over a source directory and returns a RunReport,
@@ -13,7 +17,9 @@ the function called is the real honest_test.run_suite. honest-test's own Fault i
 a dict carrying "problem" and "remedy" (.hd type Fault), recognized by that shape.
 """
 
+import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -59,7 +65,12 @@ def _run_in(src_dir):
         start = os.getcwd()
         os.chdir(work)
         try:
-            return run_suite(src_dir)
+            result = run_suite(src_dir)
+            if "coverage" in result:
+                recorded = json.loads(Path("coverage.json").read_text(encoding="utf-8"))
+                if recorded != result["coverage"]:
+                    raise AssertionError(f"stored coverage differs from the run report: {recorded!r}")
+            return result
         finally:
             os.chdir(start)
 
@@ -99,6 +110,27 @@ def probe_run_suite():
                 bad.append(f"RunReport.coverage should be a CoverageReport dict with a version: {coverage!r}")
 
     with tempfile.TemporaryDirectory() as src_dir:
+        source = Path(src_dir) / "single_case.py"
+        source.write_text(
+            'from honest_type import vocabulary\nchoice = vocabulary({"choice": {"a"}})\n'
+            'empty = vocabulary({"empty_slot": set()})\n'
+        )
+        single = _run_in(src_dir)
+        observed = single.get("coverage", {}).get("vocabularies")
+        if observed != {
+            "0": {"total": 1, "exercised": 1, "pct": 100},
+            "1": {"total": 1, "exercised": 0, "pct": 0},
+        }:
+            bad.append(f"one product must report one case at full coverage: {observed!r}")
+
+    with tempfile.TemporaryDirectory() as src_dir:
+        source = Path(src_dir) / "repeated_literal.py"
+        source.write_text('print("value" == "value")\n')
+        repeated = _run_in(src_dir)
+        if repeated.get("mutation_caught") != 3 or repeated.get("mutation_total") != 3:
+            bad.append(f"each of the three mutations must alter one site and change output: {repeated!r}")
+
+    with tempfile.TemporaryDirectory() as src_dir:
         with open(os.path.join(src_dir, "broken.py"), "w") as handle:
             handle.write("def (:=!! @#$%\n")
         result = _run_in(src_dir)
@@ -125,6 +157,9 @@ def probe_run_suite():
             bad.append(f"run_suite should discover the honest adopter's links, found {honest.get('links')!r}")
         if honest.get("permutations") != 6:
             bad.append(f"the honest adopter's three actions and two roles yield six permutations: {honest!r}")
+        coverage = honest["coverage"]["vocabularies"]
+        if coverage != {"0": {"total": 6, "exercised": 6, "pct": 100}}:
+            bad.append(f"honest adopter coverage must record all six vocabulary products, got {coverage!r}")
         if honest.get("failures") != 0:
             bad.append(f"the honest adopter has no dishonest link, so failures should be 0, got {honest.get('failures')!r}")
 
@@ -312,15 +347,175 @@ def probe_run_suite():
             f"the clock should raise a nondeterminism_detected warning, so warnings should be >= 1, got {nd_bad.get('warnings')!r}"
         )
 
+    with tempfile.TemporaryDirectory() as src_dir:
+        source = Path(src_dir) / "process_link.py"
+        template = (
+            "import os\n"
+            "from honest_type import link, vocabulary\n"
+            "space = vocabulary({{'action': {{'read'}}}})\n"
+            "@link(accepts=space{boundary})\n"
+            "def inspect_process(manifest):\n"
+            "    os.{call}\n"
+            "    return dict(manifest)\n"
+        )
+        for call, boundary, expected in (
+            ("getpid()", "", 1),
+            ("getpid()", ", boundary=True", 0),
+            ("fspath('inert')", "", 0),
+        ):
+            source.write_text(template.format(call=call, boundary=boundary), encoding="utf-8")
+            report = _run_in(src_dir)
+            if report.get("warnings") != expected:
+                bad.append(f"expected {expected} warnings for {call}{boundary}, got {report!r}")
+
+    return bad
+
+
+def probe_run_suite_monitor_samples():
+    with tempfile.TemporaryDirectory() as fixture_dir:
+        source_dir = Path(fixture_dir, "source")
+        source_dir.mkdir()
+        fixture_name = "_monitor_sampling_fixture"
+        Path(fixture_dir, f"{fixture_name}.py").write_text(
+            "import os\n"
+            "from honest_type import link, vocabulary\n"
+            "space = vocabulary({'action': {'a', 'b'}})\n"
+            "empty = vocabulary({'action': set()})\n"
+            "@link(accepts=space)\n"
+            "def sampled(manifest):\n"
+            "    if manifest['action'] == 'a':\n"
+            "        os.getpid()\n"
+            "        with open(__file__):\n"
+            "            pass\n"
+            "    return dict(manifest)\n"
+            "@link(accepts=empty)\n"
+            "def unsampled(manifest):\n"
+            "    raise AssertionError('an empty vocabulary supplies no manifest')\n",
+            encoding="utf-8",
+        )
+        Path(source_dir, "sample_links.py").write_text(
+            f"from {fixture_name} import empty, sampled, space, unsampled\n",
+            encoding="utf-8",
+        )
+        sys.path.insert(0, fixture_dir)
+        try:
+            report = _run_in(str(source_dir))
+        finally:
+            sys.path.remove(fixture_dir)
+            sys.modules.pop(fixture_name, None)
+        if report.get("links") != 2 or report.get("permutations") != 2 or report.get("warnings") != 2:
+            return [f"both monitors must sample the first case and skip the empty vocabulary: {report!r}"]
+    return []
+
+
+def probe_run_suite_purity_and_config():
+    bad = []
+    with tempfile.TemporaryDirectory() as src_dir:
+        Path(src_dir, "changing.py").write_text(
+            "from itertools import count\n"
+            "from honest_type import binding, link, vocabulary\n"
+            "accepts = vocabulary({'item': {'one'}})\n"
+            "binds = binding({'item': 'seen'})\n"
+            "answers = count()\n"
+            "@link(accepts=accepts, binds=binds)\n"
+            "def changing(manifest): return next(answers)\n",
+            encoding="utf-8",
+        )
+        report = _run_in(src_dir)
+        if report.get("failures") != 1:
+            bad.append(f"a non-boundary link returning distinct answers must produce a failure: {report!r}")
+
+    with tempfile.TemporaryDirectory() as src_dir:
+        Path(src_dir, "honest-test.toml").write_text("predicates = false\n", encoding="utf-8")
+        try:
+            _run_in(src_dir)
+        except AttributeError:
+            pass
+        else:
+            bad.append("a non-table predicate configuration must not be treated as an empty table")
+
+    return bad
+
+
+def probe_run_suite_non_ascii_mutation_spans():
+    """Scenario: Mutation spans stay correct when the source contains a non-ASCII
+    character. accent.py holds the 2-byte character é ahead of three mutable sites, so
+    a span index that mixes byte offsets with character offsets misplaces every site
+    after it. With correct spans the run reports four mutations, two of them caught."""
+    bad = []
+
+    with tempfile.TemporaryDirectory() as src_dir:
+        source = Path(src_dir) / "accent.py"
+        source.write_bytes("é = 1; shown = 1; print(shown)\n".encode("utf-8"))
+        report = _run_in(src_dir)
+
+    if _is_fault(report):
+        bad.append(f"a source with a non-ASCII character should run to a RunReport, got fault {report}")
+    elif not isinstance(report, dict):
+        bad.append(f"run_suite should return a RunReport dict, got {report!r}")
+    else:
+        if report.get("mutation_total") != 4:
+            bad.append(f"accent.py should yield mutation_total 4, got {report.get('mutation_total')!r}")
+        if report.get("mutation_caught") != 2:
+            bad.append(f"accent.py should yield mutation_caught 2, got {report.get('mutation_caught')!r}")
+
+    with tempfile.TemporaryDirectory() as src_dir:
+        source = Path(src_dir) / "single.py"
+        source.write_text("shown = 1\nprint(shown)\n", encoding="utf-8")
+        report = _run_in(src_dir)
+        result = report.get("mutation_total"), report.get("mutation_caught")
+        if result != (2, 2):
+            bad.append(f"the one-site source must retain both catches, got {result!r}")
+
+    return bad
+
+
+def probe_run_suite_parse_fault_before_import():
+    """Scenario: run_suite returns a parse Fault before importing any module. a_valid.py
+    writes import_sentinel.txt into its own directory when imported; b_malformed.py does
+    not parse. The run must return a Fault, and the sentinel must not exist, because
+    parsing every module comes before importing any of them."""
+    bad = []
+
+    with tempfile.TemporaryDirectory() as src_dir:
+        sentinel = Path(src_dir) / "import_sentinel.txt"
+        valid = Path(src_dir) / "a_valid.py"
+        valid.write_text(
+            "from pathlib import Path\n"
+            f"Path({str(sentinel)!r}).write_text('imported', encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        malformed = Path(src_dir) / "b_malformed.py"
+        malformed.write_text("def (:=!! @#$%\n", encoding="utf-8")
+
+        result = _run_in(src_dir)
+
+        if not _is_fault(result):
+            bad.append(f"a malformed module should come back as a Fault passed outward, got {result!r}")
+        if sentinel.exists():
+            bad.append(
+                "a parse Fault must stop the run before any module is imported, but "
+                "a_valid.py was imported and created import_sentinel.txt"
+            )
+
     return bad
 
 
 def run():
-    messages = probe_run_suite()
-    for message in messages:
-        print(f"FAIL probe_run_suite: {message}")
-    print(f"probe_run_suite: {'PASS' if not messages else str(len(messages)) + ' failed'}")
-    return 0 if not messages else 1
+    failed = 0
+    for name, probe in (
+        ("probe_run_suite", probe_run_suite),
+        ("probe_run_suite_monitor_samples", probe_run_suite_monitor_samples),
+        ("probe_run_suite_purity_and_config", probe_run_suite_purity_and_config),
+        ("probe_run_suite_non_ascii_mutation_spans", probe_run_suite_non_ascii_mutation_spans),
+        ("probe_run_suite_parse_fault_before_import", probe_run_suite_parse_fault_before_import),
+    ):
+        messages = probe()
+        for message in messages:
+            print(f"FAIL {name}: {message}")
+        print(f"{name}: {'PASS' if not messages else str(len(messages)) + ' failed'}")
+        failed += len(messages)
+    return 0 if failed == 0 else 1
 
 
 if __name__ == "__main__":
