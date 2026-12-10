@@ -1009,6 +1009,10 @@ FUNCTION check_HC008(link):
 "hash" (when argument is a set or frozenset of heterogeneous types),
 ```
 
+**Conditional Python provenance.** These two entries require positive evidence from the link's own source. For `hash`, resolve the builtin and a set or frozenset whose literal members prove at least two distinct Python types. Inspect set literals and builtin set or frozenset constructors over a literal set, list or tuple. Carry the evidence through simple local name assignments in statement order. A homogeneous or unknown collection supplies no evidence.
+
+For `hexdigest()`, resolve the receiver to a hash object created by an imported `hashlib` constructor. Follow module and imported-member aliases, the constructor's initial data, and straight-line local assignments. A watched nondeterministic input remains such through parentheses, byte encoding, subscripting and composed literal or binary expressions. Literal bytes and ordinary parameters supply no nondeterministic evidence. Reassignment clears earlier evidence for that name. A boundary link retains its existing exemption. Evidence is scoped to the link and the directly visible imports. This check makes no inference through arbitrary callbacks, nested functions, control-flow joins, mutable buffer updates or dynamically obtained aliases.
+
 **IO_WATCH_LIST (JavaScript / TypeScript):**
 
 ```

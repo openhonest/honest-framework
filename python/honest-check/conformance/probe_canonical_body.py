@@ -52,4 +52,6 @@ def probe_canonical_body():
                 f"compare equal={got_equal}, expected equal={case['equal']} "
                 f"(got {sig_a!r} vs {sig_b!r})"
             )
+    if canonical_body(_fdef("def f():\n    return seen\n")) == canonical_body(_fdef("def f():\n    return other\n")):
+        bad.append("distinct name references must retain distinct structural signatures")
     return bad

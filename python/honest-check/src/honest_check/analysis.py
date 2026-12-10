@@ -2,7 +2,7 @@
 reads structure off a node and answers data; the node kind keys a closed handler
 table and every other decision is boolean algebra."""
 
-import re
+import re, ast
 
 from honest_parse import language_of, walk
 
@@ -34,7 +34,7 @@ def _is_frozenset_call(node):
 
 
 def _first_child(node):
-    return pick(len(node.named_children) == 0, lambda: None, lambda: node.named_children[0])
+    return next(iter(node.named_children), None)
 
 
 def _left_identifier(assignment):
@@ -129,7 +129,6 @@ def _segment_match(entry, text):
 # hd: watched
 def watched(target, watch):
     """Match the spelling of a call target or supplied read reference (§5.4)."""
-    member = target.type == "member_expression"
     match target.type:
         case "subscript_expression":
             return False
@@ -153,16 +152,26 @@ def watched(target, watch):
             static = operand is not None and operand.type == "identifier" and field is not None
             parts = [_text(field), _text(operand)]
             node = None
-    while node is not None and node.type == "member_expression":
-        property_node = _field(node, "property")
-        static = static and property_node is not None and property_node.type == "property_identifier"
-        parts.append(_text(property_node))
-        node = _field(node, "object")
-    match not static or (member and (node is None or node.type != "identifier")):
-        case True:
+        case "member_expression", _:
+            node, parts, static = _watched_member_chain(target)
+            static = static and node is not None and node.type == "identifier"
+    match static:
+        case False:
             return False
     text = ".".join(reversed(list(filter(bool, [*parts, _text(node)]))))
     return any(_entry_matches(entry, text) for entry in watch)
+
+
+# inherits: hd=python/honest-check/honest-check.hd::_watched_member_chain -> feature=specs/features/honest-check.feature::_watched_member_chain follows static JavaScript member receivers -> test=python/honest-check/conformance/probe_watched_javascript_members.py::probe_watched_javascript_members
+# hd: _watched_member_chain
+def _watched_member_chain(node):
+    match getattr(node, "type", None):
+        case "member_expression":
+            prop = _field(node, "property")
+            root, parts, static = _watched_member_chain(_field(node, "object"))
+            return root, [_text(prop), *parts], static and getattr(prop, "type", None) == "property_identifier"
+        case _:
+            return node, [], True
 
 
 _CALL_TYPES = {"call", "call_expression"}
@@ -214,11 +223,7 @@ def link_is_impure(ctx, fdef, watch, mutable_globals):
         "array_pattern", "object_pattern", "pair_pattern", "rest_pattern",
     }
     for reference in references:
-        target = reference
-        parent = target.parent
-        while parent.type in wrappers:
-            target = parent
-            parent = target.parent
+        target, parent = _watched_read_owner(reference, wrappers)
         field = read_or(target_fields, parent.type, "")
         write_only = (
             parent.type in {"delete_statement", "global_statement", "nonlocal_statement"}
@@ -228,7 +233,14 @@ def link_is_impure(ctx, fdef, watch, mutable_globals):
         match write_only:
             case False:
                 return True
-    return bool(hits_watch or reads_global)
+    return bool(hits_watch or reads_global or (language == "python" and _hc008_python_conditional(ctx, fdef, watch)))
+
+
+# inherits: hd=python/honest-check/honest-check.hd::_watched_read_owner -> feature=specs/features/honest-check.feature::_watched_read_owner finds the owner of a wrapped watch reference -> test=python/honest-check/conformance/probe_link_is_impure.py::probe_link_is_impure
+# hd: _watched_read_owner
+def _watched_read_owner(target, wrappers):
+    parent = target.parent
+    return pick(parent.type in wrappers, lambda: _watched_read_owner(parent, wrappers), lambda: (target, parent))
 
 
 def _calls_watched(ctx, call_node, watch):
@@ -279,7 +291,7 @@ def _decorated_functions(ctx):
 def _signature(node):
     return choose(
         node.type == "identifier",
-        ("identifier", node.text.decode("utf-8")),
+        (node.type, node.text.decode("utf-8")),
         (node.type, tuple(_signature(c) for c in node.named_children)),
     )
 
@@ -330,24 +342,21 @@ _DECIMAL_NUMBER = re.compile(
 # hd: _number_is_zero
 def _number_is_zero(value):
     """Recognize Python zero-valued numeric literals under grouping and signs."""
-    node = value
-    while node is not None:
-        match node.type:
-            case "integer" | "float":
-                raw = node.text
-                decimal = _DECIMAL_NUMBER.fullmatch(raw)
-                return _PREFIXED_ZERO.fullmatch(raw) is not None or (
-                    decimal is not None and float(decimal[1]) == 0.0
-                )
-            case "parenthesized_expression":
-                expressions = list(filter(lambda child: child.type != "comment", node.named_children))
-                node = choose(len(expressions) == 1, next(iter(expressions), None), None)
-            case "unary_operator":
-                sign = _text(_field(node, "operator"))
-                node = choose(sign in {"+", "-"}, _field(node, "argument"), None)
-            case _:
-                break
-    return False
+    match getattr(value, "type", None):
+        case "integer" | "float":
+            raw = value.text
+            decimal = _DECIMAL_NUMBER.fullmatch(raw)
+            return _PREFIXED_ZERO.fullmatch(raw) is not None or (
+                decimal is not None and float(decimal[1]) == 0.0
+            )
+        case "parenthesized_expression":
+            expressions = list(filter(lambda child: child.type != "comment", value.named_children))
+            return len(expressions) == 1 and _number_is_zero(expressions[0])
+        case "unary_operator":
+            sign = _text(_field(value, "operator"))
+            return sign in {"+", "-"} and _number_is_zero(_field(value, "argument"))
+        case _:
+            return False
 
 
 def _empty_container(value):
@@ -357,7 +366,7 @@ def _empty_container(value):
 def _is_empty_constructor(value):
     name = bare_or_final_name(_field(value, "function"))
     args = _field(value, "arguments")
-    count = pick(args is None, lambda: 0, lambda: len(args.named_children))
+    count = len(getattr(args, "named_children", ()))
     return bool(name in _EMPTY_CONSTRUCTORS and count == 0)
 
 
@@ -369,7 +378,6 @@ _EMPTY_DEFAULT_HANDLERS = {
     "string": lambda v: literal_string(v) == "",
     "list": _empty_container,
     "dictionary": _empty_container,
-    "set": _empty_container,
     "tuple": _empty_container,
     "parenthesized_expression": _number_is_zero,
     "unary_operator": _number_is_zero,
@@ -427,3 +435,214 @@ def predicate_is_risky(value):
     input — a bare int()/float() call, a subscript, or a `/`//`//` division
     (§HC009)."""
     return any(_risky_node(n) for n in walk(value))
+
+
+# HC008 conditional evidence: a value's resolved origin, literal member types,
+# nondeterminism, and whether an expression contained a qualifying sink.
+_HC008_UNKNOWN = ("", frozenset(), False, False)
+_HC008_BUILTINS = {"hash", "id", "set", "frozenset", "str", "bytes"}
+_HC008_LITERAL_NODES = {"integer", "float", "true", "false", "none"}
+_HC008_VALUE_WRAPPERS = {
+    "binary_operator",
+    "interpolation", "keyword_argument",
+}
+_HC008_LOCAL_SCOPES = {
+    "lambda",
+    "list_comprehension", "set_comprehension", "dictionary_comprehension", "generator_expression",
+}
+_HC008_DIGESTS = {
+    "new", "md5", "sha1", "sha224", "sha256", "sha384", "sha512",
+    "sha3_224", "sha3_256", "sha3_384", "sha3_512", "shake_128", "shake_256", "blake2b", "blake2s",
+}
+_HC008_NONDETERMINISTIC_MODULES = {
+    "random", "secrets", "uuid", "time", "datetime", "platform",
+    "threading", "multiprocessing", "asyncio",
+}
+_HC008_NONDETERMINISTIC_CALLS = {
+    "builtins.id", "getpass.getuser", "os.urandom", "os.getenv", "os.getlogin",
+    "os.getpid", "os.getppid", "os.getcwd", "os.uname", "os.environ.get",
+}
+
+
+# inherits: hd=python/honest-check/honest-check.hd::_hc008_imports -> feature=specs/features/honest-check.feature::_hc008_imports resolves direct Python imports and shadowing -> test=python/honest-check/conformance/probe_hc008_python_provenance.py::probe_hc008_python_provenance
+# hd: _hc008_imports
+def _hc008_imports(root):
+    names = {}
+    for statement in root.named_children:
+        match statement.type:
+            case "import_statement" | "import_from_statement":
+                match any(node.type == "wildcard_import" for node in statement.named_children):
+                    case True:
+                        names.clear()
+                        names.update(dict.fromkeys(_HC008_BUILTINS, _HC008_UNKNOWN))
+                module = _field(statement, "module_name")
+                for node in statement.children_by_field_name("name"):
+                    name = _text(_field(node, "name")) or _text(node)
+                    alias = _text(_field(node, "alias"))
+                    imported = choose(alias is not None, name, name.partition(".")[0])
+                    origin = pick(module is None, lambda: imported, lambda: f"{_text(module)}.{name}")
+                    names[alias or name.partition(".")[0]] = (origin, frozenset(), False, False)
+            case "function_definition" | "class_definition" | "decorated_definition":
+                definition = _field(statement, "definition") or statement
+                names[_text(_field(definition, "name"))] = _HC008_UNKNOWN
+            case _:
+                names.update(dict.fromkeys(_assigned_in(statement), _HC008_UNKNOWN))
+    return names
+
+
+# inherits: hd=python/honest-check/honest-check.hd::_hc008_call_value -> feature=specs/features/honest-check.feature::_hc008_call_value computes the conditional effect of a resolved Python call -> test=python/honest-check/conformance/probe_hc008_python_provenance.py::probe_hc008_python_provenance
+# hd: _hc008_call_value
+def _hc008_call_value(receiver, args, inputs, watch):
+    origin, _, dirty, _ = receiver
+    module, _, function = origin.partition(".")
+    named = list(filter(lambda arg: arg[0] != "keyword_argument", args))
+    first = next(iter(named), _HC008_UNKNOWN)
+    match origin:
+        case "builtins.hash":
+            mixed = first[0] in {"set", "frozenset"} and len(first[1]) >= 2
+            return "", frozenset(), mixed, mixed
+        case "builtins.set" | "builtins.frozenset":
+            members = choose(first[0] in {"set", "frozenset", "sequence"}, first[1], frozenset())
+            return function, members, first[2], False
+        case "builtins.str" | "builtins.bytes":
+            return choose(function == "str", "str", ""), frozenset(), first[2], False
+        case "digest.hexdigest":
+            return "", frozenset(), dirty, dirty
+        case "str.encode":
+            return "", frozenset(), dirty, False
+    match module == "hashlib" and function in _HC008_DIGESTS:
+        case True:
+            position = int(function == "new")
+            initial = next(iter(named[position:]), _HC008_UNKNOWN)
+            keywords = filter(
+                lambda item: item[0].type == "keyword_argument"
+                and _text(_field(item[0], "name")) in {"data", "string"},
+                zip(inputs, args),
+            )
+            return "digest", frozenset(), initial[2] or any(arg[2] for _, arg in keywords), False
+    nondeterministic = (
+        module in _HC008_NONDETERMINISTIC_MODULES or origin in _HC008_NONDETERMINISTIC_CALLS
+    ) and any(_entry_matches(entry, origin.removeprefix("builtins.")) for entry in watch)
+    return "", frozenset(), nondeterministic, False
+
+
+# inherits: hd=python/honest-check/honest-check.hd::_hc008_expression -> feature=specs/features/honest-check.feature::_hc008_expression tracks Python expression evidence through supported syntax -> test=python/honest-check/conformance/probe_hc008_python_provenance.py::probe_hc008_python_provenance
+# hd: _hc008_expression
+def _hc008_expression(node, bindings, watch):
+    match node.type:
+        case "identifier":
+            name = _text(node)
+            fallback = choose(name in _HC008_BUILTINS, f"builtins.{name}", "")
+            return read_or(bindings, name, (fallback, frozenset(), name in _PYTHON_WATCHED_READS, False))
+        case "attribute":
+            owner, _, dirty, hit = _hc008_expression(_field(node, "object"), bindings, watch)
+            name = f"{owner}.{_text(_field(node, 'attribute'))}"
+            return name, frozenset(), dirty or name in _PYTHON_WATCHED_READS, hit
+        case "call":
+            receiver = _hc008_expression(_field(node, "function"), bindings, watch)
+            nodes = [n for arglist in node.children_by_field_name("arguments")
+                     for n in filter(lambda item: item.type != "comment", arglist.named_children)]
+            arguments = [_hc008_expression(child, bindings, watch) for child in nodes]
+            value = _hc008_call_value(receiver, arguments, nodes, watch)
+            return (*value[:3], value[3] or receiver[3] or any(arg[3] for arg in arguments))
+    match node.type in _HC008_LOCAL_SCOPES:
+        case True:
+            return _HC008_UNKNOWN
+    children = filter(lambda child: child.type != "comment", node.named_children)
+    values = [_hc008_expression(child, bindings, watch) for child in children]
+    tainted = any(value[2] for value in values)
+    hit = any(value[3] for value in values)
+    match node.type:
+        case "set" | "list" | "tuple":
+            known = all(value[0] == "literal" for value in values)
+            constants = dict.fromkeys(item for value in filter(lambda info: info[0] == "literal", values)
+                                      for item in value[1])
+            members = choose(known, frozenset(type(item) for item in constants), frozenset())
+            return choose(node.type == "set", "set", "sequence"), members, tainted, hit
+        case "string":
+            prefix = _text(node.named_children[0]).lower()
+            match not prefix.startswith(("f", "rf")):
+                case True:
+                    return _hc008_literal_value(node, tainted, hit)
+            return "str", frozenset(), tainted, hit
+        case "concatenated_string":
+            return "str", frozenset(), tainted, hit
+        case "subscript":
+            value = next(iter(values), _HC008_UNKNOWN)
+            kind = choose(value[0] in {"os.environ", "sys.argv", "sys.path"}, "str", "")
+            return kind, frozenset(), tainted, hit
+        case "parenthesized_expression":
+            return next(iter(values), _HC008_UNKNOWN)
+        case "unary_operator":
+            argument = _field(node, "argument")
+            numeric = argument.type in {"integer", "float"} and _text(_field(node, "operator")) in {"+", "-"}
+            return pick(numeric, lambda: _hc008_literal_value(node, False, hit),
+                        lambda: ("", frozenset(), tainted, hit))
+        case _:
+            return pick(
+                node.type in _HC008_LITERAL_NODES,
+                lambda: _hc008_literal_value(node, False, hit),
+                lambda: (node.type, frozenset(), tainted and node.type in _HC008_VALUE_WRAPPERS, hit),
+            )
+
+
+# inherits: hd=python/honest-check/honest-check.hd::_hc008_python_conditional -> feature=specs/features/honest-check.feature::_hc008_python_conditional detects conditional Python hash and digest calls in the link -> test=python/honest-check/conformance/probe_hc008_python_provenance.py::probe_hc008_python_provenance
+# hd: _hc008_python_conditional
+def _hc008_python_conditional(ctx, fdef, watch):
+    body = _field(fdef, "body")
+    bindings = _hc008_imports(ctx["root"])
+    local = link_locals(fdef, body.named_children)
+    for node in _own_body_nodes(fdef):
+        match node.type:
+            case "import_statement" | "import_from_statement" | "class_definition" | "function_definition" | "decorated_definition":
+                local.update(_hc008_imports(node.parent))
+            case "augmented_assignment" | "for_statement" | "named_expression" | "as_pattern":
+                left = _field(node, "left") or _field(node, "name") or _field(node, "alias")
+                local.update(_text(part) for part in filter(lambda item: item.type == "identifier", walk(left)))
+    bindings.update(dict.fromkeys(local, _HC008_UNKNOWN))
+    for statement in body.named_children:
+        expression = _first_child(statement)
+        match statement.type, expression is not None:
+            case ("comment", _) | ("pass_statement", _):
+                continue
+            case ("expression_statement" | "return_statement", True):
+                match expression.type:
+                    case "assignment":
+                        left = _left_identifier(expression)
+                        value = _field(expression, "right")
+                        match left is None or value is None or value.type == "assignment":
+                            case True:
+                                return False
+                        facts = _hc008_expression(value, bindings, watch)
+                        _hc008_forget_mutable_collections(value, bindings)
+                        bindings[_text(left)] = (*facts[:3], False)
+                    case _:
+                        facts = _hc008_expression(expression, bindings, watch)
+                        _hc008_forget_mutable_collections(expression, bindings)
+                match facts[3], statement.type:
+                    case True, _:
+                        return True
+                    case _, "return_statement":
+                        return False
+            case _:
+                return False
+    return False
+
+
+
+# inherits: hd=python/honest-check/honest-check.hd::_hc008_forget_mutable_collections -> feature=specs/features/honest-check.feature::_hc008_forget_mutable_collections drops mutable set evidence after a call -> test=python/honest-check/conformance/probe_hc008_python_provenance.py::probe_hc008_python_provenance
+# hd: _hc008_forget_mutable_collections
+def _hc008_forget_mutable_collections(expression, bindings):
+    match any(node.type == "call" for node in walk(expression)):
+        case True:
+            mutable = filter(lambda item: item[1][0] == "set", bindings.items())
+            bindings.update({name: _HC008_UNKNOWN for name, _ in mutable})
+
+
+# inherits: hd=python/honest-check/honest-check.hd::_hc008_literal_value -> feature=specs/features/honest-check.feature::_hc008_literal_value accepts only decodable Python scalar literals -> test=python/honest-check/conformance/probe_hc008_python_provenance.py::probe_hc008_python_provenance
+# hd: _hc008_literal_value
+def _hc008_literal_value(node, tainted, hit):
+    try:  # honest: ignore HC-P002: grammar-recognized spelling can be semantically invalid, so it supplies no literal evidence
+        return "literal", frozenset({ast.literal_eval(_text(node))}), tainted, hit
+    except (ValueError, SyntaxError):
+        return "", frozenset(), tainted, hit

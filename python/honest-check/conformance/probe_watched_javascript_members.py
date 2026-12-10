@@ -10,6 +10,8 @@ def probe_watched_javascript_members():
         (b"Math . random", "Math.random", True),
         (b'Math["random"]', 'Math["random"]', False),
         (b"makeMath().random", "makeMath().random", False),
+        (b"host.process.env", "host.process.env", True),
+        (b"host.#secret", "host.#secret", False),
     )
     failures = []
     for source, watch_name, expected in cases:

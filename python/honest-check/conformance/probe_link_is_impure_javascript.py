@@ -18,6 +18,7 @@ def probe_link_is_impure_javascript():
         (b"() => { for (document.cookie in values) {} }", False),
         (b"() => { delete document.cookie; }", False),
         (b"() => { typeof document.cookie; }", True),
+        (b"() => { var [document.cookie] = values; }", False),
         (b"() => { [document.cookie] = values; }", False),
         (b"() => { ({key: document.cookie} = values); }", False),
         (b"() => { [...document.cookie] = values; }", False),

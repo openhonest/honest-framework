@@ -12,6 +12,8 @@ explicit 0 case for sequences that share no adjacent run.
 # Each case: two call-name sequences, and the length of their longest shared run.
 _CASES = [
     {"a": ["only"], "b": ["only"], "expect": 1},
+    {"a": ["first", "a"], "b": ["unrelated", "a", "other"], "expect": 1},
+    {"a": ["x", "a", "b"], "b": ["a", "b", "a"], "expect": 2},
     {"a": ["only"], "b": [], "expect": 0},
     {"a": [], "b": ["only"], "expect": 0},
     {"a": ["before", "x"], "b": ["after", "x"], "expect": 1},

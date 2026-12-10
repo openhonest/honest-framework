@@ -1972,3 +1972,58 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     Given a clean file, a file with I/O in a non-boundary function, the same file under a declaration naming the door, and a file owned by two declarations
     When run_check is called in base mode on each
     Then the clean file and the declared file answer 0, the undeclared file answers 1, and the doubly owned file answers the discovery fault
+
+  # hd: python/honest-check/honest-check.hd::check_construction
+  Scenario: check_construction distinguishes conditional Python hash and digest provenance
+    Given Python links with literal or locally bound sets and digests of literal or watched input
+    When the construction rules check the links
+    Then HC008 warns for proven heterogeneous hash arguments and nondeterministic digest input in pure links
+    And homogeneous and unknown inputs, shadowed call targets and boundary links do not produce conditional warnings
+
+  # hd: python/honest-check/honest-check.hd::_hc008_imports
+  Scenario: _hc008_imports resolves direct Python imports and shadowing
+    Given Python source with bindings and conditional hash or digest calls
+    When HC008 inspects its link
+    Then resolves direct imports and masks bindings replaced by declarations or assignments.
+
+  # hd: python/honest-check/honest-check.hd::_hc008_call_value
+  Scenario: _hc008_call_value computes the conditional effect of a resolved Python call
+    Given Python source with bindings and conditional hash or digest calls
+    When HC008 inspects its link
+    Then uses resolved receiver and argument evidence to distinguish a conditional sink from a deterministic call.
+
+  # hd: python/honest-check/honest-check.hd::_hc008_expression
+  Scenario: _hc008_expression tracks Python expression evidence through supported syntax
+    Given Python source with bindings and conditional hash or digest calls
+    When HC008 inspects its link
+    Then propagates origin, literal member kinds, nondeterminism and conditional sink evidence through supported expressions.
+
+  # hd: python/honest-check/honest-check.hd::_hc008_python_conditional
+  Scenario: _hc008_python_conditional detects conditional Python hash and digest calls in the link
+    Given Python source with bindings and conditional hash or digest calls
+    When HC008 inspects its link
+    Then traverses the straight-line link body with current binding evidence and identifies qualifying hash and digest calls.
+
+  # hd: python/honest-check/honest-check.hd::_hc008_forget_mutable_collections
+  Scenario: _hc008_forget_mutable_collections drops mutable set evidence after a call
+    Given Python source with bindings and conditional hash or digest calls
+    When HC008 inspects its link
+    Then clears mutable set evidence in the local analysis after a potentially effectful call.
+
+  # hd: python/honest-check/honest-check.hd::_hc008_literal_value
+  Scenario: _hc008_literal_value accepts only decodable Python scalar literals
+    Given Python grammar nodes for valid scalars and a byte literal with non-ASCII source text
+    When HC008 checks a collection of such nodes
+    Then undecodable scalar nodes supply no evidence for conditional hashing
+
+  # hd: python/honest-check/honest-check.hd::_watched_member_chain
+  Scenario: _watched_member_chain follows static JavaScript member receivers
+    Given a JavaScript member target
+    When the checker resolves a watched name
+    Then each step consumes the child object until it finds the base
+
+  # hd: python/honest-check/honest-check.hd::_watched_read_owner
+  Scenario: _watched_read_owner finds the owner of a wrapped watch reference
+    Given a watch name nested in a pattern in a link
+    When the checker decides whether the name is read
+    Then it follows the parent of each wrapper to the syntax owner

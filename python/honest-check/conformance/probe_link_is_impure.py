@@ -81,6 +81,7 @@ def probe_link_is_impure():
         ("def f():\n    return 'sys.argv'\n", "sys.argv"),
         ("def f(other):\n    return other.argv\n", "argv"),
         ("import sys\ndef f(argv):\n    sys.argv = argv\n", "sys.argv"),
+        ("def f():\n    (__file__, x) = (1, 2)\n", "__file__"),
         ("def f():\n    __file__ = 'path'\n", "__file__"),
         ("def f():\n    (__file__, label) = ('path', 'name')\n", "__file__"),
         ("def f():\n    __file__, label = ('path', 'name')\n", "__file__"),
@@ -107,6 +108,13 @@ def probe_link_is_impure():
     ]
 
     other_language_cases = [
+        {
+            "source": "def f():\n    return __file__\n",
+            "watch": {"__file__"},
+            "mutable_globals": set(),
+            "expect": True,
+            "path": "fixture.unknown",
+        },
         {
             "source": "def f\n  puts('path')\nend\n",
             "watch": {"open"},

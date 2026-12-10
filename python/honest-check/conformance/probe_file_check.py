@@ -12,7 +12,6 @@ from honest_design import read_hd
 from honest_parse import read_root_node
 
 _SOURCE_PATH = "src/honest_check/boundary.py"
-_PACKAGE_PATH = "python/honest-check"
 _PRIMARY = "honest-check.hd"
 _SIBLING = "honest-check-command.hd"
 _SOURCE = b"def read_format_manifest(path):\n    try:\n        pass\n    except ValueError:\n        pass\n"
@@ -37,8 +36,7 @@ def probe_file_check():
     except ImportError as exc:
         return [f"cannot import file_check: {exc}"]
 
-    repo = Path(__file__).resolve().parents[3]
-    package = repo / _PACKAGE_PATH
+    package = Path(__file__).resolve().parents[1]
     legacy = read_hd(_LEGACY)["ok"]["modules"][0]
     primary = read_hd((package / _PRIMARY).read_text(encoding="utf-8"))["ok"]["modules"][0]
     sibling = read_hd((package / _SIBLING).read_text(encoding="utf-8"))["ok"]["modules"][0]
