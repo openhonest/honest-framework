@@ -539,7 +539,7 @@ module honest-test
   reader fn _available_call_target : (target: any) -> bool side_effect reads "process" note "Checks optional OS bindings without silently dropping required targets."
 
   fn _result_mutants : (root: Node) -> list<Mutant> note "Swaps the callee of statically verified and unshadowed module-level legacy constructor pairs. Refuses namespace builtin identifier spellings in any syntactic position, including import aliases and attributes. Comments and strings do not name an identifier."
-  fn _removal_mutants : (root: Node) -> list<Mutant> note "Removes a complete parser-level statement or arm, keeps required empty suites valid and rejects invalid Python edits."
+  fn _removal_mutants : (root: Node) -> list<Mutant> pure_call "honest-test-removal.digest_source" pure_call "honest-test-removal.remove_executable" note "Derives exact source evidence for ordinary suite statements and if-statement arms and uses remove_executable to propose their splices. A refusal emits no candidate. Non-if else arms and statements adjacent to semicolons use the existing direct splice. The existing string exclusion, candidate order and changed-source parse check apply to both routes."
   fn _sibling_key_mutants : (root: Node) -> list<Mutant> invokes _literal_key note "Swaps unequal and statically comparable literal keys from one dictionary."
   fn _unique_edits : (changes: list<Mutant>) -> list<Mutant> note "Groups identical edits in the same revision and records each contributing kind while keeping the first label."
 

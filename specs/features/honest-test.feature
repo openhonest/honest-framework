@@ -1057,6 +1057,10 @@ Feature: honest-test — generated, one scenario per function (61 total)
   Scenario: _removal_mutants deletes complete parser-bound statements and arms
     Then the exact selected span is removed or filled with pass when the enclosing suite requires a statement
 
+  # hd: _removal_mutants
+  Scenario: _removal_mutants adopts the executable planner without changing legacy candidates
+    Then it submits exact evidence for supported sites, omits planner refusals, and retains valid non-if arms and semicolon edits
+
   Scenario: _sibling_key_mutants swaps only unequal keys belonging to the same dictionary
     Then it preserves the value bytes and skips computed keys and equal literal key values
 

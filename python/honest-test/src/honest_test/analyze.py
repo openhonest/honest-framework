@@ -19,6 +19,7 @@ from honest_test.predicate_analysis import (
     fibonacci_sequence,
     supplied_cases,
 )
+from honest_test.removal import digest_source, remove_executable
 
 _SWAP = {"<": "<=", ">": ">=", "==": "!=", "<=": "<", ">=": ">", "!=": "=="}
 _CONSTANTS = {"0": "1", "1": "0", "True": "False", "False": "True"}
@@ -197,10 +198,12 @@ def _result_mutants(root):
 
 
 # inherits: hd=python/honest-test/honest-test.hd::_removal_mutants -> feature=specs/features/honest-test.feature::_removal_mutants deletes complete parser-bound statements and arms -> test=python/honest-test/conformance/probe_operator_families.py::probe_clause_deletion
+# inherits: hd=python/honest-test/honest-test.hd::_removal_mutants -> feature=specs/features/honest-test.feature::_removal_mutants adopts the executable planner without changing legacy candidates -> test=python/honest-test/conformance/probe_removal_adoption.py::probe_removal_adoption
 # hd: _removal_mutants
 def _removal_mutants(root):
     """Retain complete executable sites whose replacement still parses."""
     source = root.text
+    source_digest = digest_source(source)
     changes = []
     for site in filter(lambda node: node.is_named, walk(root)):
         parent = site.parent
@@ -214,8 +217,28 @@ def _removal_mutants(root):
             case True:
                 continue
         siblings = list(filter(lambda node: node.type != "comment", parent.named_children))
-        replacement = _choose(parent.type == "block" and len(siblings) == 1, "pass", "")
-        changed = source[:site.start_byte] + replacement.encode("utf-8") + source[site.end_byte:]
+        sole = parent.type == "block" and len(siblings) == 1
+        adjacent = filter(lambda node: node is not None, (site.prev_sibling, site.next_sibling))
+        legacy_arm = site.type == "else_clause" and parent.type != "if_statement"
+        match legacy_arm or any(node.type == ";" for node in adjacent):
+            case True:
+                replacement = _choose(sole, "pass", "")
+                changed = source[:site.start_byte] + replacement.encode("utf-8") + source[site.end_byte:]
+            case _:
+                kind = _choose(parent.type == "if_statement", "alternative_arm",
+                               _choose(sole, "sole_statement", "statement_with_siblings"))
+                removal = remove_executable(source, {
+                    "source_digest": source_digest,
+                    "start_byte": site.start_byte,
+                    "end_byte": site.end_byte,
+                    "text": site.text.decode("utf-8"),
+                    "site": kind,
+                })
+                match "reason" in removal:
+                    case True:
+                        continue
+                changed = removal["source"]
+                replacement = removal["replacement"]
         match parse_root_node(changed, "python").has_error:
             case False:
                 changes.append(_mutant(site, "line_removal", replacement))
