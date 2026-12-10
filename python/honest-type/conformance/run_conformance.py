@@ -427,6 +427,9 @@ _PROBES = (
     "probe_is_fault_non_record_at_boundary",
     "probe_is_fault_plain_record",
     "probe_is_fault_tagged_record",
+    "probe_choose_value",
+    "probe_pick_thunk",
+    "probe_read_or_lookup",
 )
 
 

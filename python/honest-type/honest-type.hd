@@ -100,6 +100,11 @@ module honest-type
   # Step 5. The pure functions. A construction failure comes back as a Fault, never a raise: a pure
   # function returns its error as data, and only a host boundary turns a fault into an exception.
 
+  # Internal branch and lookup selection.
+  fn _choose : (flag: any, when_true: any, when_false: any) -> any note "Selects between two already supplied values by the flag's truth. A truthy flag returns when_true, a falsey flag returns when_false. Returns the selected value unchanged, including falsey values and callable values without invoking them."
+  fn _pick : (flag: any, when_true: Callable, when_false: Callable) -> any note "Selects between two zero-argument functions by the flag's truth. Calls when_true for a truthy flag or when_false for a falsey flag. Calls only the selected function once and returns its exact answer, including a falsey answer."
+  fn _read_or : (table: dict<any, any>, key: any, fallback: any) -> any invokes _pick note "Reads a caller-supplied mapping using a key and an explicit no-match value. Tests whether the key exists before indexing. A present key gives its stored value unchanged, including a falsey value. An absent key gives fallback unchanged without indexing. The caller assigns meaning to fallback."
+
   # Recognizers and vocabularies.
   fn predicate : (fn: Callable) -> Recognizer note "wraps a String to Boolean callable as an open-ended recognizer"
   fn insensitive : (members: list<str>) -> Recognizer note "a case-insensitive Set recognizer: members and token are compared lowercased"

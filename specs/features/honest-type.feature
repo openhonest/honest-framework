@@ -3,6 +3,27 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
   each scenario names the single behaviour that proof stands on, and the count of
   scenarios is the module's directly-counted function-point size.
 
+  # hd: python/honest-type/honest-type.hd::_choose
+  Scenario: _choose returns the selected value without invoking it
+    Given flag: any and when_true: any and when_false: any
+    When _choose is called
+    Then a truthy flag selects when_true and a falsey flag selects when_false
+    And it returns the selected value unchanged, including a falsey or callable value
+
+  # hd: python/honest-type/honest-type.hd::_pick
+  Scenario: _pick calls only the selected zero-argument function
+    Given flag: any and when_true: Callable and when_false: Callable
+    When _pick is called
+    Then it calls when_true once for a truthy flag or when_false once for a falsey flag
+    And it returns that call's answer unchanged, including a falsey value
+
+  # hd: python/honest-type/honest-type.hd::_read_or
+  Scenario: _read_or indexes only a present key
+    Given table: dict<any, any> and key: any and fallback: any
+    When _read_or is called
+    Then a present key returns its stored value unchanged, including a falsey value
+    But an absent key returns fallback without indexing the table
+
   # types.py
 
   Scenario: ticket records the type a token was classified as

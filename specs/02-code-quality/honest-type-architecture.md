@@ -1429,6 +1429,12 @@ Every caller of a dispatched function treats that fault as a possible return, th
 
 The dispatch tables in honest-type are: `recognize()` on the recognizer kind, `transition()` on the state and event, `check_rejections()` on the rejection policy, and `catch_at_boundary()` on the fault code. `classify()` is not among them; it is two passes over the vocabulary, and its only table is the kind dispatch it reaches through `recognize()`.
 
+#### Internal branch and lookup selection
+
+The internal branch selector turns its flag into a Boolean. Value selection returns the selected argument as supplied, including falsey data or a callable treated as data. Deferred selection takes two zero-argument functions and calls only the one selected by the Boolean, returning its answer unchanged.
+
+An open-key read tests membership before indexing. A present key returns the stored value even when falsey. An absent key returns the caller's explicit no-match value without indexing the table. The caller owns the meaning of that value. A lookup that dispatches a handler still needs the faulting terminal case required above.
+
 ---
 
 ## 14. honest-check
