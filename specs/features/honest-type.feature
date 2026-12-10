@@ -426,3 +426,219 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
     When transition applies the event
     Then it returns the next state on success
     And an unknown state yields a server fault, an unknown event a client fault, and a missing transition a client fault
+
+  # vocabulary helper witnesses
+
+  # hd: python/honest-type/honest-type.hd::_reserved_fault
+  Scenario: _reserved_fault reports the reserved member and its layer
+    Given member: str
+    When _reserved_fault is called
+    Then it returns the reserved_word_in_vocabulary server Fault with the member at detail.word and its reservation layer at detail.layer.
+
+  # hd: python/honest-type/honest-type.hd::_overlap_fault
+  Scenario: _overlap_fault reports the exact shared members
+    Given pair: tuple<tuple<str, set<str>>, tuple<str, set<str>>>
+    When _overlap_fault is called
+    Then it returns the vocabulary_overlap server Fault with detail.type_a and detail.type_b in supplied order and the sorted intersection at detail.shared.
+
+  # hd: python/honest-type/honest-type.hd::_accept_count
+  Scenario: _accept_count counts accepted sample positions
+    Given recognizer: Recognizer
+    When _accept_count is called
+    Then Counts accepted positions in the fixed 1,000-position catch-all sample for the supplied recognizer. A sampled predicate exception counts as a non-acceptance.
+
+  # hd: python/honest-type/honest-type.hd::_catch_all_fault
+  Scenario: _catch_all_fault reports the name and corpus counts
+    Given type_name: str, accepted: int
+    When _catch_all_fault is called
+    Then it returns the catch_all_recognizer server Fault with detail.type, detail.accepted and detail.sampled.
+
+  # hd: python/honest-type/honest-type.hd::_requires_faults
+  Scenario: _requires_faults reports each unknown required base in order
+    Given comp: ComposedType, base_names: set<str>
+    When _requires_faults is called
+    Then it returns one unknown_composed_base server Fault for each unknown requirement in supplied requirements order. Each detail holds the composed and unknown base names. Returns an empty list when all requirements are declared.
+
+  # hd: python/honest-type/honest-type.hd::_capture_faults
+  Scenario: _capture_faults checks the base named by the capture
+    Given comp: ComposedType, base_names: set<str>
+    When _capture_faults is called
+    Then it unwraps an optional capture before checking its base. An unknown base yields one unknown_composed_base server Fault with the composed and base names in detail, and a declared base yields an empty list.
+
+  # hd: python/honest-type/honest-type.hd::_requires_subset
+  Scenario: _requires_subset compares required name and value pairs in both directions
+    Given comp_a: ComposedType, comp_b: ComposedType
+    When _requires_subset is called
+    Then it returns true if either set of required name and value pairs is a subset of the other. Matching only a requirement name with different values is insufficient.
+
+  # hd: python/honest-type/honest-type.hd::_ambiguous_fault
+  Scenario: _ambiguous_fault names the two conflicting compositions
+    Given pair: tuple<ComposedType, ComposedType>
+    When _ambiguous_fault is called
+    Then it returns an ambiguous_capture server Fault with their names in detail.composed_a and detail.composed_b.
+
+  # hd: python/honest-type/honest-type.hd::_build_vocabulary
+  Scenario: _build_vocabulary normalizes and validates nonempty declarations
+    Given base_declarations: dict<str, any>, composed_types: list<ComposedType> | NOTHING
+    When _build_vocabulary is called
+    Then it normalizes the base recognizers. Returns the first construction fault in reserve, overlap, catch-all, composed-reference, then ambiguous-capture order. Otherwise returns the normalized bases and the supplied compositions in order, using an empty list when compositions are absent.
+
+  # hd: python/honest-type/honest-type.hd::_merge_checked
+  Scenario: _merge_checked validates the combined vocabulary
+    Given vocab_a: Vocabulary, vocab_b: Vocabulary
+    When _merge_checked is called
+    Then it combines their bases and concatenates their compositions. Returns the first overlap, composed-reference, or ambiguous-capture fault in that order, or the combined vocabulary.
+
+  # classification helper witnesses
+
+  # hd: python/honest-type/honest-type.hd::_pass_one_hit
+  Scenario: _pass_one_hit resolves a successful recognizer hit
+    Given matched_type: str | NOTHING, type_name: str, recognizer: Recognizer, token: str
+    When _pass_one_hit is called
+    Then it returns a done reserved-word rejection for a predicate hit on a reserved token. Otherwise a second match returns a done vocabulary_overlap Fault with both type names in match order, and a first match records the current name at matched.
+
+  # hd: python/honest-type/honest-type.hd::_pass_one_type
+  Scenario: _pass_one_type handles one recognizer outcome
+    Given matched_type: str | NOTHING, type_recognizer: tuple<str, Recognizer>, token: str
+    When _pass_one_type is called
+    Then it returns a done predicate_error Fault when recognition throws. A miss preserves the previous match. A successful match is resolved by _pass_one_hit.
+
+  # hd: python/honest-type/honest-type.hd::_pass_one_step
+  Scenario: _pass_one_step leaves a completed token scan stopped
+    Given state: dict<str, any>, type_recognizer: tuple<str, Recognizer>, token: str
+    When _pass_one_step is called
+    Then it returns an existing done state unchanged without running that recognizer. Otherwise it scans the supplied recognizer using the state's prior match.
+
+  # hd: python/honest-type/honest-type.hd::_pass_one_outcome
+  Scenario: _pass_one_outcome returns the completed token ticket or rejection
+    Given matched_type: str | NOTHING, token: str
+    When _pass_one_outcome is called
+    Then it returns a ticket naming its matched type and token value, or an unrecognized rejection carrying the token.
+
+  # hd: python/honest-type/honest-type.hd::_requirement_met
+  Scenario: _requirement_met checks one required ticket value
+    Given comp_requirement: tuple<str, str>, ticket_index_by_type: dict<str, int>, tickets: list<Ticket>
+    When _requirement_met is called
+    Then it returns true only when that type is indexed and the indexed ticket has the exact required value. Index zero is valid.
+
+  # hd: python/honest-type/honest-type.hd::_non_string_fault
+  Scenario: _non_string_fault reports the nonstring token and its runtime type
+    Given token: any
+    When _non_string_fault is called
+    Then it returns the non_string_token server Fault with the token and its runtime type name at detail.token and detail.received_type.
+
+  # hd: python/honest-type/honest-type.hd::_append_rejection
+  Scenario: _append_rejection appends one rejection to the running scan
+    Given state: dict<str, any>, rej: Rejection
+    When _append_rejection is called
+    Then it appends it to the end of the rejection list and returns the same record without altering its tickets.
+
+  # hd: python/honest-type/honest-type.hd::_append_ticket
+  Scenario: _append_ticket appends one ticket to the running scan
+    Given state: dict<str, any>, tk: Ticket
+    When _append_ticket is called
+    Then it appends it to the end of the ticket list and returns the same record without altering its rejections.
+
+  # hd: python/honest-type/honest-type.hd::_scan_classified
+  Scenario: _scan_classified routes the token result to its scan destination
+    Given state: dict<str, any>, result: Ticket | Rejection | Fault
+    When _scan_classified is called
+    Then it stops on a Fault while retaining that Fault unchanged. A rejection appends to rejections and a ticket appends to tickets.
+
+  # hd: python/honest-type/honest-type.hd::_scan_token
+  Scenario: _scan_token handles invalid tokens before classification
+    Given state: dict<str, any>, token: any, vocab: Vocabulary
+    When _scan_token is called
+    Then it appends a null_token rejection for NOTHING, stops with non_string_token for any other nonstring, and appends empty_token for the empty string. Otherwise classifies the token and routes its result into the scan.
+
+  # hd: python/honest-type/honest-type.hd::_scan_step
+  Scenario: _scan_step preserves the first stopped scan
+    Given state: dict<str, any>, token: any, vocab: Vocabulary
+    When _scan_step is called
+    Then it passes a stopped scan back by identity without classifying the token. Otherwise it scans the next token.
+
+  # chains helper witnesses
+
+  # hd: python/honest-type/honest-type.hd::_advance_fault
+  Scenario: _advance_fault carries the original fault into the stopped state
+    Given result: Fault
+    When _advance_fault is called
+    Then it returns a stopped state carrying the exact Fault under stopped.
+
+  # hd: python/honest-type/honest-type.hd::_advance_value
+  Scenario: _advance_value carries the manifest into the running state
+    Given result: Manifest
+    When _advance_value is called
+    Then it returns a running state carrying that exact manifest under running.
+
+  # hd: python/honest-type/honest-type.hd::_advance_verdict
+  Scenario: _advance_verdict selects the running or stopped state
+    Given result: Manifest | Fault
+    When _advance_verdict is called
+    Then it uses the Fault recognizer to select stopped for a Fault and running for a manifest. The selected state preserves the original value.
+
+  # hd: python/honest-type/honest-type.hd::_fold_step
+  Scenario: _fold_step runs a link only while the fold is running
+    Given state: dict<str, any>, link: Callable
+    When _fold_step is called
+    Then it returns a stopped state by identity without calling the link. For a running state it calls the link on its manifest once and returns the next state selected from the result.
+
+  # hd: python/honest-type/honest-type.hd::_fold_result
+  Scenario: _fold_result returns the bare chain result
+    Given state: dict<str, any>
+    When _fold_result is called
+    Then it returns the stored Fault for a stopped state or the stored manifest for a running state, by identity.
+
+  # hd: python/honest-type/honest-type.hd::_await_it
+  Scenario: _await_it awaits the supplied awaitable
+    Given value: any
+    When _await_it is called
+    Then it awaits it and returns the object it resolves to.
+
+  # hd: python/honest-type/honest-type.hd::_return_it
+  Scenario: _return_it returns ordinary data from an async branch
+    Given value: any
+    When _return_it is called
+    Then it returns the same value when this asynchronous function is awaited.
+
+  # hd: python/honest-type/honest-type.hd::_maybe_await
+  Scenario: _maybe_await normalizes awaitable and direct link returns
+    Given value: any
+    When _maybe_await is called
+    Then it awaits it when awaitable and returns what it resolves to. Returns the original value directly for a non-awaitable.
+
+  # hd: python/honest-type/honest-type.hd::_fold_step_async_running
+  Scenario: _fold_step_async_running advances a running fold with a sync or async link
+    Given state: dict<str, any>, link: Callable
+    When _fold_step_async_running is called
+    Then it awaits its result when necessary, and returns the next state selected from the bare result.
+
+  # hd: python/honest-type/honest-type.hd::_fold_step_async_stopped
+  Scenario: _fold_step_async_stopped passes a stopped async fold through without calling the link
+    Given state: dict<str, any>, link: Callable
+    When _fold_step_async_stopped is called
+    Then it returns the stopped state by identity without calling the proposed link.
+
+  # hd: python/honest-type/honest-type.hd::_fold_step_async
+  Scenario: _fold_step_async selects the running or stopped async fold arm
+    Given state: dict<str, any>, link: Callable
+    When _fold_step_async is called
+    Then it selects the stopped arm when the fold has stopped and otherwise runs the link against its manifest. The running arm accepts direct and awaitable results.
+
+  # hd: python/honest-type/honest-type.hd::_async_composed
+  Scenario: _async_composed builds a deferred async link over ordered links
+    Given async_run: Callable, links: list<Callable>
+    When _async_composed is called
+    Then it returns a coroutine function. When called with a manifest it awaits the runner with the links as a list in supplied order and the exact manifest.
+
+  # hd: python/honest-type/honest-type.hd::_sync_composed
+  Scenario: _sync_composed builds a deferred sync link over ordered links
+    Given sync_run: Callable, links: list<Callable>
+    When _sync_composed is called
+    Then it returns a synchronous function. When called with a manifest it returns the runner result given the links as a list in supplied order and the exact manifest.
+
+  # hd: python/honest-type/honest-type.hd::_combinator
+  Scenario: _combinator selects an async wrapper only when a link is async
+    Given sync_run: Callable, async_run: Callable, links: list<Callable>
+    When _combinator is called
+    Then it returns a coroutine function using the async runner if any link is a coroutine function. Otherwise returns a synchronous function using the sync runner. The runner is deferred until the composed function is called.

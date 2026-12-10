@@ -328,6 +328,10 @@ FUNCTION classify_token(token, vocabulary):
 
 Pass 1 produces a list of tickets and rejections. No binding happens yet.
 
+The token scan carries its first matched type until it finishes or stops with a rejection or Fault. A predicate hit on a reserved token stops with a rejection. Otherwise a second hit stops with an overlap Fault that preserves both names in match order. A recognizer exception stops with a predicate Fault. A stopped scan does not call later recognizers. A completed scan with a match returns one ticket. A completed scan without a match returns an unrecognized rejection.
+
+The input scan appends tickets and rejections in arrival order. A null or empty token is a rejection, while another nonstring token stops with a Fault carrying its runtime type and original value. A Fault stops the scan without processing later tokens. For a composed requirement, the ticket index may be zero. The indexed ticket's value must equal the required value.
+
 ### Pass 2: Composition and Binding Resolution
 
 With all tickets classified, resolve composed types, then bind all slots.
@@ -1206,6 +1210,8 @@ The `@link` decorator / `link()` wrapper:
 2. Does not modify the function's runtime behavior
 3. Does not scope or filter the manifest passed to the function
 
+The fold keeps either a running manifest or the first stopping Fault. A running step passes the current manifest to one link and records its bare result. A stopped step preserves the state and never calls the next link. The final result is the stored manifest or Fault itself.
+
 ### 12.6 Async Links
 
 Links may be synchronous or asynchronous. The chain executor must support both. An async link is identical in contract — it returns a Result — but its return is a promise/coroutine/future that resolves to a Result.
@@ -1303,6 +1309,8 @@ All framework-defined fault codes, their category, and their HTTP mapping:
 | `unknown_recognizer_kind` | server | 500 | `recognize()` got a recognizer whose kind is outside the vocabulary, hitting the terminal entry of its kind dispatch (section 13.7) |
 
 Application code may define additional fault codes. Application fault codes must specify their category. The HTTP mapping for unknown codes defaults to 422 (client) or 500 (server) based on category.
+
+Vocabulary construction normalizes nonempty base declarations and reports the first fault in this order: reserved member, bounded overlap, catch-all recognizer, unknown composition reference, ambiguous capture. The listed overlap members are sorted. The fixed catch-all sample contains 1,000 positions. A predicate exception during sampling counts as a non-acceptance. Required names are checked in their supplied order, and a capture checks the named base after unwrapping an optional capture. Capture ambiguity compares exact requirement name and value pairs in either subset direction. A name-disjoint merge combines bases and compositions in the supplied order and checks overlap, composed references, then ambiguous captures.
 
 ### 13.4 The Boundary
 

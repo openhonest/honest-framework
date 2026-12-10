@@ -430,6 +430,9 @@ _PROBES = (
     "probe_choose_value",
     "probe_pick_thunk",
     "probe_read_or_lookup",
+    "probe_vocabulary_helpers",
+    "probe_classification_helpers",
+    "probe_chains_helpers",
 )
 
 
