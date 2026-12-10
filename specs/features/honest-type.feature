@@ -65,6 +65,14 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
     When _match_predicate checks the token
     Then it answers with the result of running the recognizer's test on the token
 
+  # hd: python/honest-type/honest-type.hd::_match_unknown
+  Scenario: _match_unknown returns the Fault for an unrecognized kind
+    Given a token and a recognizer whose kind is bogus
+    When recognize dispatches to _match_unknown
+    Then it returns an unknown_recognizer_kind server Fault with empty results
+    And detail lists set, insensitive and predicate in that order and records bogus as the arrived kind
+    And the message names the arrived kind and the accepted kinds and says no matcher ran
+
   Scenario: recognize decides whether a token matches a recognizer
     Given a token and a recognizer
     When recognize checks the token

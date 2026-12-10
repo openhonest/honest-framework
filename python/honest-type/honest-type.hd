@@ -103,7 +103,7 @@ module honest-type
   # Recognizers and vocabularies.
   fn predicate : (fn: Callable) -> Recognizer note "wraps a String to Boolean callable as an open-ended recognizer"
   fn insensitive : (members: list<str>) -> Recognizer note "a case-insensitive Set recognizer: members and token are compared lowercased"
-  fn recognize : (token: str, recognizer: Recognizer) -> bool | Fault invokes by_kind, fault note "true when a token matches a recognizer, dispatched on the recognizer's kind; an unknown kind hits the terminal entry and returns a server fault naming the accepted kinds (spec 13.7)"
+  fn recognize : (token: str, recognizer: Recognizer) -> bool | Fault invokes by_kind, _match_unknown note "true when a token matches a recognizer, dispatched on the recognizer's kind; an unknown kind hits the terminal entry and returns a server fault naming the accepted kinds (spec 13.7)"
   # recognize's dispatch. The kind selects the matcher. The table is module-local and fixed to the
   # three members of recognizer_kinds, so a kind outside it can only come from a construction bug;
   # recognize's terminal entry returns that fault rather than letting the lookup miss in silence.
@@ -111,6 +111,7 @@ module honest-type
   fn _match_set : (token: str, recognizer: Recognizer) -> bool note "membership test for a Set recognizer: the token is one of the recognizer's members"
   fn _match_insensitive : (token: str, recognizer: Recognizer) -> bool note "membership test for a case-insensitive Set recognizer: the lowercased token is one of the members"
   fn _match_predicate : (token: str, recognizer: Recognizer) -> bool note "runs the recognizer's String to Boolean callable; a throw becomes a predicate_error fault at classify, not here"
+  fn _match_unknown : (token: str, recognizer: dict<str, any>) -> Fault invokes fault note "The terminal matcher for a recognizer record with an unrecognized kind. Returns the unknown_recognizer_kind server Fault with an empty results list and detail carrying the arrived kind and the accepted kinds in dispatch order. The token is unused and no matcher runs."
   fn vocabulary : (base_declarations: dict<str, any>, composed_types: list<ComposedType>) -> Vocabulary | Fault invokes _check_overlap, _check_catch_all, _check_composed, _check_capture_ambiguity, _check_reserved note "builds a validated vocabulary, returning a fault on a reserved word, an overlap, a catch-all predicate, or an unknown composed base"
   fn merge : (vocab_a: Vocabulary, vocab_b: Vocabulary) -> Vocabulary | Fault invokes _check_overlap, _check_composed, _check_capture_ambiguity note "combines two vocabularies into one, returning a fault on a name or value collision"
   fn composed : (name: str, requires: dict<str, str>, captures: str) -> ComposedType note "a multi-token recognizer: it matches when its required base types are present and claims one base type's value"
