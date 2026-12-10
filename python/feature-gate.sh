@@ -26,9 +26,9 @@ mods=$(printf '%s\n' "$staged" | sed -nE \
 
 fail=0
 for m in $mods; do
-  # Temporary feature-gate exemption while the three legacy declarations are reconciled.
+  # Temporary feature-gate exemption while the two legacy declarations are reconciled.
   case "$m" in
-    check|persist|type)
+    check|persist)
       echo "feature-gate: honest-$m temporarily exempt while its declarations and scenarios are reconciled."
       continue
       ;;
