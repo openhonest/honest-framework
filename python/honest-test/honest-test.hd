@@ -463,7 +463,7 @@ module honest-test
 
   orchestrator fn _complete_run : (sources: list<any>) -> RunReport | Fault invokes _mutation_tally, load_under_test, print_report, write_coverage note "Measures the selected source and renders and records the report when observation is available."
 
-  orchestrator fn _warnings : (live: LiveModules) -> int invokes read_monitored_link note "Counts warnings from monitored sample manifests."
+  orchestrator fn _warnings : (live: LiveModules) -> int invokes read_monitored_link, monitor_findings note "Runs both effect monitors on every generated manifest of each checkable link. Counts at most one warning per link and effect kind. A link with no manifests contributes zero."
 
   fn _adversarial_rejected : (live: LiveModules) -> int invokes _machine_adversarial_total, _machine_adversarial_failures note "Counts adversarial inputs the live machines rejected."
 

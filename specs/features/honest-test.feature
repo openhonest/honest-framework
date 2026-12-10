@@ -906,7 +906,7 @@ Feature: honest-test — generated, one scenario per function (61 total)
     Then measures the selected source and renders and records the report when observation is available.
 
   Scenario: _warnings counts warnings from monitored sample manifests
-    Then counts warnings from monitored sample manifests.
+    Then reports at most one warning of each effect kind per link across all generated manifests.
 
   Scenario: _adversarial_rejected counts adversarial inputs the live machines rejected
     Then counts adversarial inputs the live machines rejected.
@@ -1508,3 +1508,20 @@ Feature: honest-test — generated, one scenario per function (61 total)
     When splice_removal is called
     Then it returns a RemovedSource whose source is the row's edited source, the span bytes gone and the preserved indentation left on its line
     And the RemovedSource carries the row's start_byte, end_byte and original, with replacement the empty string
+
+  # hd: python/honest-test/honest-test.hd::run_suite
+  Scenario: run_suite warns at most once per link and effect kind across every generated input
+    Given five adopter links, each accepting an action Set of two members
+    And link "io_later" performs I/O only on the later input
+    And link "nondeterminism_later" performs nondeterminism only on the later input
+    And link "disjoint_effects" performs I/O on one input and nondeterminism on the other input
+    And link "repeated_io" performs I/O on both inputs
+    And link "pure" performs no effect on either input
+    When run_suite drives both effect monitors over every generated input of each link
+    Then link "io_later" yields one I/O warning
+    And link "nondeterminism_later" yields one nondeterminism warning
+    And link "disjoint_effects" yields two warnings, one I/O and one nondeterminism
+    And link "repeated_io" yields one I/O warning, not two
+    And link "pure" yields zero warnings
+    And the five links together yield five warnings: one, one, two, one and zero
+    And the test covers every declared input of every link, so the warning counts are not inflated by the number of inputs

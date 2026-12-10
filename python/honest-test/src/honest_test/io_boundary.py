@@ -484,6 +484,7 @@ def run_body_check(source):
 # inherits: hd=python/honest-test/honest-test.hd::run_suite -> feature=specs/features/honest-test.feature::run_suite drives the whole CLI run from source directory to report -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
 # inherits: hd=python/honest-test/honest-test.hd::run_suite -> feature=specs/features/honest-test.feature::run_suite applies exact mutation spans in source with non-ASCII characters -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite_non_ascii_mutation_spans
 # inherits: hd=python/honest-test/honest-test.hd::run_suite -> feature=specs/features/honest-test.feature::run_suite returns a parse Fault before importing any module -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite_parse_fault_before_import
+# inherits: hd=python/honest-test/honest-test.hd::run_suite -> feature=specs/features/honest-test.feature::run_suite warns at most once per link and effect kind across every generated input -> test=python/honest-test/conformance/probe_run_suite_4t5.py::probe_run_suite_4t5
 # hd: run_suite
 def run_suite(src_dir):
     """Drive the whole CLI run over a source directory (section 11): resolve the config,
@@ -625,13 +626,20 @@ def run_suite(src_dir):
         findings = []
         for link, decl in checkable:
             manifests = list(enumerate_sets(decl["accepts"]))
-            found = _pick(
-                len(manifests) == 0,
-                lambda: [],
-                lambda: monitor_findings(link, read_monitored_link(io_monitor, link, manifests[0]), "io")
-                + monitor_findings(link, read_monitored_link(call_monitor, link, manifests[0]), "nondeterminism"),
+            io_record = [
+                observed
+                for manifest in manifests
+                for observed in read_monitored_link(io_monitor, link, manifest)
+            ]
+            call_record = [
+                observed
+                for manifest in manifests
+                for observed in read_monitored_link(call_monitor, link, manifest)
+            ]
+            findings.extend(
+                monitor_findings(link, io_record, "io")
+                + monitor_findings(link, call_record, "nondeterminism")
             )
-            findings.extend(found)
         return len(list(filter(lambda found: found["kind"] == "warning", findings)))
 
     # inherits: hd=python/honest-test/honest-test.hd::_complete_run -> feature=specs/features/honest-test.feature::_complete_run measures the selected source and renders and records the report when observation is available -> test=python/honest-test/conformance/probe_mutation_memory_cli.py::run

@@ -407,6 +407,8 @@ FUNCTION verify_under_monitor(link, test_manifest, monitor, kind="io"):   // §4
 
 **The monitor is injected, and one function serves both checks.** The pseudocode shows the monitor as an internal context manager, but so that the check stays a pure function the reference implementation passes the monitor in as a callable: `monitor(link, test_manifest)` runs the link and returns the record of detected calls as a collection. An empty record means the watched effect did not happen; a non-empty record means it did, and the check warns when the record is non-empty and the link is not a declared boundary. Boundary isolation (§4.4) and determinism (§4.5) share this one body, so the reference implementation is a single `verify_under_monitor(link, test_manifest, monitor, kind)`: `kind` is `io` or `nondeterminism`, and it selects the injected monitor and the warning — the `(code, message)` pair — from a small table beside the function, rather than writing the body once per monitor. The boundary flag is read from the link's honest-type metadata.
 
+The CLI drives both effect monitors over every generated input of each checkable link. It reports at most one warning per link and effect kind, even when several inputs exercise that effect. A link with no generated inputs contributes no monitor warning.
+
 ### 4.5 Non-Determinism Detection
 
 Links not declared `boundary=True` receive a `nondeterminism_detected` warning when the runtime monitor records a watched call. Python Honest Test publishes the following concrete runtime targets drawn from the HC008 watch list.
