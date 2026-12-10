@@ -1,0 +1,28 @@
+# Ownership: this declaration owns python/honest-observe/src/honest_observe/config_reader.py.
+module honest-observe-config-reader
+
+  layer tooling
+  note "The explicit file-reading entry for Honest Observe configuration, section 11."
+
+  inputs = { "file": "the caller's explicit path to one UTF-8 TOML settings file" }
+  outputs = {}
+
+  type Fault = {
+    is_err: bool
+    code: str
+    message: str
+    category: str
+    results: list<any>
+    detail: dict<str, any>
+  } note "The canonical Honest Type Fault shape. A file read or parse failure carries root path, filename and reason."
+
+  boundary_in fn read_config : (path: str) -> dict<str, any> | Fault invokes _load_config_file
+    note "Receives the explicit file path and returns the loaded configuration or Fault."
+
+  orchestrator fn _load_config_file : (path: str) -> dict<str, any> | Fault invokes _read_config_table pure_call "honest-observe-config.load_config" pure_call "honest-type.fault"
+    note "Passes parsed tables to the pure loader and returns its verdict unchanged. Converts a file reader failure into a root invalid_config client Fault."
+
+  reader fn _read_config_table : (path: str) -> dict<str, any> | str side_effect reads "file"
+    note "Reads and parses one UTF-8 TOML file. A missing file yields an empty table. Other filesystem and TOML failures yield their reason."
+
+  entry "export honest_observe" -> read_config

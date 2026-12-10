@@ -28,12 +28,15 @@ from honest_observe.config import (
     auto_tail, framework_event_enabled, include_manifests, include_tracebacks, load_config,
 )
 
+from honest_observe.config_reader import read_config
+
 __all__ = [
     "emit",
     "append_in_transaction",
     "apply_projection",
     "event_log_schema",
     "load_config",
+    "read_config",
     "framework_event_enabled",
     "include_manifests",
     "include_tracebacks",

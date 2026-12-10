@@ -29,6 +29,7 @@ _EXPECTED_SURFACE = {
     "apply_projection",
     "event_log_schema",
     "load_config",
+    "read_config",
     "framework_event_enabled",
     "include_manifests",
     "include_tracebacks",

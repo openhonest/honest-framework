@@ -1690,7 +1690,7 @@ default_interval  = 1000           # snapshot every N events
 storage_table     = "honest_projection_snapshots"
 ```
 
-**Configuration loader.** The pure `load_config(raw)` accepts a parsed TOML table and returns a complete configuration or a bare `invalid_config` client Fault. The host reads and parses the file. It supplies an empty table when the file is absent. The loader covers six sections and preserves explicitly supplied values.
+**Configuration loader.** The pure `load_config(raw)` accepts a parsed TOML table and returns a complete configuration or a bare `invalid_config` client Fault. Hosts that already have a parsed table can call the loader directly. The public `read_config(path)` boundary reads one explicitly supplied UTF-8 TOML file and passes its parsed table to the same loader. A missing file supplies an empty table. Other read or parse failures return a bare `invalid_config` client Fault at `detail.path = "$"`, with the supplied filename in `detail.file` and the read or parse reason in `detail.reason`. A parsed table rejected by the loader keeps its original Fault and dotted setting path. The loader covers six sections and preserves explicitly supplied values.
 
 | Section | Defaults |
 |---|---|

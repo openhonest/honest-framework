@@ -237,3 +237,21 @@ Feature: honest-observe - generated, one scenario per function (17 total)
     Given parsed settings or a loaded configuration
     When auto_tail is called
     Then Streams automatically when development and its auto_tail toggle are enabled.
+
+  # hd: python/honest-observe/honest-observe-config-reader.hd::read_config
+  Scenario: read_config loads an explicit configuration file
+    Given a present or missing path supplied by the caller
+    When read_config is called
+    Then it returns the resolved settings or a bare Fault
+
+  # hd: python/honest-observe/honest-observe-config-reader.hd::_load_config_file
+  Scenario: _load_config_file preserves the setting path or reports a file fault
+    Given parsed settings or a read or parse failure
+    When _load_config_file resolves the result
+    Then a loader Fault retains its dotted setting path and a file Fault identifies the root and filename
+
+  # hd: python/honest-observe/honest-observe-config-reader.hd::_read_config_table
+  Scenario: _read_config_table distinguishes missing and invalid files
+    Given an explicit path
+    When _read_config_table reads it
+    Then a missing file yields an empty table and other failures yield their reason

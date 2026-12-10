@@ -17,7 +17,7 @@ module honest-observe-config
   } note "The canonical Honest Type Fault shape. Invalid config names the offending path and the caller must correct it."
 
   fn load_config : (raw: any) -> dict<str, any> | Fault invokes _invalid_config_path pure_call "honest-type.fault"
-    note "Merges a parsed configuration table over the six-section defaults and returns the complete configuration or a bare invalid_config Fault naming the exact dotted path. Pure, with file reading owned by its caller."
+    note "Merges a parsed configuration table over the six-section defaults and returns the complete configuration or a bare invalid_config Fault naming the exact dotted path. Pure, with file reading owned by the separate configuration reader or its host."
 
   fn _invalid_config_path : (raw: any) -> str invokes _invalid_section_path
     note "Returns the dotted path of the first invalid supplied setting, or an empty string for a valid configuration."
