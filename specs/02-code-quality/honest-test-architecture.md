@@ -1022,6 +1022,8 @@ A paired result swap requires a statically verified import of both legacy honest
 
 Delete a full parsed executable statement in a compound statement's suite or a complete branch arm, preserving all bytes outside the parser range. A lone statement in a required suite becomes pass. An already empty-equivalent pass is excluded. Refuse an edit that would leave invalid Python. The parser range can end before the trailing newline, which therefore remains exactly as it was.
 
+The standalone removal planner accepts trusted parser evidence and verifies the exact UTF-8 source revision, byte range, and original text before planning a splice. It refuses stale, unsupported, or ambiguous evidence. It also refuses documentation sites pending the documentation-evidence policy. The planner does not participate in mutation dispatch.
+
 A dictionary literal contributes one key replacement in each direction for unequal, statically known sibling keys. Python recognizes real numeric tokens, booleans, None, and unescaped text literals in this pass. Check equality as Python compares key values, including cross-type equal keys. Key expressions with no proven literal value and keys in a different dictionary are outside this pass.
 
 Within one parsed source revision, omit identity edits and group identical spans and original and replacement bytes into one candidate. Retain the first operator as the compatibility label and attach all contributing operator kinds when they differ. Identical edits at different spans remain separate. Candidate grouping makes no approval decision. The generator retains the contributing kinds on the candidate. The unchanged standalone report format publishes the primary kind.

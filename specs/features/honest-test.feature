@@ -1228,3 +1228,283 @@ Feature: honest-test — generated, one scenario per function (61 total)
   # hd: python/honest-test/honest-test.hd::_rebind_rejection
   Scenario: _rebind_rejection reports the offending syntax location
     Then builds the rejection using the offending syntax location reported by line_col.
+
+  # hd: python/honest-test/honest-test-removal.hd::remove_executable
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: remove_executable removes one verified executable site or returns the refusal
+    Given source: bytes and evidence: RemovalEvidence
+    When remove_executable is called
+    Then it hands source and evidence to plan_removal, and when plan_removal answers a RemovalRefusal it returns that refusal unchanged and edits nothing
+    And when plan_removal answers a RemovalPlan it hands source and the plan to splice_removal and returns the RemovedSource
+    And source is the complete module source as UTF-8 bytes, the same bytes the parser read when it produced evidence, and evidence is one trusted parser RemovalEvidence record
+    And it deletes one complete Python statement or one complete elif or else arm of an if statement, refuses documentation sites pending scoped deletion evidence, and refuses semicolon-delimited statements as unsupported
+    And it re-parses nothing and does not check that the edited source parses; the sole_statement rule is its one guard against leaving an empty suite
+    And it produces no Mutant and leaves the section 9.6 Mutant shape unchanged; no production path calls it, and it is reached only through the honest_test import
+    And it declares no fault and no side effect: it reads no world, returns pure data, and the same inputs always give the same answer
+
+  # hd: python/honest-test/honest-test-removal.hd::remove_executable
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: remove_executable splices each parser-attested removable site kind
+    Given source: bytes is each source below as UTF-8 bytes
+    And evidence: RemovalEvidence carries source_digest equal to digest_source of that source, the start_byte, end_byte and text below, and the site the parser attests
+      | source                                                                                 | start_byte | end_byte | text                             | site                    | edited source                                                       | replacement |
+      | b"def f():\n    a = 1\n    b = 2\n"                                                   | 13         | 18       | a = 1                            | statement_with_siblings | b"def f():\n    \n    b = 2\n"                                     |             |
+      | b"if x:\n    return 1\n"                                                              | 10         | 18       | return 1                         | sole_statement          | b"if x:\n    pass\n"                                               | pass        |
+      | b"if x: return 1\n"                                                                   | 6          | 14       | return 1                         | sole_statement          | b"if x: pass\n"                                                    | pass        |
+      | b"if x:\n    a = 1\nelse:\n    a = 2\n"                                               | 16         | 31       | else:\n    a = 2                 | alternative_arm         | b"if x:\n    a = 1\n\n"                                             |             |
+      | b"def f(x):\n    if x:\n        return 1\n    elif x < 0:\n        return 2\n    return 3\n" | 41         | 69       | elif x < 0:\n        return 2    | alternative_arm         | b"def f(x):\n    if x:\n        return 1\n    \n    return 3\n"      |             |
+    When remove_executable is called
+    Then it returns a RemovedSource whose source is the edited source given for that row
+    And the RemovedSource carries the row's start_byte and end_byte as the removed span, the row's text as original, and the row's replacement, the empty string where the replacement cell is blank
+    And every byte outside the span is unchanged, the indentation before the statement or the arm keyword included
+
+  # hd: python/honest-test/honest-test-removal.hd::remove_executable
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: remove_executable returns plan_removal's refusal unchanged and edits nothing
+    Given source: bytes and evidence: RemovalEvidence for which plan_removal answers a RemovalRefusal, once for each refusal reason: stale_digest, invalid_range, stale_text, documentation_policy_pending, unsupported_site and ambiguous_site
+    When remove_executable is called
+    Then it returns a RemovalRefusal equal to the one plan_removal answers for the same source and evidence, with the same reason and the same detail
+    And it returns no RemovedSource, so no edited source exists for the refusal
+
+  # hd: python/honest-test/honest-test-removal.hd::remove_executable
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: remove_executable refuses verified documentation evidence under the documentation policy
+    Given source: bytes is b'def f():\n    """Doc."""\n    return 1\n'
+    And evidence: RemovalEvidence carries source_digest equal to digest_source of that source, start_byte 13, end_byte 23, text """Doc.""" and site documentation
+    When remove_executable is called
+    Then it returns a RemovalRefusal with reason documentation_policy_pending and detail "documentation removal awaits scoped deletion evidence"
+    And it returns no edited source, because this core removes executable code only, even when the documentation evidence matches the source exactly
+
+  # hd: python/honest-test/honest-test-removal.hd::remove_executable
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: remove_executable trusts the attested site kind and does not check that the edit parses
+    Given source: bytes is b"if x:\n    return 1\n"
+    And evidence: RemovalEvidence carries source_digest equal to digest_source of that source, start_byte 10, end_byte 18, text return 1 and site statement_with_siblings, although return 1 is the only statement of its suite
+    When remove_executable is called
+    Then it returns a RemovedSource whose source is b"if x:\n    \n", with replacement the empty string and original return 1
+    And it returns no refusal, because the core trusts the parser's site kind, re-parses nothing and does not check that the edited source parses
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal verifies the evidence in fixed priority and decides the edit or the refusal
+    Given source: bytes and evidence: RemovalEvidence
+    When plan_removal is called
+    Then it checks in this fixed priority and stops at the first failure: stale_digest, then invalid_range, then stale_text, then the site kind
+    And it refuses with stale_digest when digest_source of source differs from evidence.source_digest by exact text equality
+    And it refuses with invalid_range when start_byte is negative, when end_byte is greater than the byte length of source, when start_byte is not less than end_byte, or when either offset lands on a UTF-8 continuation byte inside a multi-byte character; an end_byte equal to the source length is valid
+    And it refuses with stale_text when the source bytes from start_byte up to end_byte differ from the UTF-8 encoding of evidence.text
+    And it refuses a documentation site with documentation_policy_pending, an unsupported site with unsupported_site, and an unresolved site with ambiguous_site
+    And each refusal carries the exact detail text RemovalRefusal fixes for its reason
+    And when every check passes it returns a RemovalPlan carrying the evidence range, the evidence text as original, and the replacement: the empty string for statement_with_siblings and alternative_arm, and pass for sole_statement
+    And source is the module source as UTF-8 bytes and evidence is the trusted parser evidence
+    And it declares no fault and no side effect: it invokes digest_source, reads no world and returns pure data
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal plans the replacement for each removable site kind
+    Given source: bytes is each source below as UTF-8 bytes
+    And evidence: RemovalEvidence carries source_digest equal to digest_source of that source, the start_byte, end_byte and text below, and the site the parser attests
+      | source                                                                                 | start_byte | end_byte | text                          | site                    | replacement |
+      | b"def f():\n    a = 1\n    b = 2\n"                                                   | 13         | 18       | a = 1                         | statement_with_siblings |             |
+      | b"a = 1\nb = 2"                                                                       | 6          | 11       | b = 2                         | statement_with_siblings |             |
+      | b"if x:\n    return 1\n"                                                              | 10         | 18       | return 1                      | sole_statement          | pass        |
+      | b"if x:\n    a = 1\nelse:\n    a = 2\n"                                               | 16         | 31       | else:\n    a = 2              | alternative_arm         |             |
+      | b"def f(x):\n    if x:\n        return 1\n    elif x < 0:\n        return 2\n    return 3\n" | 41         | 69       | elif x < 0:\n        return 2 | alternative_arm         |             |
+    When plan_removal is called
+    Then it returns a RemovalPlan with the row's start_byte and end_byte, the row's text as original, and the row's replacement, the empty string where the replacement cell is blank
+    And the b"a = 1\nb = 2" row is planned because an end_byte equal to the source length, 11, is a valid end
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal trusts the parser-attested site kind without re-parsing
+    Given source: bytes is b"def f():\n    a = 1\n    b = 2\n"
+    And evidence: RemovalEvidence carries source_digest equal to digest_source of that source, start_byte 13, end_byte 18, text a = 1 and site sole_statement, although a = 1 has a sibling statement
+    When plan_removal is called
+    Then it returns a RemovalPlan with start_byte 13, end_byte 18, original a = 1 and replacement pass
+    And it does not re-parse the source to confirm the site kind
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal refuses a stale source digest with its exact detail
+    Given source: bytes is the empty source b""
+    And evidence: RemovalEvidence carries source_digest of 64 zero characters, start_byte 0, end_byte 1, text a and site statement_with_siblings
+    When plan_removal is called
+    Then it returns a RemovalRefusal with reason stale_digest and detail "source digest e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 does not match evidence digest 0000000000000000000000000000000000000000000000000000000000000000"
+    And it does not refuse with invalid_range or stale_text, although end_byte 1 exceeds the empty source length, because the digest check runs first
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal treats an uppercase hex digest as stale
+    Given source: bytes is the empty source b""
+    And evidence: RemovalEvidence carries source_digest E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855, the uppercase form of the empty source's digest, start_byte 0, end_byte 1, text a and site statement_with_siblings
+    When plan_removal is called
+    Then it returns a RemovalRefusal with reason stale_digest, because the digest comparison is exact text equality
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal refuses a byte range that cannot address the source
+    Given source: bytes is each source below as UTF-8 bytes
+    And evidence: RemovalEvidence carries source_digest equal to digest_source of that source, the start_byte and end_byte below, and site statement_with_siblings
+      | source            | start_byte | end_byte | source length | case                                     |
+      | b"a = 1\n"        | -1         | 5        | 6             | negative start_byte                      |
+      | b"a = 1\n"        | 0          | 7        | 6             | end_byte greater than the source length  |
+      | b"a = 1\n"        | 3          | 3        | 6             | empty span                               |
+      | b"a = 1\n"        | 5          | 0        | 6             | reversed span                            |
+      | b"s = '\xc3\xa9'\n" | 6          | 8        | 9             | start_byte on a UTF-8 continuation byte  |
+      | b"s = '\xc3\xa9'\n" | 0          | 6        | 9             | end_byte on a UTF-8 continuation byte    |
+    When plan_removal is called
+    Then it returns a RemovalRefusal with reason invalid_range and detail "byte range <start_byte>..<end_byte> does not address a source of <source length> bytes", each name filled by the row's decimal integer
+    And the first row's detail is "byte range -1..5 does not address a source of 6 bytes"
+    And the range is refused before the text is compared, whatever the evidence text holds
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal refuses evidence text that differs from the source span
+    Given source: bytes is b"a = 1\n"
+    And evidence: RemovalEvidence carries source_digest equal to digest_source of that source, start_byte 0, end_byte 5, text a = 2 and site statement_with_siblings
+    When plan_removal is called
+    Then it returns a RemovalRefusal with reason stale_text and detail "source bytes 0..5 do not match the evidence text"
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal refuses verified evidence for each non-removable site kind
+    Given source: bytes is each source below as UTF-8 bytes
+    And evidence: RemovalEvidence carries source_digest equal to digest_source of that source and the start_byte, end_byte, text and site below, so the digest, range and text all match
+      | source                                      | start_byte | end_byte | text        | site          | reason                       | detail                                                            |
+      | b'def f():\n    """Doc."""\n    return 1\n' | 13         | 23       | """Doc."""  | documentation | documentation_policy_pending | documentation removal awaits scoped deletion evidence             |
+      | b"a = 1; b = 2\n"                           | 0          | 5        | a = 1       | unsupported   | unsupported_site             | semicolon-delimited statement is not removable                    |
+      | b"a = 1\n"                                  | 0          | 5        | a = 1       | unresolved    | ambiguous_site               | evidence does not resolve to one statement or one if-statement arm |
+    When plan_removal is called
+    Then it returns a RemovalRefusal with the row's reason and the row's exact detail
+    And it returns no RemovalPlan for any of these site kinds
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal refuses failed integrity before the documentation policy
+    Given source: bytes is b'def f():\n    """Doc."""\n    return 1\n', 37 bytes long
+    And evidence: RemovalEvidence carries site documentation and each integrity failure below
+      | source_digest                           | start_byte | end_byte | text        | reason        | detail                                                                                                                         |
+      | 64 zero characters                      | 13         | 23       | """Doc."""  | stale_digest  | source digest ac4b4549a902aa062ba025ccc63c02e7309573a00770402ba9e4a5d83325b363 does not match evidence digest 0000000000000000000000000000000000000000000000000000000000000000 |
+      | digest_source of the source             | 13         | 40       | """Doc."""  | invalid_range | byte range 13..40 does not address a source of 37 bytes                                                                        |
+      | digest_source of the source             | 13         | 23       | """Other""" | stale_text    | source bytes 13..23 do not match the evidence text                                                                             |
+    When plan_removal is called
+    Then it returns a RemovalRefusal with the row's reason and detail
+    And it never refuses these rows with documentation_policy_pending, because the integrity checks run before the site-kind check
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal names the earliest failing integrity check when several fail
+    Given source: bytes is b"a = 1\n", 6 bytes long
+    And evidence: RemovalEvidence carries site statement_with_siblings and each combination of failures below
+      | source_digest                 | start_byte | end_byte | text  | reason        |
+      | 64 zero characters            | 0          | 9        | b = 2 | stale_digest  |
+      | digest_source of the source   | 0          | 9        | b = 2 | invalid_range |
+      | digest_source of the source   | 0          | 5        | b = 2 | stale_text    |
+    When plan_removal is called
+    Then it returns a RemovalRefusal with the row's reason, the earliest failing check in the order stale_digest, invalid_range, stale_text
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal refuses failed integrity before an unsupported or unresolved site
+    Given source: bytes is b"a = 1\n", 6 bytes long
+    And evidence: RemovalEvidence carries one integrity failure and one site kind from each row below
+      | source_digest                 | start_byte | end_byte | text  | site        | reason        |
+      | 64 zero characters            | 0          | 5        | a = 1 | unsupported | stale_digest  |
+      | 64 zero characters            | 0          | 5        | a = 1 | unresolved  | stale_digest  |
+      | digest_source of the source   | 0          | 9        | a = 1 | unsupported | invalid_range |
+      | digest_source of the source   | 0          | 9        | a = 1 | unresolved  | invalid_range |
+      | digest_source of the source   | 0          | 5        | b = 2 | unsupported | stale_text    |
+      | digest_source of the source   | 0          | 5        | b = 2 | unresolved  | stale_text    |
+    When plan_removal is called
+    Then it returns a RemovalRefusal with the row's reason
+    And it never refuses these rows with unsupported_site or ambiguous_site, because the integrity checks run before the site-kind check
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal refuses an unknown site value as ambiguous_site when the integrity checks pass
+    Given source: bytes is b"a = 1\n"
+    And evidence: RemovalEvidence carries source_digest equal to digest_source of that source, start_byte 0, end_byte 5, text a = 1, and the site value in each row below, so the digest, range and text all match
+      | site value                | what the value is                                     |
+      | Documentation              | a case variant of documentation                       |
+      | Unresolved                 | a case variant of unresolved                          |
+      | statement                  | a str that is none of the six site words              |
+      | " sole_statement"          | a site word with a leading space                      |
+      | "alternative_arm "         | a site word with a trailing space                     |
+      | ""                         | the empty str                                         |
+      | None                       | a non-str value                                       |
+      | 7                          | an int                                                |
+      | ["documentation"]          | an unhashable list                                    |
+    When plan_removal is called
+    Then it returns a RemovalRefusal with reason ambiguous_site and detail "evidence does not resolve to one statement or one if-statement arm"
+    And the refusal is equal to the one plan_removal returns for the same evidence with site unresolved
+    And it raises nothing for any row, and it returns no RemovalPlan
+
+  # hd: python/honest-test/honest-test-removal.hd::plan_removal
+  # spec: Honest Test §9.6 (as cited by the declaration)
+  Scenario: plan_removal refuses failed integrity before the unknown-site catch-all
+    Given source: bytes is b"a = 1\n", 6 bytes long
+    And evidence: RemovalEvidence carries one integrity failure and one unknown site value from each row below
+      | source_digest                 | start_byte | end_byte | text  | site value        | reason        |
+      | 64 zero characters            | 0          | 5        | a = 1 | statement         | stale_digest  |
+      | 64 zero characters            | 0          | 5        | a = 1 | None              | stale_digest  |
+      | digest_source of the source   | 0          | 9        | a = 1 | Documentation     | invalid_range |
+      | digest_source of the source   | 0          | 9        | a = 1 | ["documentation"] | invalid_range |
+      | digest_source of the source   | 0          | 5        | b = 2 | ""                | stale_text    |
+      | digest_source of the source   | 0          | 5        | b = 2 | 7                 | stale_text    |
+    When plan_removal is called
+    Then it returns a RemovalRefusal with the row's reason
+    And it never refuses these rows with ambiguous_site, because the catch-all is the last check and runs only after the three integrity checks pass
+    And it raises nothing for any row
+
+  # hd: python/honest-test/honest-test-removal.hd::digest_source
+  Scenario: digest_source computes the SHA-256 digest that scopes parser evidence
+    Given source: bytes
+    When digest_source is called
+    Then it returns the SHA-256 digest of source as 64 lowercase hexadecimal characters, the form RemovalEvidence.source_digest carries
+    And source is the complete module source as UTF-8 bytes
+    And the same bytes always give the same digest, and it makes no claim that distinct sources give distinct digests
+    And it declares no fault and no side effect: it reads no world and returns pure data
+
+  # hd: python/honest-test/honest-test-removal.hd::digest_source
+  Scenario: digest_source returns the declared digest of the empty source
+    Given source: bytes is the empty source b""
+    When digest_source is called
+    Then it returns "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+  # hd: python/honest-test/honest-test-removal.hd::digest_source
+  Scenario: digest_source returns the same lowercase digest for the same bytes
+    Given source: bytes is b"a = 1\n", handed in twice
+    When digest_source is called for each
+    Then both calls return the same string
+    And the string is 64 characters long, each one of 0 through 9 or a through f
+
+  # hd: python/honest-test/honest-test-removal.hd::splice_removal
+  Scenario: splice_removal applies one verified plan and preserves every byte outside the span
+    Given source: bytes and plan: RemovalPlan
+    When splice_removal is called
+    Then it returns a RemovedSource whose source is the bytes before plan.start_byte, then the UTF-8 encoding of plan.replacement, then the bytes from plan.end_byte to the end
+    And every byte outside the span is preserved exactly, and the indentation before the statement or the arm keyword stays in place because the span starts at the first token
+    And source is the module source as UTF-8 bytes, and plan is the RemovalPlan plan_removal derived from evidence that matched these bytes
+    And it trusts the plan and checks nothing
+    And it declares no fault and no side effect: it reads no world and returns pure data
+
+  # hd: python/honest-test/honest-test-removal.hd::splice_removal
+  Scenario: splice_removal leaves pass at a sole statement's own position and indentation
+    Given source: bytes and plan: RemovalPlan are each row below
+      | source                   | start_byte | end_byte | original | replacement | edited source          |
+      | b"if x:\n    return 1\n" | 10         | 18       | return 1 | pass        | b"if x:\n    pass\n"   |
+      | b"if x: return 1\n"      | 6          | 14       | return 1 | pass        | b"if x: pass\n"        |
+    When splice_removal is called
+    Then it returns a RemovedSource whose source is the row's edited source
+    And the RemovedSource carries the row's start_byte, end_byte, original return 1 and replacement pass
+
+  # hd: python/honest-test/honest-test-removal.hd::splice_removal
+  Scenario: splice_removal deletes a sibling statement or alternative arm and keeps the surrounding whitespace
+    Given source: bytes and plan: RemovalPlan are each row below, every replacement the empty string
+      | source                                                                                 | start_byte | end_byte | original                      | edited source                                                  |
+      | b"def f():\n    a = 1\n    b = 2\n"                                                   | 13         | 18       | a = 1                         | b"def f():\n    \n    b = 2\n"                                |
+      | b"if x:\n    a = 1\nelse:\n    a = 2\n"                                               | 16         | 31       | else:\n    a = 2              | b"if x:\n    a = 1\n\n"                                        |
+      | b"def f(x):\n    if x:\n        return 1\n    elif x < 0:\n        return 2\n    return 3\n" | 41         | 69       | elif x < 0:\n        return 2 | b"def f(x):\n    if x:\n        return 1\n    \n    return 3\n" |
+    When splice_removal is called
+    Then it returns a RemovedSource whose source is the row's edited source, the span bytes gone and the preserved indentation left on its line
+    And the RemovedSource carries the row's start_byte, end_byte and original, with replacement the empty string

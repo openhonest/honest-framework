@@ -2,7 +2,7 @@
 
 import honest_test
 
-# The public names from the preceding package release.
+# The public names supported by the package.
 _EXPECTED = (
     'adversarial_neighbors',
     'build_coverage_report',
@@ -39,6 +39,7 @@ _EXPECTED = (
     'read_config',
     'read_source',
     'read_template',
+    'remove_executable',
     'render_report',
     'resolve_call',
     'resolve_supplied_config',

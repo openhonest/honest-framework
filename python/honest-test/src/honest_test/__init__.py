@@ -61,6 +61,7 @@ from honest_test.persist_components import (
     test_route_isolation,
     test_startup_isolation,
 )
+from honest_test.removal import remove_executable
 from honest_test.report import (
     build_coverage_report,
     build_proof_event,
@@ -112,4 +113,5 @@ __all__ = [
     "check_test_body", "emit_proof_event", "io_monitor", "load_under_test", "print_report", "read_config",
     "read_source", "read_template", "run_body_check", "run_cli", "run_mutant_suite", "run_suite",
     "write_coverage", "write_scaffolding",
+    "remove_executable",
 ]
