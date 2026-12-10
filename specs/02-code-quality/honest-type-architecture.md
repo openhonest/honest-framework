@@ -652,6 +652,10 @@ state_machine = {
 }
 ```
 
+### Construction validation
+
+Validate declared transitions in the supplied table order. A single transition can have an unknown source state, event, or target state. Check those fields in that order and identify each invalid name in a server Fault. Report the first transition fault before an undeclared initial state. If the transitions are valid, report an undeclared initial state as a server Fault with that name. When all references are valid, construct the immutable machine.
+
 ### The transition() Function
 
 ```

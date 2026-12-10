@@ -369,11 +369,36 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
     When _names reads it
     Then it returns the member names whether the declaration is a vocabulary or a plain set of names
 
+  # hd: python/honest-type/honest-type.hd::_one_transition_faults
+  Scenario: _one_transition_faults records invalid names in transition order
+    Given state_event_target: tuple<tuple<str, str>, str> and state_names: set<str> and event_names: set<str>
+    When _one_transition_faults is called
+    Then it lists unknown_state_in_transition, unknown_event_in_transition and unknown_target_state server Faults in that order for undeclared names
+    And each fault identifies the corresponding invalid name in detail.state, detail.event or detail.target
+    But a transition with all names declared gives an empty list
+
+  # hd: python/honest-type/honest-type.hd::_state_machine_fault
+  Scenario: _state_machine_fault reports the first invalid construction reference
+    Given table: dict<tuple<str, str>, str> and state_names: set<str> and event_names: set<str> and initial: str
+    When _state_machine_fault is called
+    Then it returns the first fault in the supplied transition table order
+    But with no transition faults an undeclared initial returns an unknown_initial_state server Fault with detail.initial
+    And valid transitions and a declared initial give NOTHING
+
+  # hd: python/honest-type/honest-type.hd::_transition_fault
+  Scenario: _transition_fault reports the earliest reason a move cannot run
+    Given machine: StateMachine and current_state: str and event: str
+    When _transition_fault is called
+    Then an undeclared state returns an invalid_state server Fault identifying the state
+    But with a known state an undeclared event returns an invalid_event client Fault identifying the event
+    And a known pair without a transition returns a no_transition client Fault identifying both names
+    And a legal pair gives NOTHING
+
   Scenario: state_machine builds a validated transition table
     Given states, events, transitions, an initial state, and optional terminal states
     When state_machine builds the machine
     Then it yields a machine carrying the states, events, transitions, and initial and terminal states
-    But it raises a state-machine error when a transition references an unknown state or event, lands on an unknown state, or the initial state is undeclared
+    But it returns the first construction Fault when a transition reference or the initial state is undeclared
 
   Scenario: transition applies one event to compute the next state
     Given a machine, a current state, and an event

@@ -1617,6 +1617,183 @@
       }
     },
     {
+      "id": "value-sm-source-before-event-and-target",
+      "value_case": {
+        "function": "make_machine",
+        "args": [
+          [
+            "a",
+            "b"
+          ],
+          [
+            "go"
+          ],
+          [
+            [
+              "outside",
+              "missing",
+              "other"
+            ]
+          ],
+          "a"
+        ],
+        "expected": {
+          "is_err": true,
+          "code": "unknown_state_in_transition",
+          "message": "Transition from unknown state 'outside'.",
+          "category": "server",
+          "results": [],
+          "detail": {
+            "state": "outside"
+          }
+        }
+      }
+    },
+    {
+      "id": "value-sm-event-before-target",
+      "value_case": {
+        "function": "make_machine",
+        "args": [
+          [
+            "a",
+            "b"
+          ],
+          [
+            "go"
+          ],
+          [
+            [
+              "a",
+              "missing",
+              "outside"
+            ]
+          ],
+          "a"
+        ],
+        "expected": {
+          "is_err": true,
+          "code": "unknown_event_in_transition",
+          "message": "Transition on unknown event 'missing'.",
+          "category": "server",
+          "results": [],
+          "detail": {
+            "event": "missing"
+          }
+        }
+      }
+    },
+    {
+      "id": "value-sm-table-order-before-initial",
+      "value_case": {
+        "function": "make_machine",
+        "args": [
+          [
+            "a",
+            "b"
+          ],
+          [
+            "go"
+          ],
+          [
+            [
+              "a",
+              "go",
+              "outside"
+            ],
+            [
+              "outside",
+              "missing",
+              "b"
+            ]
+          ],
+          "missing"
+        ],
+        "expected": {
+          "is_err": true,
+          "code": "unknown_target_state",
+          "message": "Transition to unknown state 'outside'.",
+          "category": "server",
+          "results": [],
+          "detail": {
+            "target": "outside"
+          }
+        }
+      }
+    },
+    {
+      "id": "value-sm-initial-after-valid-table",
+      "value_case": {
+        "function": "make_machine",
+        "args": [
+          [
+            "a",
+            "b"
+          ],
+          [
+            "go"
+          ],
+          [
+            [
+              "a",
+              "go",
+              "b"
+            ]
+          ],
+          "outside"
+        ],
+        "expected": {
+          "is_err": true,
+          "code": "unknown_initial_state",
+          "message": "Initial state 'outside' is not a declared state.",
+          "category": "server",
+          "results": [],
+          "detail": {
+            "initial": "outside"
+          }
+        }
+      }
+    },
+    {
+      "id": "value-transition-state-before-event",
+      "value_case": {
+        "function": "transition",
+        "args": [
+          {
+            "$call": "make_machine",
+            "args": [
+              [
+                "a",
+                "b"
+              ],
+              [
+                "go"
+              ],
+              [
+                [
+                  "a",
+                  "go",
+                  "b"
+                ]
+              ],
+              "a"
+            ]
+          },
+          "outside",
+          "missing"
+        ],
+        "expected": {
+          "is_err": true,
+          "code": "invalid_state",
+          "message": "Unknown state 'outside'",
+          "category": "server",
+          "results": [],
+          "detail": {
+            "state": "outside"
+          }
+        }
+      }
+    },
+    {
       "id": "value-transition",
       "value_case": {
         "function": "transition",
