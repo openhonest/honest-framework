@@ -15,10 +15,9 @@ The core principle: **messages pass between actors; no actor shares state with a
 - The `Message` schema and all sub-schemas
 - The `Actor` identity model
 - The `AlertRoute` routing table schema
-- The supervisor: the pure function that delivers messages based on routing table records
+- The supervisor: the pure function that plans delivery from routing table records
 - The mailbox: a projection over honest-observe's event log
 - The `send_and_wait()` coroutine primitive for request-reply chains
-- The DOM actor: rendering pending messages as visual surfaces on the live page
 - Message lifecycle state machine
 
 ### 1.2 What honest-alerts Does Not Own
@@ -26,7 +25,8 @@ The core principle: **messages pass between actors; no actor shares state with a
 - Event log storage — honest-observe
 - State machine execution — honest-state
 - Authentication of actor identity — honest-auth
-- Visual surface styling
+- Last-mile delivery, owned by **honest-dispatch**. This includes email, SMS, DOM and SSE, console, webhook, MCP and any other host-declared transport. honest-alerts hands off planned delivery records through that declared boundary. It neither defines the transport set nor binds providers or drivers.
+- Rendering and styling visual surfaces
 - Long-running process orchestration with complex suspension — honest-flow (forthcoming)
 
 ---
@@ -126,7 +126,7 @@ Message = {
     # Routing
     "sender":          ActorRef,      # who sent this message
     "recipient":       ActorRef,      # who should receive it
-    "channel":         String?,       # preferred delivery channel: "dom" | "email" | "sms" | "webhook" | "slack" | "teams" | null (supervisor decides)
+    "channel":         String?,       # preferred host-declared delivery boundary, or null to follow routing
 
     # Content
     "subject_label_id": String,       # i18n label ID for message subject
@@ -253,79 +253,13 @@ A mailbox is not a data structure. It is a projection over honest-observe's even
 
 For event termination, compare the candidate event's timestamp to the message's `sent_at` as UTC epoch microseconds. Accept a legacy integer epoch-second timestamp or the canonical Honest Observe UTC string `YYYY-MM-DDTHH:MM:SS.ffffffZ` (Honest Observe §2.1). Convert integer seconds, including `sent_at`, to microseconds and preserve all six fractional digits from the string. Equality qualifies. An absent, malformed, or unsupported timestamp, including a boolean, excludes only that candidate. The projection continues considering later candidates and keeps its existing event-type and payload filters, acknowledgment scopes, and mailbox ordering.
 
-```
-FUNCTION mailbox(actor_ref, at_time, events, viewing_session):
-    // viewing_session: SessionId | NOTHING (explicit, never defaulted).
-    // All messages sent to this actor.
-    sent ← events WHERE:
-        event_type = "alert.sent"
-        AND recipient matches actor_ref
-        AND sent_at <= at_time
+The input consists of honest-observe Event records. For an `alert.sent` event, its `payload` is the complete §3.1 Message. The Message's own `payload` is application data. The mailbox returns the pending Message records themselves, ordered by `sent_at` ascending. The event envelope and the Message's application payload are distinct from the returned Message.
 
-    // Filter out terminated messages
-    pending ← []
-    FOR EACH msg IN sent:
-        IF NOT is_terminated(msg, actor_ref, at_time, events, viewing_session):
-            pending.APPEND(msg)
+A Message is eligible when its `sent_at` is at or before the observation time and its recipient matches the viewing actor. The recipient's type must match. A recipient ID of `NOTHING` covers all IDs of that type. A present recipient tenant limits delivery to that tenant, while `NOTHING` supplies no tenant restriction. A present recipient ID or tenant must match the corresponding value on the viewing actor.
 
-    RETURN pending ORDER BY sent_at ASC
+A TTL ends the Message once the observation time is strictly later than `sent_at` plus the declared TTL. An event condition ends it when an event of the declared type matches any supplied payload filter and satisfies the timestamp rule above. A `never` condition leaves it pending. A termination condition outside the declaration is an `unknown_termination_condition` server Fault.
 
-FUNCTION is_terminated(msg, actor_ref, at_time, events, viewing_session):
-    // viewing_session: SessionId | NOTHING (explicit, never defaulted).
-    spec ← msg.payload.termination
-
-    IF spec.condition = "ttl":
-        RETURN at_time > msg.payload.sent_at + spec.ttl_seconds
-
-    IF spec.condition = "acknowledged":
-        acks ← events WHERE:
-            event_type = "alert.acknowledged"
-            AND payload.message_id = msg.payload.message_id
-        // Dispatch on the message ack_scope (section 3.4), the only scope
-        // vocabulary, through a table with a no-match row, never an if ladder.
-        // The ack event carries the acking session as data and no scope word.
-        RETURN SCOPE_TERMINATED[msg.payload.ack_scope](acks, actor_ref, viewing_session)
-
-    IF spec.condition = "event":
-        terminating_events ← events WHERE:
-            event_type = spec.event_type
-            AND (spec.event_filter is null OR matches spec.event_filter)
-            AND event_at_or_after(timestamp, msg.payload.sent_at)
-        RETURN len(terminating_events) > 0
-
-    IF spec.condition = "never":
-        RETURN False
-
-    RETURN False
-
-// Scope dispatch table: one row per ack_scope value, plus a no-match row.
-// Each row answers "has this message been acknowledged for this viewer?"
-SCOPE_TERMINATED = {
-    // session-scoped: terminated only when some ack's acking session equals
-    // viewing_session. viewing_session = NOTHING (the waiter view) equals no
-    // session, so a session dismissal never ends a waiting send_and_wait.
-    "session":   (acks, actor_ref, viewing_session) →
-                     viewing_session is not NOTHING
-                     AND any ack WHERE ack.payload.session = viewing_session,
-
-    // actor-scoped: one ack by the recipient actor terminates the message for
-    // every viewer, the waiter (viewing_session = NOTHING) included.
-    "actor":     (acks, actor_ref, viewing_session) →
-                     any ack WHERE ack.payload.actor.id = actor_ref.id,
-
-    // broadcast-scoped: one ack by any recipient terminates the message for
-    // every viewer, the waiter (viewing_session = NOTHING) included.
-    "broadcast": (acks, actor_ref, viewing_session) →
-                     len(acks) > 0,
-
-    // no-match row: ack_scope is bounded at message-build time (section 3.4),
-    // so a value the table does not carry is a program bug, not client input;
-    // the row returns a server Fault naming the accepted scopes and the one
-    // that arrived, never a silent False.
-    NO_MATCH:    (acks, actor_ref, viewing_session) →
-                     Fault(code="unknown_ack_scope", category="server"),
-}
-```
+An acknowledgment must name the Message ID. For session scope it must name the viewing session, which must be present. For actor scope its acting ID must match the viewing actor ID. For broadcast scope any acknowledgment for the Message qualifies. An unknown acknowledgment scope returns `unknown_ack_scope` as a server Fault. The mailbox propagates a termination Fault instead of returning a partial list.
 
 ### 4.2 DOM Actor Mailbox
 
@@ -371,7 +305,7 @@ AlertRoute = {
 }
 
 ChannelConfig = {
-    "channel":        String,         # "dom" | "email" | "sms" | "webhook" | "slack" | "teams"
+    "channel":        String,         # host-declared delivery boundary name
     "recipient_spec": ActorRef?,      # override recipient for this channel (e.g., always email the admin)
     "template_id":    String?,        # message template for this channel
     "delay_seconds":  Integer?,       # deliver after N seconds (0 = immediate)
@@ -436,85 +370,11 @@ In unit 1, `supervise` returns a `DeliveryPlan` with an empty delivery list when
 
 ### 6.1 Supervisor Algorithm
 
-```
-FUNCTION supervise(message, routing_table):
-    // Find matching routes
-    routes ← routing_table WHERE:
-        route.message_type matches message.message_type
-        AND (route.sender_type is null OR route.sender_type = message.sender.type)
+Routes match by message type and, when a sender type is declared on the route, by that sender type. The plan orders matching routes by ascending priority and retains each route's delivery order. Each planned delivery uses its declared recipient override when supplied and otherwise uses the Message recipient. Its scheduled time is the Message's send time plus any declared delay.
 
-    routes ← SORT routes BY priority ASC
+The send validates the assembled Message before obtaining a transaction. On success, its `delivered` count is the number of planned delivery rows committed with the `alert.sent` event. That count describes the recorded handoff and gives no last-mile completion guarantee.
 
-    FOR EACH route IN routes:
-        FOR EACH channel_config IN route.channels:
-            ADD pending delivery using channel_config.recipient_spec or message.recipient
-            SET deliver_at to message.sent_at plus the configured delay, or message.sent_at if absent
-    RETURN { deliveries: planned deliveries in route and channel order }
-
-FUNCTION run_send(message_type, recipient, payload, opts, context, conn):
-    // Pull the ID, timestamp and registered type, then validate the assembled message.
-    message ← build and validate the message from the send inputs
-    IF is_fault(message): RETURN message
-    routes ← await read_routes(message_type, conn)
-    plan ← supervise(message, routes)
-
-    // Acquire the one owned send transaction before the first write. A refusal writes nothing,
-    // commits nothing, rolls back nothing, and leaves any caller transaction as it was.
-    acquired ← await begin_send(conn)
-    IF acquired.answer = "active":
-        RETURN alerts_fault(code="transaction_active", message="The connection already has an active transaction", category="client",
-                            detail={ "message_id": message.message_id })
-    IF acquired.answer = "unavailable":
-        RETURN alerts_fault(code="transaction_unavailable", message="The send transaction could not be acquired", category="server",
-                            detail={ "message_id": message.message_id, "detail": acquired.detail })
-
-    FOR EACH delivery IN plan.deliveries:
-        written ← await write_delivery(delivery, conn)
-        IF is_failed_arm(written):
-            rolled ← await rollback_send(conn)
-            RETURN with_rollback_outcome(
-                alerts_fault(code="delivery_write_failed", message="Delivery write failed",
-                             category="server",
-                             detail={ "message_id": message.message_id, "detail": written.detail }),
-                rolled)
-
-    // Append alert.sent on the SAME connection WITHOUT committing, so the delivery rows and
-    // the event share the one transaction run_send owns (honest-observe.append_in_transaction,
-    // section 3.3). run_send keeps the commit.
-    appended ← await append_in_transaction(
-        event_type     = "alert.sent",
-        aggregate_type = "alert",
-        aggregate_id   = message.message_id,
-        payload        = message,
-        context        = context,
-        event_version  = ALERT_EVENT_VERSION,
-        conn           = conn,
-    )
-    IF is_fault(appended):
-        rolled ← await rollback_send(conn)
-        // carry honest-observe's own code and detail (including a sequence_read stage marker)
-        // so the read-stage cause is not lost at the seam
-        RETURN with_rollback_outcome(
-            alerts_fault(code="append_failed", message="The alert.sent append failed", category="server",
-                         detail={ "message_id":    message.message_id,
-                                  "observe":        appended.code,
-                                  "observe_detail": appended.detail }),
-            rolled)
-
-    // run_send owns the commit, through a thin terminus that reports its outcome by value.
-    committed ← await commit_send(conn)
-    IF is_failed_arm(committed):
-        // end the owned transaction, then return the Fault by value, never a raise
-        rolled ← await rollback_send(conn)
-        RETURN with_rollback_outcome(
-            alerts_fault(code="commit_failed", message="The send commit failed", category="server",
-                         detail={ "message_id": message.message_id, "detail": committed.detail }),
-            rolled)
-
-    RETURN { delivered: len(plan.deliveries) }
-```
-
-`supervise` is the pure function above: it reads the routing table and the message and returns a delivery plan without writing anything. The orchestrator `run_send` performs the writes, and it performs them atomically. `run_send` owns one transaction on the caller's connection: it acquires that transaction before its first write, writes the delivery rows, appends the `alert.sent` event on that same connection through honest-observe's `append_in_transaction` (section 3.3), which writes without committing, and commits once. The rows and the event commit together or roll back together, and on a Fault from either step `run_send` rolls back and returns the Fault. The event log and the alerts tables live in the same database, which is what makes one transaction across both possible. `alert.sent` is the read-path source of truth for the mailbox, not telemetry, so its append must share the fate of the delivery rows.
+`supervise` is pure: it reads the routing table and the message and returns a delivery plan without writing anything. The orchestrator `run_send` performs the writes, and it performs them atomically. `run_send` owns one transaction on the caller's connection: it acquires that transaction before its first write, writes the delivery rows, appends the `alert.sent` event on that same connection through honest-observe's `append_in_transaction` (section 3.3), which writes without committing, and commits once. The rows and the event commit together or roll back together, and on a Fault from either step `run_send` rolls back and returns the Fault. The event log and the alerts tables live in the same database, which is what makes one transaction across both possible. `alert.sent` is the read-path source of truth for the mailbox, not telemetry, so its append must share the fate of the delivery rows.
 
 `conn` is a standard DB-API connection (PEP 249): the alerts-owned tables and the event log are reached through the same `conn`, and `run_send` writes the delivery rows then appends `alert.sent` on that one `conn` through `append_in_transaction` (which does not commit), then `run_send` commits once, so the two writes land together or not at all. A write that fails before the single commit, or a Fault from the append, leaves nothing committed: `run_send` rolls back and returns a Fault. The conformance tests exercise this against a real in-memory SQLite connection, both the clean path (one commit, rows and `alert.sent` both present) and the failed-append path (nothing committed, a Fault returned).
 
@@ -532,38 +392,17 @@ On `transaction_active` or `transaction_unavailable`, `run_send` writes no deliv
 - When `append_in_transaction` returns an honest-observe Fault, `run_send` invokes `rollback_send` and returns a Fault code `append_failed` (category server) whose `detail` carries honest-observe's own `code` and `detail` (including the `sequence_read` stage marker when the event-log sequence read is what failed), so the read-stage cause is not lost at the seam.
 - On the clean path `run_send` invokes `commit_send`. If `commit_send` reports a failure, `run_send` invokes `rollback_send` and returns a Fault code `commit_failed` (category server) by value; a failed commit persists nothing, so no rows and no `alert.sent` are committed. A commit failure is never raised.
 
-`rollback_send` reports success or failure by value, and a failure of the underlying rollback is contained inside it. When the rollback succeeds, `run_send` returns the triggering Fault unchanged. When the rollback fails, `run_send` returns a Fault that keeps the triggering Fault's `code`, `category`, `message` and `detail`, and adds `detail.rollback` carrying the rollback failure's reason, so both causes reach the caller. In the pseudocode, `with_rollback_outcome(fault, rolled)` is this rule. A failed rollback does not replace the triggering code and is never raised. After a failed rollback, `run_send` does not commit and makes no claim about the state of the connection's transaction: its writes are uncommitted, and the caller must not commit that connection.
+`rollback_send` reports success or failure by value, and a failure of the underlying rollback is contained inside it. When the rollback succeeds, `run_send` returns the triggering Fault unchanged. When the rollback fails, `run_send` returns a Fault that keeps the triggering Fault's `code`, `category`, `message` and `detail`, and adds `detail.rollback` carrying the rollback failure's reason, so both causes reach the caller. A failed rollback does not replace the triggering code and is never raised. After a failed rollback, `run_send` does not commit and makes no claim about the state of the connection's transaction: its writes are uncommitted, and the caller must not commit that connection.
 
 The delivery rows and the `alert.sent` append therefore commit together or not at all, and every failure travels back by value. (This replaces the earlier rows-then-append fallback through the emit seam, now that `append_in_transaction` has shipped.)
 
 A Fault returned by honest-alerts follows the framework fault convention: it is a record carrying at least a `code` and a `message`, returned as an ordinary value and recognized by its own shape, never raised and never wrapped in an envelope (honest-errors). When a Fault carries `category`, `category` is a bounded value, never free text: it is one of the closed set honest-type defines in its Fault schema (section 13.2), `"client"` or `"server"`. honest-type treats a Fault with no `category` as itself a server error, so `category`, where present, is always one of those two declared values.
 
-### 6.2 Delivery Execution
+### 6.2 Delivery Handoff
 
-A separate boundary process reads pending delivery records and executes them:
+A committed pending delivery becomes eligible for handoff to **honest-dispatch** at its scheduled time. The handoff carries the Message identity, recipient, declared transport name and delivery data. The host declares and binds the transport contract. honest-alerts does not select a driver or perform last-mile I/O.
 
-```
-FUNCTION execute_deliveries():
-    pending ← honest_persist.query(
-        "alert_deliveries",
-        WHERE status = "pending" AND deliver_at <= now()
-    )
-
-    FOR EACH delivery IN pending:
-        channel_handler ← get_channel_handler(delivery.channel)
-        result ← await channel_handler.deliver(delivery)
-
-        IF "ok" IN result:
-            honest_persist.update("alert_deliveries", delivery.id,
-                { status: "delivered", delivered_at: now() })
-            await emit("alert.delivered", "alert", delivery.message_id, delivery)
-        ELSE:
-            honest_persist.update("alert_deliveries", delivery.id,
-                { status: "failed", error: result["err"] })
-            await emit("alert.delivery_failed", "alert", delivery.message_id, delivery)
-```
-
-Channel handlers are pure functions registered per channel type. Adding a new channel type (e.g., PagerDuty) requires only a new handler registration; no supervisor logic changes.
+The delivery lifecycle records a successful outcome as `delivered` with its completion time and an unsuccessful outcome as `failed` with its reported cause. A successful attempt emits `alert.delivered`. An unsuccessful attempt emits `alert.delivery_failed`. The records and events describe the outcome supplied by the delivery boundary.
 
 ---
 
@@ -658,7 +497,7 @@ send(message_type, recipient, payload, opts, context, conn) → SendResult | Fau
 | `message_version` | String | A member of the `message_type`'s declared closed set of schema versions (section 3.1). The caller passes it; it is never defaulted. |
 | `subject_label_id` | String | An i18n label ID for the message subject. |
 | `body_label_id` | String? | An i18n label ID for the message body, or null. |
-| `channel` | String? | `"dom"` \| `"email"` \| `"sms"` \| `"webhook"` \| `"slack"` \| `"teams"` \| null (null lets the supervisor choose). |
+| `channel` | String? | A host-declared delivery boundary name or null to use the routing table. |
 | `dom_surface` | String? | `"banner"` \| `"toast"` \| `"modal"` \| `"badge"` \| `"inline"`, or null. |
 | `dom_target` | String? | A CSS selector for inline placement, or null. |
 | `reply_options` | [ReplyOption]? | A list of declared `ReplyOption` records (section 3.2), or null. |
@@ -746,36 +585,9 @@ async def request_manager_approval(manifest):
     RETURN ok({ **manifest, "approved_by": result["actor_id"] })
 ```
 
-### 8.3 send_and_wait() Implementation
+### 8.3 Request and Reply Contract
 
-`send_and_wait()` uses a coroutine and honest-observe's event stream:
-
-```
-FUNCTION send_and_wait(message_type, recipient, payload, opts, context):
-    // Send the message
-    message ← build_message(message_type, recipient, payload, opts, context)
-    message["reply_required"] ← True
-    message["resume_token"]   ← generate_resume_token()
-
-    send_result ← await send_message(message)
-
-    // Subscribe to reply events for this message
-    reply_event ← await wait_for_event(
-        event_type   = "alert.replied",
-        filter       = { "message_id": message.message_id },
-        timeout      = opts.termination.ttl_seconds,
-    )
-
-    IF reply_event is None:    // timeout
-        RETURN ok({ status: "timeout" })
-
-    RETURN ok({
-        status:    "replied",
-        option_id: reply_event.payload.option_id,
-        actor_id:  reply_event.payload.actor_id,
-        payload:   reply_event.payload.reply_payload,
-    })
-```
+`send_and_wait()` sends a Message with `reply_required` set and a resume token. Its wait is limited by the declared termination TTL. On timeout it returns a successful result with status `timeout`. On a matching reply it returns a successful result with status `replied`, the reply's option ID and actor ID, and its reply payload.
 
 honest-alerts does not import honest-observe for this. `send_and_wait` is handed an injected reply-subscription reader, declared in the honest-alerts module, that yields the matching `alert.replied` event (filtered by event type and `message_id`) or nothing on timeout. The host wires that reader to honest-observe's reply stream; honest-alerts only declares the reader and depends on its contract. When the matching event arrives the coroutine resumes, and no thread is held during the wait. The exact stream contract the host binds the reader to is owned by the send_and_wait unit, which is staged after unit 1.
 
@@ -855,7 +667,7 @@ CREATE TABLE alert_deliveries (
     delivery_id     TEXT        PRIMARY KEY,
     message_id      TEXT        NOT NULL,
     route_id        TEXT        NOT NULL,
-    channel         TEXT        NOT NULL,   -- "dom" | "email" | "sms" | "webhook" | "slack" | "teams"
+    channel         TEXT        NOT NULL,   -- host-declared delivery boundary name
     recipient       TEXT        NOT NULL,   -- JSON, an ActorRef
     deliver_at      INTEGER     NOT NULL,   -- epoch seconds (UTC)
     status          TEXT        NOT NULL,   -- "pending" | "delivered" | "failed"
@@ -887,23 +699,14 @@ db_id = "primary"
 
 [delivery]
 table = "alert_deliveries"     # honest-persist table for delivery queue
-poll_interval_seconds = 5      # how often to check for pending deliveries
-
-[channels]
-dom   = { enabled = true }
-email = { enabled = false, smtp_config_id = "primary_smtp" }
-sms   = { enabled = false, provider_config_id = "twilio" }
-slack = { enabled = false, webhook_config_id = "ops_slack" }
-
-[dom]
-sse_endpoint = "/api/alerts/stream"
-reply_endpoint = "/api/alerts/{message_id}/reply"
 
 [send_and_wait]
 default_ttl_seconds = 3600     # 1 hour default for reply waits
 ```
 
 ---
+
+Transport configuration, polling cadence and last-mile endpoints belong to honest-dispatch and its host bindings.
 
 ## 12. Conformance
 
@@ -912,8 +715,8 @@ default_ttl_seconds = 3600     # 1 hour default for reply waits
 | Level | Requirement |
 |---|---|
 | **Core** | `send()` with DOM channel; mailbox projection; message lifecycle state machine; `alert.*` events in honest-observe |
-| **Full** | Core + `send_and_wait()` + escalation rules + email channel + routing table |
-| **Complete** | Full + all channel types + multi-recipient broadcast + threshold-triggered sends from honest-observe projections |
+| **Full** | Core + `send_and_wait()` + escalation rules + routing table |
+| **Complete** | Full + handoff across the host-declared transports + multi-recipient broadcast + threshold-triggered sends from honest-observe projections |
 
 ### 12.2 Conformance Suite
 
