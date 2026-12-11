@@ -6,7 +6,7 @@
 
 ## 1. Purpose
 
-This document defines the exact algorithms, data structures, and conformance requirements that every implementation of honest-persist must satisfy.
+This document defines the data structures, boundary contracts, invariants, and conformance requirements for honest-persist.
 
 An implementor reading this document should be able to build a conformant honest-persist in any language with async I/O support, without reading the Python source code.
 
@@ -24,7 +24,7 @@ honest-persist is a **schema-first, pure-function persistence layer**. It replac
 
 honest-persist has no opinion about application architecture. It does not provide an active record base class, a repository pattern, or a unit of work. It provides the three things listed above and nothing else.
 
-honest-persist does not own the database connection lifecycle. Connections are passed in. Pools are owned by the caller. honest-persist functions take a connection and return data.
+Database connections and pools are internal to honest-persist. Application callers supply a manifest, and the library resolves the connection for its internal I/O boundary (§8.1).
 
 ### 1.3 honest-persist in the Honest Framework
 
@@ -48,20 +48,7 @@ A schema is a plain data structure. Any mechanism that produces that data struct
 
 Implementations are expected to provide a **schema loader** that reads from the idiomatic type or model system of the host language and produces a `Schema` dict. This is not optional ceremony — it is how honest-persist integrates naturally into each language's existing ecosystem.
 
-**Python:** The reference implementation reads from Pydantic `BaseModel` subclasses decorated with `@table(name)`. Field types, `Literal` annotations, and `Field(json_schema_extra=...)` metadata translate directly to `Column` definitions; an inner `Meta` class carries a composite primary key, indexes, and constraints. The loader is `load_schema_from_models(*models)`, a pure function taking the model classes. It is an **optional adapter** — Pydantic is never a dependency of the pure core; an adopter installs `honest-persist[pydantic]` and imports the loader from `honest_persist.loader`. A hand-written `Schema` dict needs none of it (section 2.2).
-
-A second optional adapter, `load_schema_from_django(*models)` in `honest_persist.django_loader` (installed via `honest-persist[django]`), reads Django model definitions the same way: each model's `_meta` fields become `Column` definitions — field types mapped to abstract SQL types, `null` to nullability, `primary_key` and `unique` to flags, `choices` to `literal_values`, a `ForeignKey` to a `references`, and a value default to a SQL literal — keyed by Django's db column names. Both loaders render a host default value to its SQL literal through one shared, dependency-free helper, so a Django codebase and a Pydantic codebase reach the same `Schema` shape. Neither framework is imported by the pure core.
-
-Other languages have equivalent idiomatic sources:
-
-| Language   | Idiomatic Source                            |
-|------------|---------------------------------------------|
-| Python     | Pydantic models (`@table` decorator)        |
-| TypeScript | Zod schemas or type-annotated class fields  |
-| Go         | Struct tags (`db:`, `honest:`)              |
-| Ruby       | ActiveModel-style class definitions         |
-| Elixir     | Ecto schema definitions (read-only)         |
-| Java       | Record classes with annotations             |
+An optional host adapter may read model metadata, typed fields, enum members, composite keys, indexes, constraints, and migration hints. Column names are the declared storage names. Host defaults that become database defaults must have the same literal representation across adapters. The core has no dependency on a model framework, and plain schema data remains valid input (§2.2).
 
 The loader is a pure function: it reads the type definitions and returns a `Schema` dict. No I/O. No database contact. The same schema definition produces the same `Schema` dict every time.
 
@@ -80,7 +67,7 @@ Regardless of source, the output must conform to the `Schema` type in section 4.
 
 1. Mapping host-language types to SQL type strings (`str` → `"text"`, `int` → `"integer"`, `UUID` → `"uuid"`, etc.)
 2. Extracting column constraints (`nullable`, `default`, `unique`, `primary_key`, `references`)
-3. Converting `Literal` or equivalent enum types to `literal_values` lists
+3. Converting host enum declarations to `literal_values` lists
 4. Passing through migration hints (`renamed_from`, `is_new`) if the source annotation system supports them
 
 Type mapping is dialect-aware. The loader produces abstract type names (`"text"`, `"integer"`, `"uuid"`). The applier resolves these to dialect-specific SQL types at execution time.
@@ -315,16 +302,17 @@ LatencyRecord = {
 
 ### 4.12 View
 
-A view is a named query. A materialized view is a view whose result is stored and refreshed; on dialects without native materialized views it is emulated by a registry entry, a backing table, and refresh triggers (section 6.6).
+A View is a named, engine-independent query declaration. Its five fields match the canonical `View` in [honest-persist.hd](../../python/honest-persist/honest-persist.hd). The query is carried as a `Declaration`; a dialect's rendered SELECT is a boundary output and is never the View definition.
 
-```
-View = {
-    query:        String           -- the SELECT defining the view
-    materialized: Bool             -- default: false
-    refresh:      RefreshStrategy? -- materialized only: "manual" | "trigger" | "on_commit"
-    depends_on:   [String]?        -- tables/views this view reads (dependency ordering)
-}
-```
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` | String | Name of the view. |
+| `declaration` | Declaration | The declared read, including its source model, projection, conditions, order, grouping, and joins. |
+| `freshness` | Freshness or NOTHING | The requirement for the stored result. NOTHING identifies a plain view. |
+| `cadence` | Cadence or NOTHING | Timing for scheduled refresh. A plain view has no cadence. |
+| `attempts_allowed` | Integer or NOTHING | The allowance for failed scheduled refreshes. |
+
+The freshness vocabulary is `always current`, `current when read`, and `refreshed when asked` (§6.6). Cadence carries `interval_seconds` and `deadline_seconds`, with an explicit NOTHING for no deadline. A scheduled view supplies both cadence and its failure allowance. Refresh mechanism is chosen at the dialect boundary from these requirements. The dependency graph names the tables and views read by the declaration, including joined sources (§5.4). The registry retains all five fields (§9.1).
 
 ### 4.13 Trigger
 
@@ -340,7 +328,7 @@ Trigger = {
 
 ### 4.14 Procedure
 
-A stored procedure or function. Functions are replaceable (`CREATE OR REPLACE`); procedures without replace semantics are dropped and recreated.
+A stored procedure or function. Functions support in-place replacement. Procedures without that capability are dropped and recreated.
 
 ```
 Procedure = {
@@ -387,114 +375,20 @@ As a convenience, a bare `Schema` — a `dict[String, Table]` with no extended o
 diff(current: SchemaDefinition, target: SchemaDefinition, decisions?: dict) → DiffResult
 ```
 
-Computes the operations needed to transform `current` into `target`. This is a pure function: no I/O, no side effects, same inputs produce same output. `current` and `target` are SchemaDefinitions (section 4.15); a bare `dict[String, Table]` is accepted as a tables-only definition. The algorithm below operates on the `tables`; the extended objects (views, triggers, procedures) diff on the same pass (section 5.7).
+Computes the operations needed to transform `current` into `target`. This is a pure function: no I/O, no side effects, same inputs produce same output. `current` and `target` are SchemaDefinitions (section 4.15); a bare `dict[String, Table]` is accepted as a tables-only definition. Tables and extended objects (views, triggers, procedures) are compared in the same pass (§5.7).
 
-**Algorithm:**
+An explicit `renamed_from` resolves a rename when it names a source otherwise absent from the target and the destination is new. The rename consumes both candidates, excluding them from drop and add operations. Without a hint or accepted decision, possible column renames are ambiguities (§5.3).
 
-```
-FUNCTION diff(current, target, decisions):
-    decisions = decisions or {}
-    operations = []
+| Membership after rename resolution | Table operations | Column operations within a retained table |
+| --- | --- | --- |
+| Current only | `drop_table` | `drop_column` |
+| Matched by rename hint | `rename_table`, with source and destination | `rename_column`, with source and destination |
+| Target only | `create_table`, carrying the target definition | `add_column`, carrying the target definition |
+| Present in both | Table diff | `alter_column` for a nonempty delta |
 
-    // Set theory on table names
-    current_tables = set(current.keys())
-    target_tables  = set(target.keys())
+The operation list presents drops, renames, adds, then differences on retained names. Foreign-key differences carry the old-key removal and new-key addition as applicable. `DiffResult` includes the operations, dependency graph, topological execution order, and any unresolved ambiguities. The execution order honors dependencies independently of the operation list's grouping.
 
-    dropped_tables  = current_tables - target_tables
-    added_tables    = target_tables - current_tables
-    modified_tables = current_tables ∩ target_tables
-
-    // Resolve renames (check renamed_from hints before treating as drop+add)
-    actual_drops = {}
-    actual_adds  = {}
-    renames      = []
-
-    FOR EACH added_table IN added_tables:
-        renamed_from = target[added_table].get("renamed_from")
-        IF renamed_from AND renamed_from IN dropped_tables:
-            renames.append((renamed_from, added_table))
-        ELSE:
-            actual_adds.add(added_table)
-
-    FOR EACH dropped_table IN dropped_tables:
-        IF NOT any(r[0] == dropped_table for r in renames):
-            actual_drops.add(dropped_table)
-
-    // Generate operations (in this order)
-    FOR EACH table IN actual_drops:
-        operations.append({ op: "drop_table", table: table, details: {} })
-
-    FOR EACH (from, to) IN renames:
-        operations.append({ op: "rename_table", table: from, details: { new_name: to } })
-
-    FOR EACH table IN actual_adds:
-        operations.append({ op: "create_table", table: table, details: target[table] })
-
-    FOR EACH table IN modified_tables:
-        operations.extend(diff_table(table, current[table], target[table]))
-
-    // Ambiguity detection (see section 5.3)
-    ambiguities = detect_ambiguities(current, target, decisions)
-
-    // Dependency ordering (see section 5.4)
-    dependencies    = build_dependency_graph(operations)
-    execution_order = topological_sort(operations, dependencies)
-
-    RETURN {
-        operations:      operations,
-        dependencies:    dependencies,
-        execution_order: execution_order,
-        ambiguities:     ambiguities,
-    }
-```
-
-**Column diff follows the same set theory:**
-
-```
-FUNCTION diff_columns(table_name, current_table, target_table):
-    current_cols = current_table.get("columns", {})
-    target_cols  = target_table.get("columns", {})
-
-    dropped = set(current_cols.keys()) - set(target_cols.keys())
-    added   = set(target_cols.keys())  - set(current_cols.keys())
-    common  = set(current_cols.keys()) ∩ set(target_cols.keys())
-
-    // Same rename detection as tables (renamed_from hint)
-    // ... resolve actual_drops, actual_adds, renames ...
-
-    FOR EACH col IN actual_drops:   emit drop_column
-    FOR EACH (from, to) IN renames: emit rename_column
-    FOR EACH col IN actual_adds:    emit add_column
-
-    FOR EACH col IN common:
-        changes = compute_column_alterations(current_cols[col], target_cols[col])
-        IF changes:
-            emit alter_column with changes
-
-    // FK diff (drop old, add new, or drop+add if changed)
-    fk_ops = diff_foreign_keys(table_name, current_cols, target_cols)
-    operations.extend(fk_ops)
-```
-
-**Column alteration detection:**
-
-```
-FUNCTION compute_column_alterations(current_col, target_col):
-    changes = {}
-
-    IF current_col.type != target_col.type:
-        changes["type"] = { from: current_col.type, to: target_col.type }
-
-    current_nullable = current_col.get("nullable", true)
-    target_nullable  = target_col.get("nullable", true)
-    IF current_nullable != target_nullable:
-        changes["nullable"] = { from: current_nullable, to: target_nullable }
-
-    IF current_col.get("default") != target_col.get("default"):
-        changes["default"] = { from: current_col.default, to: target_col.default }
-
-    RETURN changes IF changes ELSE null
-```
+A column delta reports only changed properties, each with its `from` and `to` value. Type compares the declared type, nullability compares the effective value with true when unspecified, and default compares the declaration with the distinction between no default and an explicitly declared null. Equal columns yield no alteration.
 
 ### 5.2 apply() — I/O Boundary
 
@@ -502,13 +396,11 @@ FUNCTION compute_column_alterations(current_col, target_col):
 apply(result: DiffResult, target: SchemaDefinition, conn: Connection, dialect: Dialect) → ApplyResult
 ```
 
-Executes the operations from a DiffResult against the database. This is an I/O boundary function — async, like execute and transactions (section 7.4, 7.5), awaiting the connection's `execute` and its sync-push pause/resume. It is not pure.
+Apply is the asynchronous I/O boundary for executing the operations in a DiffResult. It owns the migration effect and any required replication coordination (§5.5).
 
 Operations execute in `execution_order` (topologically sorted). On any failure, execution halts. The ApplyResult records what was executed before failure. An operation that cannot be applied in place on the dialect is routed through table reconstruction (section 5.5) rather than a single DDL statement. `apply()` takes the target SchemaDefinition because reconstructing a table requires its full target column definitions, which the operation deltas alone do not carry.
 
-**DDL on a Turso embedded replica.** Turso's WAL sync replicates DML but not DDL, so DDL cannot reach the cloud by pushing it through the replica's sync connection — the sync engine would try to replay schema changes against tables the cloud does not yet have. On a cloud-synced Turso database, `apply()` uses a **migrate-remote flow**: open a clean replica, pull the current cloud state, apply the DDL locally, and push the result — so the schema change reaches the cloud without the sync engine attempting to replicate DDL.
-
-**The migrate-remote interface.** `apply()` detects a cloud-synced connection by a truthy `synced` attribute on the connection, duck-typed the same way it probes for `pause_push`. On a cloud-synced connection it wraps the operations: it awaits `conn.pull()` to bring the replica to the current cloud state before applying any operation, applies the operations locally, and, only when every operation succeeded, awaits `conn.push()` to send the completed schema to the cloud. A failed migration is never pushed, so the cloud never sees a partial schema. A connection with no `synced` attribute, or a falsy one, applies directly, exactly as before. Opening the clean replica is the caller's responsibility; `pull()` is what brings it to the current cloud state.
+For a cloud-synced Turso store, the caller supplies a clean replica. The migration boundary brings it to the current primary state before applying any operation. Schema changes reach the primary through the remote migration boundary. The ordinary data-replication channel does not carry schema changes. The completed schema is published only after every operation succeeds, so the primary never receives a partial migration. Stores without cloud sync apply directly.
 
 **Rule: apply() refuses to run if DiffResult.ambiguities is non-empty.** Ambiguities must be resolved before applying. This is enforced, not advisory.
 
@@ -518,11 +410,11 @@ An ambiguity is a change that honest-persist cannot resolve safely without human
 
 **Possible rename:** A column was dropped in current and a new column appeared in target, with no `renamed_from` hint. If both columns have the same type, this might be a rename — or it might be a genuine drop and add.
 
-```
-confidence = 1.0   IF types match AND names are similar (edit distance ≤ 2)
-           = 0.7   IF types match
-           = 0.0   IF types differ
-```
+| Candidate columns | Confidence |
+| --- | --- |
+| Same type, edit distance between names at most 2 | 1.0 |
+| Same type, edit distance greater than 2 | 0.7 |
+| Different types | 0.0 |
 
 Ambiguities with confidence < 0.5 are not reported — they are treated as genuine drop+add.
 
@@ -532,20 +424,13 @@ Ambiguities with confidence < 0.5 are not reported — they are treated as genui
 
 Some operations must precede others. The dependency graph captures these relationships. Topological sort produces a valid execution order.
 
-**Dependency rules (lookup table, not imperative logic):**
-
-```
-dependency_rules = {
-    "add_foreign_key":   depends_on ["create_table"],   // referenced table must exist
-    "add_column":        depends_on ["create_table"],   // table must exist
-    "add_index":         depends_on ["create_table", "add_column"],
-    "add_constraint":    depends_on ["create_table", "add_column"],
-    "drop_foreign_key":  must_precede ["drop_table", "drop_column"],
-    "drop_index":        must_precede ["drop_table", "drop_column"],
-    "drop_constraint":   must_precede ["drop_table", "drop_column"],
-    "drop_column":       must_precede ["drop_table"],
-}
-```
+| Operation | Required predecessor or successor |
+| --- | --- |
+| `add_foreign_key` | After creation of the referenced table. |
+| `add_column` | After creation of its table. |
+| `add_index`, `add_constraint` | After creation of its table and addition of its required columns. |
+| `drop_foreign_key`, `drop_index`, `drop_constraint` | Before removal of a required table or column. |
+| `drop_column` | Before removal of its table. |
 
 If the dependency graph contains a cycle, `diff()` returns a fault. A cycle is a design error in the schema (mutual FK references require a workaround such as deferred constraints).
 
@@ -557,18 +442,7 @@ PostgreSQL spells the supported column delta with `ALTER COLUMN` actions on the 
 
 **`requires_reconstruction(op, dialect)`** is a pure lookup returning true when an operation cannot be applied in place on a dialect. For SQLite and Turso it is `{ alter_column, add_foreign_key, drop_foreign_key, drop_constraint }`; for PostgreSQL it is empty.
 
-**The reconstruction strategy** is a single transaction. It is language-agnostic; the exact SQL is dialect-specific (section 12):
-
-```
-FUNCTION reconstruct_table(table, target_definition, conn, dialect):
-    WITHIN one transaction, with foreign-key checks disabled:
-        1. create a temporary table with the target column definitions
-        2. INSERT INTO temp SELECT <columns common to old and new> FROM table
-        3. drop the original table
-        4. rename the temporary table to the original name
-        5. recreate the table's indexes
-        6. re-enable foreign-key checks and verify every foreign key still points at a real row
-```
+A reconstruction transaction preserves the data in every column common to the original and target tables. The replacement has the full target column definitions, the original table name, and the target indexes. The table is available under the original name only after the replacement, and no intermediate table or data loss is visible outside the transaction. Foreign-key checks are suspended only within reconstruction and must be restored with every reference verified before success.
 
 `apply()` routes each operation to reconstruction or direct DDL by consulting `requires_reconstruction`. Reconstruction is atomic: a failure at any step rolls the whole transaction back, so a table is never left half-migrated. A temporary table left by a crashed reconstruction follows a naming convention (`_hp_tmp_{table}_{id}`) and is recovered on the next run.
 
@@ -584,7 +458,7 @@ A schema is validated for internal consistency before it is diffed or applied. T
 
 - every foreign-key `references` (`"table.column"`) targets a table and column that exist in the schema,
 - every composite `primary_key`, index, and constraint names only columns that exist on its table,
-- every view's `depends_on` names objects that exist.
+- every object read by a view's declaration, including joined sources, exists.
 
 A schema that fails validation returns a fault (`schema_invalid`) listing each broken reference. A schema with a dangling foreign key cannot be diffed or applied — the error surfaces at the schema, where it can be read, not at the database, where it cannot.
 
@@ -592,11 +466,11 @@ A schema that fails validation returns a fault (`schema_invalid`) listing each b
 
 Views, triggers, and procedures (sections 4.12-4.14) are carried in the SchemaDefinition's `views`/`triggers`/`procedures` maps (section 4.15) and diff by the same set theory as tables: present-in-target-only is created, present-in-current-only is dropped, present-in-both-but- changed is replaced.
 
-- **Views.** A changed `query` emits `drop_view` + `create_view` (or `alter_view` where the dialect supports replacing a view). A view's `depends_on` participates in the dependency   graph (section 5.4): a view is created after the tables and views it reads and dropped   before them. A materialized view instead emits its backing table, registry row, and refresh   triggers (section 6.6).
+- **Views.** A changed View definition emits `drop_view` plus `create_view`, or `alter_view` where the dialect supports replacement. The tables and views read by its declaration participate in the dependency graph (§5.4). Creation follows those sources and removal precedes their removal. Materialized views use the storage, registry, and refresh contracts in §6.6.
 - **Triggers.** A changed trigger emits `drop_trigger` + `create_trigger`, ordered after the table it fires on.
-- **Functions** are replaceable: a change emits `replace_function` (`CREATE OR REPLACE`), so dependents are not invalidated. **Procedures** without replace semantics emit   `drop_function` + `create_function`.
+- **Functions** are replaceable: a change emits `replace_function`, preserving its dependents. **Procedures** without replace semantics emit   `drop_function` + `create_function`.
 
-Because `query` and `body` are opaque dialect SQL, the diff compares them as strings: any difference is a change. Semantic equivalence across whitespace or dialect rewriting is not attempted — a normalized definition in, a normalized definition out.
+View equality compares canonical declaration data. A change in opaque trigger or procedure SQL text is a definition change. The diff does not infer semantic equivalence across rewritten or differently formatted SQL.
 
 ---
 
@@ -608,45 +482,20 @@ The abstraction expansion is a single pure function, `expand_schema(schema) -> s
 
 ### 6.1 Enums
 
-`Literal` type annotations on columns generate lookup tables with foreign key constraints. This is the honest-persist mechanism for enforcing enum values across all dialects, consistently.
+Declared enum members in `literal_values` expand to a lookup table and a foreign key. For example, the `status` column of `orders` may declare `pending`, `confirmed`, and `shipped`.
 
-**Given:**
+| Generated object | Table contract |
+| --- | --- |
+| `_hp_enum_orders_status` | Text column `value`, primary key, with the declared members as seed rows. |
+| `orders.status` | Text column referencing the lookup's `value`, with its declared nullability and default preserved. |
 
-```python
-status: Literal["pending", "confirmed", "shipped"]
-```
-
-**honest-persist generates:**
-
-```sql
--- Lookup table (name convention: _hp_enum_{table}_{column})
-CREATE TABLE _hp_enum_orders_status (value TEXT PRIMARY KEY);
-INSERT INTO _hp_enum_orders_status VALUES ('pending'), ('confirmed'), ('shipped');
-
--- Column with FK
-ALTER TABLE orders ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'
-    REFERENCES _hp_enum_orders_status(value);
-```
-
-**Migration behavior:**
-
-Adding a value: `INSERT INTO _hp_enum_orders_status VALUES ('cancelled')`. Removing a value: `DELETE FROM _hp_enum_orders_status WHERE value = 'cancelled'` — fails if existing rows reference it (FK enforcement). This is correct: you cannot safely remove an enum value that data depends on.
-
-This mechanism is dialect-agnostic. SQLite, PostgreSQL, and Turso all support FK constraints. The lookup table approach works identically across all three.
-
-A column carries its enum membership as `literal_values`. The pure `expand_schema` transform (section 6) rewrites it: the column becomes a text column referencing `_hp_enum_{table}_{column}` (keeping its nullability and default), and the lookup table is generated carrying the allowed values as seed rows. After applying the schema, the migration workflow runs `enum_seed_queries(schema, dialect)` — one idempotent insert-or-ignore per seed row, in the dialect's ignore form (`INSERT OR IGNORE` on SQLite and Turso, `ON CONFLICT DO NOTHING` on PostgreSQL) — so the lookup holds exactly the declared values and re-running the migration adds new ones without disturbing existing rows. Removing a value is a `DELETE` from the lookup, which the foreign key refuses while any row still references it.
+The lookup name follows `_hp_enum_{table}_{column}`. After applying the schema, the pure `enum_seed_queries(schema, dialect)` plan supplies one idempotent insert per member. Reapplying adds new members without disturbing existing rows. Removing a member removes its lookup row only when no stored row still references it. SQLite, PostgreSQL, and Turso must enforce the same membership constraint.
 
 ### 6.2 CHECK Constraint Enforcement
 
 A `check` declared on a column, or a CHECK `constraint`, must be **enforced** on every dialect — not merely declared. An engine that silently ignores a CHECK leaves the schema lying about what it guarantees: the constraint says the data is constrained; the database does not enforce it. A declared-but-unenforced constraint is exactly the dishonesty the framework refuses.
 
-Where the dialect enforces CHECK natively, honest-persist emits it as DDL. Where it does not (older engines, some Turso configurations), honest-persist **compiles the CHECK expression into a row validator** and enforces it at the write boundary:
-
-```
-FUNCTION compile_check(expression) -> RowValidator:
-    parse the CHECK expression into an expression tree
-    return a pure function (row -> Bool) that evaluates the tree against a row
-```
+A dialect with native CHECK enforcement carries the declared constraint. Otherwise, `compile_check` maps the expression to a pure row validator. Given the same row and expression, the validator gives the same Boolean verdict. The write boundary rejects any row that fails it.
 
 The expression is parsed once (a pure function) into honest-persist's own closed, finite CHECK-expression vocabulary, so honest-test enumerates it and verifies each operator compiles on every dialect (section 11). A declared CHECK that can be neither natively enforced nor compiled is a construction-time fault — never a silently dropped guarantee.
 
@@ -669,45 +518,28 @@ The element operations are pure query builders over the junction table, composin
 
 ### 6.5 Ranges
 
-A column declared as a range — `{ "type": "range", "bound_type": "<type>" }` — compiles to a **pair of bound columns**, `{column}_lower` and `{column}_upper` (each of `bound_type`, inheriting the declared column's nullability), and a CHECK constraint named `{column}_range` enforcing `{column}_lower <= {column}_upper`. This gives range semantics on dialects without a native range type, and reduces to the native type where one exists. The CHECK is rendered inline in the table's `CREATE TABLE`, so the bound invariant is enforced from the moment the table exists.
+A column declared as a range — `{ "type": "range", "bound_type": "<type>" }` — compiles to a **pair of bound columns**, `{column}_lower` and `{column}_upper` (each of `bound_type`, inheriting the declared column's nullability), and a CHECK constraint named `{column}_range` enforcing `{column}_lower <= {column}_upper`. This gives range semantics on dialects without a native range type, and reduces to the native type where one exists. The bound invariant is enforced from the moment the table exists.
 
 The expansion is part of the pure `expand_schema` transform (section 6): the application declares the range; honest-persist rewrites it to the two bound columns and the CHECK before the schema is diffed or applied. Overlap, containment, and adjacency are pure query terms over the bound columns — `range_overlaps(column, lower, upper)`, `range_contains(column, point)`, and `range_adjacent(column, lower, upper)` each return a parameterized WHERE condition (`{ "sql": ..., "params": ... }`). Two ranges overlap when each starts at or before the other ends; a range contains a point when the point lies between its bounds; two ranges are adjacent when one's upper bound equals the other's lower.
 
 ### 6.6 Materialized Views
 
-A view with `materialized: true` (section 4.12) stores its result instead of recomputing it on every read. **honest-persist uses the database's native materialized view where the dialect has one, and backfills an equivalent where it does not.** PostgreSQL has a native `MATERIALIZED VIEW`; SQLite and Turso have nothing, so honest-persist reconstructs the same behaviour from ordinary relational objects. Either way a materialized view is subject to the same verification as any hand-written object, and — this is the invariant that matters — a materialized view declared once produces the same observable result on every dialect: a stored, refreshable copy of the query.
+A materialized view has a declared freshness requirement (§4.12). Its stored result is a refreshable copy of its declared read. Every dialect must expose the same result and freshness guarantees.
 
-The choice is `apply`'s, not the diff's. The diff is dialect-agnostic (section 5.1): it emits a single `create_matview` (or `drop_matview`) operation carrying the whole view definition. `apply`, which knows the dialect, renders that one operation into the dialect's statements. Nothing about the SQLite backing-table shape leaks into the PostgreSQL path or vice versa.
+| Dialect capability | Stored form | Refresh contract |
+| --- | --- | --- |
+| Native materialized views, as in PostgreSQL | Native materialized view of the declared read. | A native refresh replaces the stored result. Automatic freshness requires an explicit refresh mechanism on the sources. |
+| No native materialized views, as in SQLite and Turso | Backing `Table` named for the View. The declared read's result determines its columns and initial rows. | The backing table's contents are replaced atomically by the current result. Its identity and indexes survive refresh. |
 
-**The registry.** A materialized view is an extended object, so its canonical definition — the `query`, the `materialized` flag, the `refresh` strategy, and `depends_on` — is recorded in the `_hp_object` registry alongside every other view, trigger, and procedure (section 9.1). The definition round-trips through the registry identically on every dialect; only the stored form in the database differs.
+The pure `refresh_materialized_view(schema, name, dialect)` plan identifies the named view, its declaration, and the dialect's supported refresh operation. For automatic refresh, inserts, updates, and deletes on each source are covered. Generated refresh triggers follow `_hp_refresh_{name}_on_{source}_{event}`. When a dialect offers a real commit hook, a commit-time refresh requirement is honored there. Where it lacks that hook, the equivalent after-write hooks provide the refresh. The physical mechanism stays outside the View record.
 
-**PostgreSQL (native).** `apply` renders:
+| Freshness | Observable requirement |
+| --- | --- |
+| `always current` | Source writes keep the stored result current. |
+| `current when read` | A read receives a refreshed result. |
+| `refreshed when asked` | Refresh occurs only on request or on the declared cadence. This freshness does not install source triggers. A scheduled refresh retains its declared failure allowance. |
 
-```sql
-CREATE MATERIALIZED VIEW {name} AS {query}
-```
-
-Refresh is the native `REFRESH MATERIALIZED VIEW {name}`. PostgreSQL does not auto-refresh a materialized view, so an auto-refresh strategy adds a trigger *function* that calls `REFRESH` and a statement-level trigger on each source table — the correct PostgreSQL mechanism, not an inline trigger body.
-
-**SQLite / Turso (backfilled).** With no native materialized view, `apply` stores the result in a table of the same name:
-
-```sql
-CREATE TABLE {name} AS {query}
-```
-
-The database derives the backing table's columns from the query result, so honest-persist never parses the `query` — the `CREATE TABLE AS` form hands that to the database, exactly as it hands the opaque `query` and `body` strings everywhere else (section 5.7). Refresh clears and re-evaluates the query in place (`DELETE FROM {name}; INSERT INTO {name} {query}`) so the table and its indexes survive. An auto-refresh strategy adds an `AFTER` trigger on each source whose inline body runs that same refresh — SQLite's trigger form, which has no separate function.
-
-`refresh_materialized_view(schema, name, dialect)` is the pure builder of the refresh statements for the dialect: the native `REFRESH` on PostgreSQL, the delete-and-reinsert on SQLite and Turso.
-
-**Refresh strategy.** The `refresh` value selects when a refresh runs, on every dialect:
-
-- **`manual`** — no triggers. The view refreshes only when the application calls for it. Correct when the result may lag its sources and a scheduled or on-demand refresh is enough.
-- **`trigger`** — an `AFTER INSERT`, `AFTER UPDATE`, and `AFTER DELETE` trigger on every source table in `depends_on` (named `_hp_refresh_{name}_on_{source}_{event}`) re-runs the refresh, so any change   to a source keeps the view current. The trigger is rendered in the dialect's form — a function plus   statement-level triggers on PostgreSQL, an inline-body trigger on SQLite and Turso.
-- **`on_commit`** — the same refresh triggers as `trigger`. Neither SQLite, Turso, nor a plain PostgreSQL trigger offers a deferred commit-time hook, so `on_commit` behaves as `trigger`; the   distinction is preserved in the registry and honored where a dialect offers a real commit hook.
-
-**Diff and apply.** A materialized view is diffed as a view (section 5.7): creating one emits a single `create_matview` operation ordered after the sources it reads, dropping one emits `drop_matview`, and a change to `query`, `refresh`, or `depends_on` is a drop followed by a create. `apply` expands the operation into the dialect's statements — the native materialized view or the backing table, plus any refresh triggers — and its `_hp_object` row is kept in step by `object_registry_queries` after apply, like every other extended object (section 9.1).
-
-**Round-trip.** The inspector reconstructs each `_hp_object` row of a materialized view into a `materialized` view in the schema's `views` map. On SQLite it treats the view's backing table and `_hp_refresh_*` triggers as owned rather than free-standing; on PostgreSQL the native materialized view is not a base table and never appears among the tables at all. Either way a schema whose materialized views already exist diffs to no operations.
+The dialect-independent diff emits a single `create_matview` or `drop_matview` operation for the complete View. Creation follows its sources. A changed definition is replaced by drop and create. Apply realizes the operation in the supported physical form and keeps its `_hp_object` definition in step (§9.1). The inspector reads the canonical definition, treats backing tables and refresh objects as owned, and reports the View once. Comparing the live and declared definition after a successful apply yields no further operation.
 
 ---
 
@@ -717,15 +549,7 @@ The database derives the backing table's columns from the query result, so hones
 
 A query is data. Building a query is a pure function. Executing a query is I/O. These are always separate steps.
 
-```
-// Pure — build the query
-q = select(table="users", columns=["id", "email"], where={"status": "active"})
-
-// I/O boundary — execute it
-rows = await execute(q, conn)
-```
-
-No method chaining that hides execution. No `session.query(User).filter(...)`. The query object is always inspectable, loggable, and serializable before it runs.
+A built query is inspectable, loggable, and serializable before it runs. Execution is explicit. Method chaining, implicit execution, and session state are outside this contract.
 
 ### 7.2 Query Builders (Pure Functions)
 
@@ -772,17 +596,17 @@ execute_scalar(query: Query, conn: Connection)   → Any?
 execute_many(query: Query, conn: Connection)     → Int  // rows affected
 ```
 
-All execute functions are async, and so is the connection they await — the spec's standing assumption is a host language with async I/O support (see the introduction). **Async is the layer's interface everywhere; synchrony lives only at the SQLite edge.** A backend with a native async driver is awaited directly. SQLite is the one inherently synchronous backend — an embedded library reached by a blocking in-process call, not a network service — so its driver is synchronous in every language. A SQLite connection adapter makes that one blocking call without stalling other work (for example, on a worker thread) and presents the async `execute` the boundary expects. Above that adapter, nothing is synchronous.
+All execute functions expose an asynchronous boundary. Where the driver's operation is synchronous, as at the SQLite edge, its adapter must keep that blocking operation from stalling other application work.
 
 They accept a connection, not a pool. The connection is resolved and supplied by persist itself, from the manifest, by the routing described in section 8.1 — the application never acquires, holds, or closes one. `execute` is an internal boundary function whose collaborator happens to be a connection; it is not the surface an application calls with a connection it went and got. They return plain data: lists of dicts, single dicts, or scalars. `execute_one` and `execute_scalar` return nothing (the host language's null) when there are no rows.
 
-The connection is the boundary's one collaborator, duck-typed: `await conn.execute(sql, params)` returns `{rows: [row, ...], rowcount: Int}`, where each row is a plain dict. `execute` returns `rows`; `execute_one` the first row or null; `execute_scalar` the first column of the first row or null; `execute_many` the `rowcount`. These functions do not catch — a driver error propagates to the outer boundary (honest-type's `catch_at_boundary`), the single place a fault is turned back into output.
+The connection boundary supplies rows and a rows-affected count. `execute` returns all rows, `execute_one` the first row or NOTHING, `execute_scalar` the first column of the first row or NOTHING, and `execute_many` the count. Driver errors propagate to the authorized outer boundary that translates them into fault outputs.
 
 **No ORM magic:** rows are returned as plain dicts (or language-equivalent plain data structures). No model instances. No lazy loading. No identity map. What comes back from the database is what you get.
 
 ### 7.5 Transactions
 
-A transaction groups several writes into one all-or-nothing step: either every write commits, or none does. It is the sanctioned way to perform a multi-write operation, so a half-applied change is never left behind for another reader to see. Like execute (section 7.4) it is async, and its connection is the same duck-typed collaborator with three more awaited methods — `begin()`, `commit()`, `rollback()`.
+A transaction groups several writes into one all-or-nothing step: either every write commits, or none does. It is the sanctioned way to perform a multi-write operation, so a half-applied change is never left behind for another reader to see. Like execute (§7.4), it is asynchronous. The connection boundary supplies transaction acquisition, commit, and rollback.
 
 **Signature:**
 
@@ -802,50 +626,15 @@ Each write is an ordinary `insert`/`update`/`delete` Query (section 7.2): data, 
 2. If any write fails — a foreign-key, unique, or CHECK violation is the usual cause — the transaction rolls back and `err` is returned with `failed_at` set to the failing write's index and `message` carrying the driver's text. The code is `write_failed` because the boundary cannot, in general, tell one driver failure from another; an implementation whose driver raises a classifiable error MAY narrow it (for example to `constraint_violation`).
 3. On success, all writes commit together. Another reader sees all of the changes or none of them.
 
-**Execution algorithm:**
-
-```
-FUNCTION transaction(writes, conn):                      -- async; awaits the connection
-    await conn.begin()
-    results ← []
-    FOR i, write IN enumerate(writes):
-        TRY:
-            results.append(await execute_many(write, conn))   -- section 7.4: rows affected
-        CATCH any driver error as e:
-            await conn.rollback()
-            RETURN err({code: "write_failed", detail: {failed_at: i, message: text(e)}})
-    await conn.commit()
-    RETURN ok({results: results})
-```
+The success result contains one rows-affected count per input write, in input order. On failure the result identifies the index of the failing write and includes the driver's message. No partial write becomes visible.
 
 Catching here is sanctioned, exactly as in `apply` (section 5.2): a transaction cannot roll back without seeing the failure, so this one boundary function turns a driver error into control flow. Everywhere else, faults flow as data.
 
 **Preconditions are ordinary code.** Where a write should happen only under some condition — a balance stays non-negative, a set keeps at least one required member — the developer writes that check as an ordinary early-return guard in the link before the write, the same as any other business rule, and honest-test reaches it through the pure-function strategy (honest-test section 5). The framework provides no special check-and-write primitive, and choosing an isolation level is the application's concern. Absorbing an engine's conflict aborts is not: see section 7.7.
 
-### 7.6 Multiple Query Style APIs
+### 7.6 Query Intake Styles
 
-honest-persist provides three query style APIs over the same Query/execute foundation. All three compile to the same Query dict. All three execute via the same execute functions.
-
-**Native fluent:**
-```python
-results = await (
-    users.select(users.id, users.email)
-         .where(users.status == "active")
-         .execute()
-)
-```
-
-**Django-style:**
-```python
-results = await users.objects.filter(status="active").all()
-```
-
-**Prisma-style:**
-```python
-results = await users.prisma.find_many(where={"status": "active"})
-```
-
-The multiple styles are a concession to team familiarity. They do not change the underlying model: query is data, execution is I/O, no session, no state.
+The implementation may accept multiple query styles at intake. Styles that express the same request produce the same inspectable Query and use the same execution boundary. Every style preserves the separation of query construction from I/O (§7.1).
 
 ### 7.7 Conflict Retry at the Boundary
 
@@ -947,7 +736,7 @@ Every pool-layer failure is a typed fault, not an exception. The caller inspects
 
 `db_id`, `tenant_id`, and `credential` must be declared as bounded Set recognizers in the application vocabulary. A manifest cannot carry an arbitrary database identifier unless that identifier is a recognized member of the declared Set.
 
-This is enforced structurally: honest-check rule HC-P013 warns when `db_id`, `tenant_id`, or `credential` appear in a manifest binding backed by an unbounded predicate recognizer. See section 11 (Conformance Requirements) and the honest-check specification for HC-P013.
+This is enforced structurally: honest-check rule HC-P013 reports an error when `db_id`, `tenant_id`, or `credential` appear in a manifest binding backed by an unbounded predicate recognizer. See section 11 (Conformance Requirements) and the honest-check specification for HC-P013.
 
 ### 8.5 Instrumentation via honest-observe
 
@@ -976,53 +765,11 @@ payload: {
 
 `sql_hash` is always present. `sql` is only included when `environment = "development"` — full SQL in production logs is a security concern. The hash is sufficient for grouping and identifying slow queries without exposing parameter values.
 
-**Emit algorithm inside execute():**
+For each enabled query, the event reports elapsed time from the start of execution through the outcome, the resolved database and table, and the declared operation. A successful query reports its row count. A failed query reports zero rows and the classified fault code. Both report the SHA-256 of the query SQL, with full SQL restricted to development. The event preserves the request ID from the current manifest when present, so request-level counts and durations can be joined to `hf.request.canonical`.
 
-```
-FUNCTION execute(query, conn):
-    start ← now_ns()
+The emission goes directly to the honest-observe log. It must never block or change the query outcome. A failed emission is logged to the host's error output, and the original query result or failure still reaches its caller.
 
-    TRY:
-        result ← run_query(query, conn)
-        duration ← now_ns() - start
-
-        emit_internal("hf.persist.query", {
-            db_id:       conn.db_id,
-            table_name:  extract_table(query.sql),
-            operation:   query.op,
-            row_count:   len(result),
-            duration_ns: duration,
-            sql_hash:    sha256(query.sql),
-            sql:         query.sql IF development_mode ELSE null,
-            request_id:  current_request_id(),
-            fault_code:  null,
-        })
-
-        RETURN result
-
-    CATCH exception:
-        duration ← now_ns() - start
-
-        emit_internal("hf.persist.query", {
-            db_id:       conn.db_id,
-            table_name:  extract_table(query.sql),
-            operation:   query.op,
-            row_count:   0,
-            duration_ns: duration,
-            sql_hash:    sha256(query.sql),
-            sql:         query.sql IF development_mode ELSE null,
-            request_id:  current_request_id(),
-            fault_code:  classify_exception(exception),
-        })
-
-        RAISE exception
-```
-
-`emit_internal()` writes directly to the honest-observe event log. It never blocks the query result. A failure in `emit_internal()` is logged to stderr and swallowed — it must never cause a query to fail.
-
-`current_request_id()` reads the request ID from a context variable set by the honest-py intake middleware at the start of each request. This is the join key that allows `@catch_at_boundary` to sum `query_count` and `query_duration_ns` across all queries in a single request when assembling the `hf.request.canonical` event.
-
-**Zero overhead when disabled.** When `observe_queries = false` in config, `emit_internal()` is a no-op. The check is a single boolean test before any work is done.
+**Zero overhead when disabled.** With `observe_queries = false`, the boundary performs one configuration check and no instrumentation work.
 
 ### 8.6 The Write Queue Is the Asynchronous Path
 
@@ -1114,34 +861,13 @@ payload: {
 
 ## 9. Migration Workflow
 
-The complete migration workflow, showing which steps are pure and which are I/O:
-
-```
-1. Define schema (pure)
-   schema = {
-       "users": {
-           "columns": {
-               "id":    { type: "uuid", primary_key: true, default: "gen_random_uuid()" },
-               "email": { type: "text", unique: true },
-           }
-       }
-   }
-
-2. Inspect current database state (I/O)
-   current_schema = await inspect(conn, dialect)
-
-3. Compute diff (pure)
-   result = diff(current_schema, schema)
-
-4. Check for ambiguities (pure)
-   IF result.ambiguities is non-empty:
-       // Present to human. Collect decisions. Resolve and re-diff.
-
-5. Apply (I/O)
-   apply_result = await apply(result, schema, conn, dialect)
-```
-
-Steps 1 and 3 are pure functions. Steps 2 and 5 are I/O boundaries.
+| Phase | Boundary | Contract |
+| --- | --- | --- |
+| Declared schema | Pure | Supplies the desired SchemaDefinition. |
+| Inspection | I/O | Supplies the complete current SchemaDefinition from the live database. |
+| Comparison | Pure | Produces a DiffResult between the live and desired definitions. |
+| Ambiguity resolution | Pure | A plan with unresolved ambiguities is ineligible for apply. Human decisions are inputs to a new diff. |
+| Apply | I/O | Executes an eligible plan and reports the applied operations and failure, if any. |
 
 **No revision chain.** The schema is the source of truth. There is no `V001`, `V002`, `V003` migration history. The diff is always computed from the live database state against the current schema definition. This means:
 
@@ -1151,34 +877,32 @@ Steps 1 and 3 are pure functions. Steps 2 and 5 are I/O boundaries.
 
 ### 9.1 The Inspector
 
-`inspect(conn, dialect)` returns the **complete** live SchemaDefinition (section 4.15): tables, views, triggers, procedures, and materialized views. This is not optional. The diff is computed fresh every migration by comparing `inspect(live)` against the target, so anything the inspector fails to report is invisible to the diff — a changed view is never redefined, a stale trigger is never dropped, and a materialized view is re-created on every run until it errors. An inspector that reads only tables can migrate only tables. The inspector must round-trip every object the schema can declare.
+`inspect(conn, dialect)` returns the complete live SchemaDefinition (§4.15), covering tables, views, triggers, procedures, and materialized views. Table structure, including types, nullability, keys, and defaults, comes from the dialect catalog. Extended object definitions come from honest-persist's registry. The inspector does not derive declarations from rendered DDL.
 
-**How it reads, without parsing SQL.** Table structure is read from the dialect's catalog — columns, types, nullability, keys, defaults — because that structure is recoverable there (SQLite's `PRAGMA table_info`, PostgreSQL's `information_schema`). Extended objects are not: a view's `query` and a trigger's `body` are opaque dialect SQL that honest-persist never parses (section 5.7), so the inspector cannot rebuild their definitions from the database's rendered DDL. Instead honest-persist keeps its own registry of the extended objects it creates:
+**Registry Table.** `_hp_object` is an internal table with this schema:
 
-```sql
-CREATE TABLE _hp_object (
-    name       TEXT PRIMARY KEY,   -- object name
-    kind       TEXT NOT NULL,      -- "view" | "trigger" | "procedure"
-    definition TEXT NOT NULL       -- the canonical definition (section 4.12-4.14) as JSON
-)
-```
+| Column | Type | Constraints |
+| --- | --- | --- |
+| `name` | Text | Primary key and object name. |
+| `kind` | Text | Required. One of `view`, `trigger`, or `procedure`. |
+| `definition` | Text | Required. Lossless JSON encoding of the canonical object record (§§4.12–4.14). |
 
-Every `create`/`replace`/`drop` of a view, trigger, procedure, or materialized view keeps `_hp_object` in step: `object_registry_queries(schema, dialect)` is the pure builder of the idempotent upserts and deletes, run after `apply` in the same workflow slot as `enum_seed_queries` (section 6.1). The inspector reads `_hp_object` and reconstructs each extended object exactly from the stored JSON — a byte-exact round-trip that never depends on how the database re-renders DDL. A materialized view is stored here like any view (its `materialized`/`refresh`/`depends_on` travel in the definition); the inspector attaches its backing table and `_hp_refresh_*` triggers to it and does not report them separately (section 6.6).
+A registered view's definition contains exactly `name`, `declaration`, `freshness`, `cadence`, and `attempts_allowed`. The explicit registry codec preserves each field, including explicit absence and the declared order of query terms. Every supported dialect returns the original View fields, including when SQLite stores the view in an embedded database. It never substitutes a missing declaration for a registry payload it cannot decode. Malformed JSON, duplicate fields, invalid View records, and mismatched registry and definition names produce `invalid_view_definition`; a partial schema is not eligible for migration.
 
-**Owned objects.** honest-persist generates relational objects the application never declares — enum lookups (`_hp_enum_*`), array and map junctions (`_hp_array_*`, `_hp_map_*`), closure tables, materialized-view backing tables and their refresh triggers, and `_hp_object` itself. The inspector reconstructs these to exactly the shape `expand_schema` (section 6) produces for the same declarations, so a schema whose abstractions and extended objects already exist diffs to no operations. The catalog SQL each inspector runs is dialect-specific and implementation-defined (section 12); the contract above — a complete SchemaDefinition, extended objects via `_hp_object`, owned objects reconciled — is normative and identical across dialects.
+Each extended object creation or replacement retains its canonical definition, and removal removes that object's registry row. The registry update plan is pure, as is the enum seed plan (§6.1). Its upserts and deletes are idempotent and share the transaction outcome of the corresponding schema change. An unchanged live definition compared with the same target yields no further object operation.
+
+**Owned objects.** The inspector excludes `_hp_object` from user tables. Enum lookup tables (`_hp_enum_*`), array and map junctions (`_hp_array_*`, `_hp_map_*`), closure tables, and materialized-view backing tables and refresh triggers are owned by honest-persist. Their visible representation matches the shape of the corresponding expansion (§6), without reporting materialized-view backing objects as separate user objects. This keeps an unchanged live database from yielding a spurious migration. Dialect catalog queries are implementation-defined (§12).
 
 ### 9.2 Zero-Downtime Cutover
 
 The workflow above applies a diff in place. Moving a live database to a new home — a new engine, a new host, a major restructure — without downtime is a separate, staged operation, still expressed as data and pure-planned where possible:
 
-```
-1. Bulk transfer (I/O)    -- copy existing rows to the destination in foreign-key order,
-                             resumable from recorded progress.
-2. Mirror (I/O)           -- dual-write: every write goes to both source and
-                             destination until they converge.
-3. Promote (pure + I/O)   -- switch reads to the destination once mirrored and verified.
-4. Detach (I/O)           -- stop writing to the source.
-```
+| Phase | Boundary | Contract |
+| --- | --- | --- |
+| Bulk transfer | I/O | Existing rows reach the destination in foreign-key order, resumably from recorded progress. |
+| Mirror | I/O | Writes reach both source and destination until they converge. |
+| Promote | Pure decision and I/O | Verified convergence permits reads to move to the destination. |
+| Detach | I/O | The source no longer receives writes. |
 
 Each phase is explicit and reversible up to promotion. The mirror writes through the same query and transaction layer as ordinary writes (section 7), so the destination is never written by a path that bypasses the library. Cutover is an operational workflow, not a schema primitive: it composes the diff/apply and query layers, it does not replace them.
 
@@ -1212,7 +936,7 @@ The same rule says something stronger than it first appears, and it is worth sta
 
 A conformant honest-persist implementation must:
 
-1. Implement `diff()` as a pure function with the set-theory algorithm in section 5.1. Same inputs, same output, always.
+1. Implement `diff()` as a pure function with the comparison rules in §5.1. Same inputs, same output, always.
 
 2. Implement `apply()` as an I/O function that refuses to run when `DiffResult.ambiguities` is non-empty.
 
@@ -1232,7 +956,7 @@ A conformant honest-persist implementation must:
 
 10. Emit `hf.persist.pool` for pool lifecycle transitions: created, exhausted, retry, closed, error.
 
-11. `emit_internal()` is a no-op when `observe_queries = false`. Zero overhead when disabled.
+11. With `observe_queries = false`, only the configuration check runs. Query instrumentation performs no work.
 
 12. Declare `db_id`, `tenant_id`, and `credential` as bounded Set recognizers in the application vocabulary. honest-check enforces this via HC-P013.
 
@@ -1264,7 +988,7 @@ A conformant honest-persist implementation must:
     construction-time fault, never a silently dropped guarantee.
 
 18. Diff views, triggers, and procedures by the set theory of §5.7. Functions use
-    replace semantics; a view's `depends_on` participates in dependency ordering.
+    replace semantics; the sources named by a View's declaration participate in dependency ordering. Registered Views retain their five canonical fields on inspection (§9.1).
 
 19. For any dialect that detects write conflicts at commit, absorb the conflict at
     the boundary (§7.7): re-run the identical unit, bounded; classify by the
@@ -1290,18 +1014,7 @@ Severity: Error
 
 `db_id`, `tenant_id`, or `credential` appears in a manifest binding backed by a predicate recognizer rather than a bounded Set. An unbounded routing key allows arbitrary database identifiers to reach the pool layer. The vocabulary is the whitelist; a predicate bypasses it.
 
-```
-FUNCTION check_HC_P013(vocabulary, binding):
-    routing_keys = {"db_id", "tenant_id", "credential"}
-
-    FOR EACH (type_name, slot) IN binding:
-        IF slot IN routing_keys:
-            recognizer = vocabulary.base_types.get(type_name)
-            IF recognizer is a predicate:
-                EMIT error(HC-P013, type_name,
-                    f"Routing key '{slot}' is bound to predicate recognizer
-                      '{type_name}' — use a bounded Set recognizer instead")
-```
+The finding identifies both the bound routing slot and its predicate recognizer. A bounded Set binding does not trigger this rule.
 
 Implementations may omit the multi-tenant manager, the type abstractions of sections 6.3-6.5 (hierarchy, arrays and maps, ranges), and the zero-downtime cutover of section 9.2. An implementation may also offer only the synchronous path, in which case it omits the write queue (§8.6) and declares that it has no asynchronous surface. It may not offer an asynchronous surface without the queue: the ticket is a claim on a write held as data, and there is nothing to hold it. The boundary conflict retry of §7.7 is not covered by any of this — it is required on both paths for every dialect that detects conflicts at commit, because a query is already data (§7.2) and re-running it needs no queue. These are optional extensions; implementations must declare which they support. Enum abstraction (section 6.1) and CHECK enforcement (section 6.2) are not optional — they are cross-dialect correctness guarantees.
 
@@ -1336,8 +1049,8 @@ This section applies to an implementation that declares a replication channel.
 ## 12. What This Spec Does Not Cover
 
 - The exact SQL generation for each dialect (dialect-specific, not language-agnostic) — including the exact SQL of table reconstruction (section   5.5) and of the abstraction expansions (section 6); their *strategies* are   language-agnostic and in-spec, only the SQL is dialect-specific
-- The Pydantic loader (Python-specific, not part of the core pattern)
-- The CLI (`declaro diff`, `declaro apply`) — tooling, not the library
-- The SQLAlchemy-style query API — compatibility shim, not core pattern
+- Host model adapter implementation and packaging
+- Command-line tooling
+- Compatibility query syntax and adapters
 - The inspector's catalog SQL (which system tables each dialect reads) — implementation-defined per dialect. Its *contract* is normative and in-spec (section 9.1): a complete SchemaDefinition,   extended objects reconstructed from the `_hp_object` registry, owned objects reconciled
 - Native dialect specializations (PostgreSQL native enums and array types, PRAGMA emulation for engines lacking introspection) — optimizations behind the   dialect-agnostic abstractions of section 6
