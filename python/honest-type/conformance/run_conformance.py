@@ -433,6 +433,7 @@ _PROBES = (
     "probe_vocabulary_helpers",
     "probe_classification_helpers",
     "probe_unknown_recognizer_propagation",
+    "probe_vocabulary_unknown_recognizer",
     "probe_chains_helpers",
 )
 

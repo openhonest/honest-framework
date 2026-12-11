@@ -334,6 +334,11 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
     Then it returns the original unknown_recognizer_kind server Fault and runs no later recognizer
     And the token scan stops on a record carrying the reserved is_err discriminator
 
+  Scenario: vocabulary preserves the Fault from an unknown recognizer
+    Given a recognizer with an unknown kind
+    When vocabulary checks catch-all sampling
+    Then the original unknown_recognizer_kind server Fault returns unchanged
+
   # boundary.py
 
   Scenario: catch_at_boundary wraps a handler so faults become rendered output

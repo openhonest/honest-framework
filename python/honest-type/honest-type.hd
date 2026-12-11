@@ -141,7 +141,7 @@ module honest-type
   # The vocabulary construction checks. Each returns the fault it found, or nothing.
   fn _check_reserved : (base_types: dict<str, Recognizer>) -> list<Fault> invokes is_reserved, fault note "the construction check that no Set member is a reserved word"
   fn _check_overlap : (base_types: dict<str, Recognizer>) -> list<Fault> invokes fault note "the construction check that no token matches two types in one vocabulary"
-  fn _check_catch_all : (base_types: dict<str, Recognizer>) -> list<Fault> invokes recognize, fault note "the construction check that rejects a predicate matching nearly every input, which is a test and not a type"
+  fn _check_catch_all : (base_types: dict<str, Recognizer>) -> list<Fault> invokes _accept_count, _catch_all_fault, is_fault note "rejects a predicate matching nearly every input and preserves any Fault returned by recognition"
   fn _check_composed : (base_types: dict<str, Recognizer>, composed_list: list<ComposedType>) -> list<Fault> invokes fault note "the construction check that every composed type's required base types exist"
   fn _check_capture_ambiguity : (composed_list: list<ComposedType>) -> list<Fault> invokes fault note "the construction check that no two composed types would capture the same token"
 
@@ -171,7 +171,8 @@ module honest-type
   # Vocabulary helper contracts.
   fn _reserved_fault : (member: str) -> Fault invokes fault note "Given a reserved member, returns the reserved_word_in_vocabulary server Fault with the member at detail.word and its reservation layer at detail.layer."
   fn _overlap_fault : (pair: tuple<tuple<str, set<str>>, tuple<str, set<str>>>) -> Fault invokes fault note "Given two named sets known to overlap, returns the vocabulary_overlap server Fault with detail.type_a and detail.type_b in supplied order and the sorted intersection at detail.shared."
-  fn _accept_count : (recognizer: Recognizer) -> int note "Counts accepted positions in the fixed 1,000-position catch-all sample for the supplied recognizer. A sampled predicate exception counts as a non-acceptance."
+  fn _accepts : (recognizer: Recognizer, token: str) -> bool | Fault invokes recognize, is_fault, _pick note "Returns the Fault unchanged, or the sample acceptance; an exception is a non-acceptance."
+  fn _accept_count : (recognizer: Recognizer) -> int | Fault invokes _accepts, is_fault note "Counts accepted positions in the fixed 1,000-position catch-all sample for the supplied recognizer. A sampled predicate exception counts as a non-acceptance. A returned recognition Fault ends sampling and travels unchanged."
   fn _catch_all_fault : (type_name: str, accepted: int) -> Fault invokes fault note "Given a type name and the number of accepted sample positions, returns the catch_all_recognizer server Fault with detail.type, detail.accepted and detail.sampled."
   fn _requires_faults : (comp: ComposedType, base_names: set<str>) -> list<Fault> invokes fault note "Given a composed type and the declared base names, returns one unknown_composed_base server Fault for each unknown requirement in supplied requirements order. Each detail holds the composed and unknown base names. Returns an empty list when all requirements are declared."
   fn _capture_faults : (comp: ComposedType, base_names: set<str>) -> list<Fault> invokes fault, _choose note "Given a composed type and the declared base names, unwraps an optional capture before checking its base. An unknown base yields one unknown_composed_base server Fault with the composed and base names in detail, and a declared base yields an empty list."
