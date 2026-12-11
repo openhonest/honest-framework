@@ -9,7 +9,6 @@ import io
 import re
 import runpy
 import sys
-import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -35,6 +34,7 @@ from honest_gherkin.cli import (
     run_cli,
 )
 from honest_gherkin.run import _classify_exception, run_feature
+from honest_type import fault
 
 
 def _step(text):
@@ -315,6 +315,23 @@ def _probe_run():
         steps = [{"kind": "given", "resolved_kind": "given", "text": t, "source_line": 1} for t in texts]
         return {"name": name, "steps": steps, "tags": [], "source_line": 1}
 
+    upstream = fault("backend", "backend halted", "server", [], {"source": "handler"})
+    with_fault = register_step(registry, "when", "backend halts", lambda _: upstream)
+    original_context = {"previous": True}
+    faulting_step = _step("backend halts")
+    actual = run_step(faulting_step, original_context, with_fault, "returned fault")
+    expected_result = {"step": faulting_step, "status": "errored", "fault": upstream}
+    if actual["result"] != expected_result or actual["result"]["fault"] is not upstream or actual["context"] is not original_context:
+        bad.append(f"returned Fault should preserve the step, Fault, and context: {actual!r}")
+    stopped = run_scenario(scenario("fault", ["backend halts", "the user is ada"]), [], with_fault, _now_ms)
+    if stopped["status"] != "err" or len(stopped["step_results"]) != 1:
+        bad.append(f"a returned Fault must stop the scenario: {stopped!r}")
+    conventional_context = {"code": "business value"}
+    context_registry = register_step(registry, "when", "business context", lambda _: conventional_context)
+    outcome = run_step(_step("business context"), original_context, context_registry, "context")
+    if outcome["context"] is not conventional_context or outcome["result"]["status"] != "ok":
+        bad.append(f"an ordinary context with a code must remain successful: {outcome!r}")
+
     # All steps ok: context threads through; status ok; duration is a non-negative int.
     passing = scenario("pass", ["a user named ada", "nothing changes", "the user is ada"])
     report = run_scenario(passing, [], registry, _now_ms)
@@ -457,6 +474,21 @@ def _probe_io():
         # _discover_features: a directory is searched recursively; a single file is taken as-is.
         (Path(directory) / "extra.feature").write_text("Feature: A\n\n  Scenario: s\n    Given x\n", encoding="utf-8")
         (Path(directory) / "more.feature").write_text("Feature: B\n\n  Scenario: t\n    Given y\n", encoding="utf-8")
+        wrong_suffix = Path(directory) / "wrong.txt"
+        wrong_suffix.write_text("Feature: Not an input\n", encoding="utf-8")
+        for refused in (Path(directory) / "missing.feature", wrong_suffix):
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                try:
+                    run_cli(["run", str(refused), "--steps", "must_not_import_invalid_feature"])
+                except SystemExit as error:
+                    if error.code != 2 or str(refused) not in stderr.getvalue():
+                        bad.append(f"expected invalid path usage on stderr: {error.code!r}, {stderr.getvalue()!r}")
+                except (OSError, ModuleNotFoundError) as error:
+                    bad.append(f"invalid feature path escaped the CLI usage boundary: {error!r}")
+                else:
+                    bad.append(f"invalid feature input did not exit 2: {refused}")
+        (Path(directory) / "directory.feature").mkdir()
         found = _discover_features(directory)
         if len(found) != 2 or not all(str(path).endswith(".feature") for path in found):
             bad.append(f"_discover_features should find every .feature under a directory: {found}")

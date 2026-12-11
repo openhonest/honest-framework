@@ -51,9 +51,9 @@ def _discover_features(path):
     root = Path(path)
     match root.is_dir():
         case True:
-            return sorted(root.rglob("*.feature"))
-        case _:
-            return [root]
+            return sorted(filter(Path.is_file, root.rglob("*.feature")))
+    is_feature_file = root.is_file() and root.suffix == ".feature"
+    return {True: [root], False: None}[is_feature_file]
 
 
 # inherits: hd=python/honest-gherkin/honest-gherkin-cli.hd::_load_steps -> feature=specs/features/honest-gherkin.feature::_load_steps imports the step modules and builds the registry -> test=python/honest-gherkin/conformance/laws_hg.py::_probe_io
@@ -83,10 +83,14 @@ def run_cli(argv):
     run_parser.add_argument("--steps", action="append", default=[], help="dotted step-module path (repeatable)")
     args = parser.parse_args(list(argv))
 
+    paths = _discover_features(args.path)
+    match paths:
+        case None:
+            run_parser.error(f"{args.path}: expected an existing .feature file or directory")
     registry = _load_steps(args.steps, empty_registry())
     reports = [
         run_feature(read_feature_source(str(path)), str(path), registry, _now_ms)
-        for path in _discover_features(args.path)
+        for path in paths
     ]
     for report in reports:
         print_report(report)

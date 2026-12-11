@@ -197,7 +197,7 @@ This is the single most important honest-code correction over a wrapped framewor
 
 ### 6.1 Running one step
 
-Running a step is: match → (on ok) invoke the handler → classify the outcome. The only place an exception legitimately arises is inside the developer's own handler: an `AssertionError` from a `Then` step, or any other exception from handler code. The engine catches it at this single boundary and classifies it into the fault vocabulary via an exception-type dispatch table (§7.1). A handler that returns a falsey value is treated as returning the unchanged context.
+Running a step is: match → (on ok) invoke the handler → classify the outcome. The only place an exception legitimately arises is inside the developer's own handler: an `AssertionError` from a `Then` step, or any other exception from handler code. The engine catches it at this single boundary and classifies it into the fault vocabulary via an exception-type dispatch table (§7.1). A handler may return an Honest Type Fault as a bare value. The engine recognizes the reserved `is_err` field on a returned record. It leaves untagged contexts with an ordinary `code` field as context. It reports the original tagged Fault with status `errored`, and retains the previous context. The scenario then stops just as it does for other non-ok statuses. A handler that returns a falsey non-fault value is treated as returning the unchanged context.
 
 A step's outcome is a `StepResult`:
 
@@ -205,7 +205,7 @@ A step's outcome is a `StepResult`:
 StepResult = {
     step:   Step,
     status: String,           # one of STEP_STATUSES
-    fault:  StepFault | null, # null iff status == ok
+    fault:  StepFault | Fault | null, # null iff status == ok
 }
 ```
 
@@ -287,6 +287,7 @@ The exception-classification table maps each catchable failure to a `(step_statu
 | match returned `ambiguous_step` | `ambiguous` | `ambiguous_step` |
 | handler raised an assertion failure | `failed` | `assertion_failed` |
 | handler raised any other exception | `errored` | `step_errored` |
+| handler returned an Honest Type Fault | `errored` | the original Fault code |
 
 The table is ordered most-specific-first; the catch-all (any other exception) is last. The classifier `_classify_exception(exc) -> (step_status, fault_code)` reads this table and `run_step` calls it on a caught handler exception. This is the one place the engine touches exceptions, and it converts them to data immediately.
 
@@ -310,7 +311,7 @@ The direct Python entry `main(argv)` forwards the supplied arguments to the orch
 honest-gherkin run <path> [--steps <dotted.module.path> ...]
 ```
 
-`<path>` is a `.feature` file or a directory (searched recursively for `*.feature`). Each `--steps` module exports `register(registry) -> registry`; the orchestrator threads the registry through them in order. Exit code is `0` iff `total_failed == 0` across all features, else `1`.
+`<path>` is a `.feature` file or a directory (searched recursively for `*.feature`). An argument that names neither an existing directory nor a regular `.feature` file is invalid usage. Report it on stderr and exit 2 before importing step modules or reading feature text. An existing directory with no feature files has zero failures. Each `--steps` module exports `register(registry) -> registry`; the orchestrator threads the registry through them in order. Exit code is `0` iff `total_failed == 0` across all features, else `1`.
 
 ### 8.2 The step-module contract
 
