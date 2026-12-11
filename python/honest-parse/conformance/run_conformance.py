@@ -53,6 +53,7 @@ def run(suite_path):
 
 
 _PROBES = (
+    "probe_node_text",
     "probe_unknown_grammar_tagged",
     "probe_language_of_tagged",
     "probe_syntax_error_tagged",

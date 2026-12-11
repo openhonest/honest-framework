@@ -35,3 +35,8 @@ packages = ["src/honest_parse"]
 [tool.honest-check]
 conformance = "python"
 conformance-suite-version = "0"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_parse/__init__.py"
+definition = "node_text"
+owner = "honest-parse-tree.hd::node_text"

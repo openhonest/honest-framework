@@ -146,6 +146,11 @@ Feature: honest-parse — the shared parsing boundary
     Then it hands the call to the orchestrator and returns that answer unchanged
 
 
+  Scenario: node_text decodes exactly the covered bytes from the supplied source
+    Given a parsed node following a multibyte prefix
+    When node_text receives that node and source bytes with a replacement byte within its span
+    Then it returns only the covered text with the malformed byte decoded as the replacement character
+
   Scenario: line_col reports a node's start position, counting from one
     Given a node
     When line_col reads its start

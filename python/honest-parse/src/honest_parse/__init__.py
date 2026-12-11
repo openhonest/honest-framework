@@ -263,4 +263,11 @@ __all__ = [
     "parse_source",
     "place_source",
     "walk",
+    "node_text",
 ]
+
+
+# inherits: hd=python/honest-parse/honest-parse-tree.hd::node_text -> feature=specs/features/honest-parse.feature::node_text decodes exactly the covered bytes from the supplied source -> test=python/honest-parse/conformance/probe_node_text.py::probe_node_text
+# hd: node_text
+def node_text(node, source: bytes) -> str:
+    return source[node.start_byte : node.end_byte].decode("utf-8", "replace")
