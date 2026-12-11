@@ -33,9 +33,9 @@ from honest_persist.retry import (
     worth_retrying,
     writer_waiting,
 )
+from honest_persist.model_field import field
 from honest_persist.schema import (
     difference,
-    field,
     migration_needed,
     name_what_destroys,
     name_what_is_ambiguous,

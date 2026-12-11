@@ -551,6 +551,43 @@ Feature: honest-persist — Persistence contracts
     And the NoMatch spell_view answers travels out through this return as it stands, because a create_view is one of the changes this spells and spelling it means compiling the view's own declaration
     And a Fault on this card means the change itself cannot be carried out on this engine, a fact about the engine and not about anything the host wrote
 
+  Scenario: spell_operation applies a PostgreSQL column delta in place
+    Given live and target schemas differ in column type, nullability, or default
+    When difference produces the operation and spell_operation spells it for PostgreSQL
+    Then SQL alters the existing named column and performs only the changed actions
+    And a type alteration casts the existing column values
+    And a replaced default is removed before converting the existing values
+    And a target-only operation or unsupported constraint alteration yields a Fault
+    And no alteration issues DROP COLUMN
+
+  Scenario: _column_changes records old and new type, nullability and default without discarding other changed rules
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result records old and new type, nullability and default without discarding other changed rules
+
+  Scenario: _column_rule_values collects values for one declared constraint kind on one column
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result collects values for one declared constraint kind on one column
+
+  Scenario: _other_column_rules retains the constraints outside type, nullability and default inference
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result retains the constraints outside type, nullability and default inference
+
+  Scenario: _column_delta retains exact before and after values when they differ
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result retains exact before and after values when they differ
+
+  Scenario: _postgres_type_action casts the existing value to the mapped PostgreSQL storage type
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result casts the existing value to the mapped PostgreSQL storage type
+
+  Scenario: _postgres_default_action distinguishes an absent default from explicit NULL
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result distinguishes an absent default from explicit NULL
+
+  Scenario: _alter_postgresql_column emits only the supported in-place actions and refuses an incomplete delta
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result emits only the supported in-place actions and refuses an incomplete delta
+
   Scenario: join_between works out the join from the foreign key the model already declared
     Given near: Model and far: Model and condition: Condition
     When join_between is called
@@ -972,3 +1009,131 @@ Feature: honest-persist — Persistence contracts
     Given the query inputs described by the declaration
     When the query path calls _the_key_declared
     Then it must assemble a join from the first declared key
+
+  Scenario: _the_first_fault_or propagates the first refusal before building SQL
+    Given the associated Persist conformance inputs
+    Then the function propagates the first refusal before building SQL
+
+  Scenario: type_spelled returns the known storage spelling or refuses an unknown type
+    Given the associated Persist conformance inputs
+    Then the function returns the known storage spelling or refuses an unknown type
+
+  Scenario: _default_clause writes a declared default in the engine's literal spelling
+    Given the associated Persist conformance inputs
+    Then the function writes a declared default in the engine's literal spelling
+
+  Scenario: _definition assembles the column type and declared constraints
+    Given the associated Persist conformance inputs
+    Then the function assembles the column type and declared constraints
+
+  Scenario: _reference_clause spells the foreign key and its deletion action
+    Given the associated Persist conformance inputs
+    Then the function spells the foreign key and its deletion action
+
+  Scenario: _over_its_columns builds the constraint speller for the supplied keyword
+    Given the associated Persist conformance inputs
+    Then the function builds the constraint speller for the supplied keyword
+
+  Scenario: _spell_column_constraint spells an ordered list of quoted constraint columns
+    Given the associated Persist conformance inputs
+    Then the function spells an ordered list of quoted constraint columns
+
+  Scenario: _table_body collects all column and table constraints for CREATE TABLE
+    Given the associated Persist conformance inputs
+    Then the function collects all column and table constraints for CREATE TABLE
+
+  Scenario: _constraint_clause refuses a table constraint this speller cannot express
+    Given the associated Persist conformance inputs
+    Then the function refuses a table constraint this speller cannot express
+
+  Scenario: _index_statement spells the declared index on its named table
+    Given the associated Persist conformance inputs
+    Then the function spells the declared index on its named table
+
+  Scenario: _create_table spells the table and its indexes
+    Given the associated Persist conformance inputs
+    Then the function spells the table and its indexes
+
+  Scenario: _spell_new_table assembles CREATE TABLE and its index statements using the captured operation
+    Given the associated Persist conformance inputs
+    Then the function assembles CREATE TABLE and its index statements using the captured operation
+
+  Scenario: _add_column spells the new column of an existing table
+    Given the associated Persist conformance inputs
+    Then the function spells the new column of an existing table
+
+  Scenario: _spell_added_column spells the captured column with its existing table name
+    Given the associated Persist conformance inputs
+    Then the function spells the captured column with its existing table name
+
+  Scenario: _named_column selects the named column from the operation
+    Given the associated Persist conformance inputs
+    Then the function selects the named column from the operation
+
+  Scenario: _rebuild retains unchanged non-PostgreSQL reconstruction spelling
+    Given the associated Persist conformance inputs
+    Then the function retains unchanged non-PostgreSQL reconstruction spelling
+
+  Scenario: _spell_rebuilt_table assembles reconstruction for the captured operation
+    Given the associated Persist conformance inputs
+    Then the function assembles reconstruction for the captured operation
+
+  Scenario: _copy writes the INSERT SELECT that retains the common columns
+    Given the associated Persist conformance inputs
+    Then the function writes the INSERT SELECT that retains the common columns
+
+  Scenario: _create_view turns a compiled SELECT into CREATE VIEW
+    Given the associated Persist conformance inputs
+    Then the function turns a compiled SELECT into CREATE VIEW
+
+  Scenario: _compiled_view preserves a compiled SELECT or its refusal
+    Given the associated Persist conformance inputs
+    Then the function preserves a compiled SELECT or its refusal
+
+  Scenario: _mechanism_operations records the supported mechanism and engine metadata
+    Given the associated Persist conformance inputs
+    Then the function records the supported mechanism and engine metadata
+
+  Scenario: _columns_of emits add drop and alter operations from the column comparison
+    Given the associated Persist conformance inputs
+    Then the function emits add drop and alter operations from the column comparison
+
+  Scenario: _views_of drops and recreates a changed view
+    Given the associated Persist conformance inputs
+    Then the function drops and recreates a changed view
+
+  Scenario: _no_order_works reports the cycle that prevents a complete ordering
+    Given the associated Persist conformance inputs
+    Then the function reports the cycle that prevents a complete ordering
+
+  Scenario: _must_run_before builds the predecessor sets used to identify dependency cycles
+    Given the associated Persist conformance inputs
+    Then the function builds the predecessor sets used to identify dependency cycles
+
+  Scenario: _a_column_dropped requires a declared permission to drop the column
+    Given the associated Persist conformance inputs
+    Then the function requires a declared permission to drop the column
+
+  Scenario: _a_column_narrowed names values that may no longer fit the column
+    Given the associated Persist conformance inputs
+    Then the function names values that may no longer fit the column
+
+  Scenario: _a_table_dropped checks the declared permission to drop the table
+    Given the associated Persist conformance inputs
+    Then the function checks the declared permission to drop the table
+
+  Scenario: _a_view_dropped requires the view to be named in dropping_views
+    Given the associated Persist conformance inputs
+    Then the function requires the view to be named in dropping_views
+
+  Scenario: _nothing_declares_this explains why an impossible loss has no permission
+    Given the associated Persist conformance inputs
+    Then the function explains why an impossible loss has no permission
+
+  Scenario: _refuse_owned reports the model names using reserved prefixes
+    Given the associated Persist conformance inputs
+    Then the function reports the model names using reserved prefixes
+
+  Scenario: _refuse_ambiguous reports competing rename and drop explanations
+    Given the associated Persist conformance inputs
+    Then the function reports competing rename and drop explanations

@@ -39,6 +39,7 @@ from probe_answer_from_rows_88b0f522739d5ff18f40 import probe_persist_page_rows
 from probe_condition_from_narrowing_5726b299db1e519abdcb import probe_persist_all_operators
 from probe_join_between_ab1c6a50bb51bc12e946 import probe_persist_no_join_detail
 from probe_refuse_a_read_da46ccb298df8dd6ec1a import probe_persist_named_read
+from probe_postgresql_alter_column import probe_postgresql_alter_column
 import honest_persist as hp
 from fragments.probe_channel_push_bootstraps_schema import probe_channel_push_bootstraps_schema
 from fragments.probe_query_run_statement_zero_rows import probe_query_run_statement_zero_rows
@@ -564,6 +565,10 @@ def _probe_schema_diff():
     built = schema_from_declared(declared)
     if not (isinstance(built, dict) and len(built.get("views", [])) == 1):
         bad.append(f"schema_from_declared should carry a declared view: {built}")
+    changed_view = {**built["views"][0], "freshness": "current when read"}
+    view_kinds = [item["kind"] for item in difference(built, {**built, "views": [changed_view]})]
+    if view_kinds != ["drop_view", "create_view"]:
+        bad.append(f"a changed view should be dropped and recreated: {view_kinds}")
     return bad
 
 
@@ -3784,6 +3789,7 @@ _PROBES = [
     _probe_retry_schedule,
     _probe_schema_pure,
     _probe_schema_diff,
+    probe_postgresql_alter_column,
     _probe_dialect_edges,
     _probe_spelling_dialects,
     _probe_query_compilation,

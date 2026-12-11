@@ -553,6 +553,8 @@ If the dependency graph contains a cycle, `diff()` returns a fault. A cycle is a
 
 Not every operation can be expressed as a single DDL statement on every dialect. PostgreSQL alters columns and constraints in place; SQLite and Turso cannot change a column's type, drop its NOT NULL, or add/drop a foreign key in place. For those (operation, dialect) pairs, `apply()` must rebuild the table rather than issue one statement — otherwise the operation either errors or, worse, silently no-ops and `apply()` reports success while the schema drifts from its definition.
 
+PostgreSQL spells the supported column delta with `ALTER COLUMN` actions on the existing column. A type change casts the existing value, a nullability change sets or drops `NOT NULL`, and a default change sets or drops the default without rewriting existing rows. When a type change replaces an existing default, PostgreSQL drops the old default before converting the column and sets the replacement afterward. A legacy operation that carries only the target definition or an operation that includes an unsupported constraint change returns a fault before producing SQL. The existing SQLite and Turso reconstruction consumes the full target definition.
+
 **`requires_reconstruction(op, dialect)`** is a pure lookup returning true when an operation cannot be applied in place on a dialect. For SQLite and Turso it is `{ alter_column, add_foreign_key, drop_foreign_key, drop_constraint }`; for PostgreSQL it is empty.
 
 **The reconstruction strategy** is a single transaction. It is language-agnostic; the exact SQL is dialect-specific (section 12):

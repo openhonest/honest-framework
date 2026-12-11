@@ -33,6 +33,8 @@ _POSTGRESQL_TYPES = {
 _TYPES = {"sqlite": _SQLITE_TYPES, "postgresql": _POSTGRESQL_TYPES, "turso": _SQLITE_TYPES}
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_the_first_fault_or -> feature=specs/features/honest-persist.feature::_the_first_fault_or propagates the first refusal before building SQL -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+# hd: _the_first_fault_or
 def _the_first_fault_or(pieces, build):
     faults = list(filter(_is_refusal, pieces))
     return _OR_BUILD[faults != []](faults, build)
@@ -51,6 +53,8 @@ _no_such_type = lambda declared, engine: refused(
     f"for it", {"declared": declared, "engine": engine})
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::type_spelled -> feature=specs/features/honest-persist.feature::type_spelled returns the known storage spelling or refuses an unknown type -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+# hd: type_spelled
 def type_spelled(declared, engine):
     table = _read_or(_TYPES, engine, lambda: {})
     wanted = declared.lower()
@@ -94,6 +98,8 @@ _LITERAL_KNOWN = {
 }
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_default_clause -> feature=specs/features/honest-persist.feature::_default_clause writes a declared default in the engine's literal spelling -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+# hd: _default_clause
 def _default_clause(value, engine):
     literal = _literal(value, engine)
     return _the_first_fault_or([literal], lambda: f"DEFAULT {literal}")
@@ -122,7 +128,11 @@ _COLUMN_CLAUSE = {
 }
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_definition -> feature=specs/features/honest-persist.feature::_definition assembles the column type and declared constraints -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+# hd: _definition
 def _definition(column, constraints, engine):
+    # inherits: hd=python/honest-persist/honest-persist.hd::_reference_clause -> feature=specs/features/honest-persist.feature::_reference_clause spells the foreign key and its deletion action -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+    # hd: _reference_clause
     def _reference_clause(reference, engine):
         quote = _quoted
         declared = reference["on_delete"]
@@ -141,13 +151,17 @@ def _definition(column, constraints, engine):
     return _the_first_fault_or(pieces, lambda: " ".join(filter(None, pieces)))
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_over_its_columns -> feature=specs/features/honest-persist.feature::_over_its_columns builds the constraint speller for the supplied keyword -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+# hd: _over_its_columns
 def _over_its_columns(word):
-    def spelled(constraint, engine):
+    # inherits: hd=python/honest-persist/honest-persist.hd::_spell_column_constraint -> feature=specs/features/honest-persist.feature::_spell_column_constraint spells an ordered list of quoted constraint columns -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+    # hd: _spell_column_constraint
+    def _spell_column_constraint(constraint, engine):
         quote = _quoted
         named = [quote(column) for column in constraint["columns"]]
         return _OVER[named == []](constraint, engine, word, named)
 
-    return spelled
+    return _spell_column_constraint
 
 
 _OVER = {
@@ -185,7 +199,11 @@ _statement = lambda text, values: {
     "text": text, "parameters": {f"p{position}": value for position, value in enumerate(values, start=1)}}
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_table_body -> feature=specs/features/honest-persist.feature::_table_body collects all column and table constraints for CREATE TABLE -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+# hd: _table_body
 def _table_body(operation, engine):
+    # inherits: hd=python/honest-persist/honest-persist.hd::_constraint_clause -> feature=specs/features/honest-persist.feature::_constraint_clause refuses a table constraint this speller cannot express -> test=python/honest-persist/conformance/laws_hp.py::_probe_pure_edges
+    # hd: _constraint_clause
     def _constraint_clause(constraint, engine):
         kind = constraint["kind"]
         return _CONSTRAINT_KNOWN[kind in _CONSTRAINT_CLAUSE](constraint, engine, kind)
@@ -201,6 +219,8 @@ def _table_body(operation, engine):
     return _the_first_fault_or(pieces, lambda: ", ".join(pieces))
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_index_statement -> feature=specs/features/honest-persist.feature::_index_statement spells the declared index on its named table -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+# hd: _index_statement
 def _index_statement(index, table, engine):
     quote = _quoted
     unique = {True: "UNIQUE ", False: ""}[index["unique"]]
@@ -223,15 +243,19 @@ _CARRYING = {
 }
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_create_table -> feature=specs/features/honest-persist.feature::_create_table spells the table and its indexes -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+# hd: _create_table
 def _create_table(operation, engine):
-    def spelled():
+    # inherits: hd=python/honest-persist/honest-persist.hd::_spell_new_table -> feature=specs/features/honest-persist.feature::_spell_new_table assembles CREATE TABLE and its index statements using the captured operation -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+    # hd: _spell_new_table
+    def _spell_new_table():
         body = _table_body(operation, engine)
         return _the_first_fault_or([body], lambda: [
             _statement(f"CREATE TABLE {_quoted(operation['table'])} ({body})", []),
             *[_index_statement(index, operation["table"], engine) for index in operation["indexes"]],
         ])
 
-    return _carrying(operation, engine, "columns", spelled)
+    return _carrying(operation, engine, "columns", _spell_new_table)
 
 
 _drop_table = lambda operation, engine: [_statement(f"DROP TABLE {_quoted(operation['table'])}", [])]
@@ -244,8 +268,14 @@ _NAMED = {
 }
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_add_column -> feature=specs/features/honest-persist.feature::_add_column spells the new column of an existing table -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+# hd: _add_column
 def _add_column(operation, engine):
-    def spelled():
+    # inherits: hd=python/honest-persist/honest-persist.hd::_spell_added_column -> feature=specs/features/honest-persist.feature::_spell_added_column spells the captured column with its existing table name -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+    # hd: _spell_added_column
+    def _spell_added_column():
+        # inherits: hd=python/honest-persist/honest-persist.hd::_named_column -> feature=specs/features/honest-persist.feature::_named_column selects the named column from the operation -> test=python/honest-persist/conformance/laws_hp.py::_probe_spelling_dialects
+        # hd: _named_column
         def _named_column(operation, engine):
             wanted = operation["column"]
             found = list(filter(lambda c: c["name"] == wanted, operation["columns"]))
@@ -256,11 +286,63 @@ def _add_column(operation, engine):
         return _the_first_fault_or([column, definition], lambda: [
             _statement(f"ALTER TABLE {_quoted(operation['table'])} ADD COLUMN {definition}", [])])
 
-    return _carrying(operation, engine, "columns", spelled)
+    return _carrying(operation, engine, "columns", _spell_added_column)
 
 
 _drop_column_directly = lambda operation, engine: [
     _statement(f"ALTER TABLE {_quoted(operation['table'])} DROP COLUMN {_quoted(operation['column'])}", [])]
+
+
+# inherits: hd=python/honest-persist/honest-persist.hd::_postgres_type_action -> feature=specs/features/honest-persist.feature::_postgres_type_action casts the existing value to the mapped PostgreSQL storage type -> test=python/honest-persist/conformance/probe_postgresql_alter_column.py::probe_postgresql_alter_column
+# hd: _postgres_type_action
+def _postgres_type_action(column, declared, engine):
+    storage = type_spelled(declared, engine)
+    return _the_first_fault_or([storage], lambda: f"TYPE {storage} USING {column}::{storage}")
+
+
+# inherits: hd=python/honest-persist/honest-persist.hd::_postgres_default_action -> feature=specs/features/honest-persist.feature::_postgres_default_action distinguishes an absent default from explicit NULL -> test=python/honest-persist/conformance/probe_postgresql_alter_column.py::probe_postgresql_alter_column
+# hd: _postgres_default_action
+def _postgres_default_action(values, engine):
+    match values:
+        case []:
+            return "DROP DEFAULT"
+        case [value]:
+            clause = _default_clause(value, engine)
+            return _the_first_fault_or([clause], lambda: f"SET {clause}")
+    return refused("unsupported_column_alteration", "a column has more than one default", {})
+
+
+# inherits: hd=python/honest-persist/honest-persist.hd::_alter_postgresql_column -> feature=specs/features/honest-persist.feature::_alter_postgresql_column emits only the supported in-place actions and refuses an incomplete delta -> test=python/honest-persist/conformance/probe_postgresql_alter_column.py::probe_postgresql_alter_column
+# hd: _alter_postgresql_column
+def _alter_postgresql_column(operation, engine):
+    table = operation["table"]
+    match operation:
+        case {"column": str() as name, "changes": {
+            "type": type_change, "nullable": nullable_change, "default": default_change, "unsupported": False,
+        }}:
+            column = _quoted(name)
+            replace_default = (
+                type_change is not None and default_change is not None
+                and bool(default_change["from"]) and bool(default_change["to"])
+            )
+            actions = [
+                *(["DROP DEFAULT"] if replace_default else []),
+                *[_postgres_type_action(column, change["to"], engine) for change in filter(None, [type_change])],
+                *["DROP NOT NULL" if change["to"] else "SET NOT NULL"
+                  for change in filter(None, [nullable_change])],
+                *[_postgres_default_action(change["to"], engine) for change in filter(None, [default_change])],
+            ]
+            match actions:
+                case [_, *_]:
+                    return _the_first_fault_or(actions, lambda: [_statement(
+                        f"ALTER TABLE {_quoted(table)} "
+                        + ", ".join(f"ALTER COLUMN {column} {action}" for action in actions), [],
+                    )])
+    return refused(
+        "unsupported_column_alteration",
+        "PostgreSQL needs an explicit supported type, nullability, or default delta to alter a column",
+        {"table": table, "column": operation["column"]},
+    )
 
 
 _COPY = {
@@ -270,8 +352,14 @@ _COPY = {
 }
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_rebuild -> feature=specs/features/honest-persist.feature::_rebuild retains unchanged non-PostgreSQL reconstruction spelling -> test=python/honest-persist/conformance/probe_postgresql_alter_column.py::probe_postgresql_alter_column
+# hd: _rebuild
 def _rebuild(operation, engine):
-    def spelled():
+    # inherits: hd=python/honest-persist/honest-persist.hd::_spell_rebuilt_table -> feature=specs/features/honest-persist.feature::_spell_rebuilt_table assembles reconstruction for the captured operation -> test=python/honest-persist/conformance/probe_postgresql_alter_column.py::probe_postgresql_alter_column
+    # hd: _spell_rebuilt_table
+    def _spell_rebuilt_table():
+        # inherits: hd=python/honest-persist/honest-persist.hd::_copy -> feature=specs/features/honest-persist.feature::_copy writes the INSERT SELECT that retains the common columns -> test=python/honest-persist/conformance/probe_postgresql_alter_column.py::probe_postgresql_alter_column
+        # hd: _copy
         def _copy(operation, engine):
             quote = _quoted
             carried = ", ".join(quote(column) for column in operation["copying"])
@@ -292,7 +380,7 @@ def _rebuild(operation, engine):
             *[_index_statement(index, operation["table"], engine) for index in operation["indexes"]],
         ])
 
-    return _carrying(operation, engine, "columns", spelled)
+    return _carrying(operation, engine, "columns", _spell_rebuilt_table)
 
 
 _rename_column = lambda operation, engine: [_statement(
@@ -310,6 +398,8 @@ _create_index = lambda operation, engine: [_index_statement(operation["indexes"]
 _drop_index = lambda operation, engine: [_statement(f"DROP INDEX {_quoted(operation['indexes'][0]['name'])}", [])]
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_create_view -> feature=specs/features/honest-persist.feature::_create_view turns a compiled SELECT into CREATE VIEW -> test=python/honest-persist/conformance/laws_hp.py::_probe_pure_edges
+# hd: _create_view
 def _create_view(operation, engine):
     select = spell_view(operation["view"], engine)
     return _the_first_fault_or([select], lambda: [
@@ -331,7 +421,7 @@ _SHARED = {
     "insert_enum_values": _enum_values("INSERT INTO"), "remove_enum_values": _enum_values("DELETE FROM"),
 }
 _SQLITE_SPELLING = {**_SHARED, "drop_column": _rebuild, "alter_column": _rebuild}
-_POSTGRESQL_SPELLING = {**_SHARED, "drop_column": _drop_column_directly, "alter_column": _drop_column_directly}
+_POSTGRESQL_SPELLING = {**_SHARED, "drop_column": _drop_column_directly, "alter_column": _alter_postgresql_column}
 
 
 _it_cannot_reach_primary = lambda operation, engine: how_to_spell(operation["kind"], engine, True)
@@ -360,6 +450,8 @@ _spell = lambda operation, engine, replicating: _read_or(
     operation["kind"], lambda: _no_spelling_row)(operation, engine)
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::spell_operation -> feature=specs/features/honest-persist.feature::spell_operation turns one schema change into the statements that carry it out -> test=python/honest-persist/conformance/probe_postgresql_alter_column.py::probe_postgresql_alter_column
+# hd: spell_operation
 def spell_operation(operation, engine, replicating):
     """Turn one schema change into the statements that carry it out (declaration spell_operation); a
     replicated database is handed a different spelling for the same change. Whether this pair has a rule
@@ -399,6 +491,8 @@ _named_view_fault = lambda view, engine, answer: refused(
     answer["detail"])
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_compiled_view -> feature=specs/features/honest-persist.feature::_compiled_view preserves a compiled SELECT or its refusal -> test=python/honest-persist/conformance/laws_hp.py::_probe_pure_edges
+# hd: _compiled_view
 def _compiled_view(view, engine):
     answer = compile_statement(view["declaration"], engine)
     return _VIEW_CAME_BACK["text" in answer](view, engine, answer)
@@ -422,6 +516,8 @@ _when_stands_for_a_question = lambda view, engine: _pick(
 _VIEW_ENGINE = {True: _when_stands_for_a_question, False: _no_such_engine_view}
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::spell_view -> feature=specs/features/honest-persist.feature::spell_view writes the SELECT a declared view stands for -> test=python/honest-persist/conformance/laws_hp.py::_probe_pure_edges
+# hd: spell_view
 def spell_view(view, engine):
     """Write the SELECT a declared view stands for, on one engine (declaration spell_view). A view holds
     a declaration, so it compiles through the same card a caller's question does; a NoMatch from the
@@ -443,6 +539,8 @@ _MECHANISM = {
 _DECLARED_FRESHNESSES = tuple(dict.fromkeys(freshness for _offers, freshness in _MECHANISM))
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_mechanism_operations -> feature=specs/features/honest-persist.feature::_mechanism_operations records the supported mechanism and engine metadata -> test=python/honest-persist/conformance/laws_hp.py::_probe_dialect_edges
+# hd: _mechanism_operations
 def _mechanism_operations(freshness, engine, capability):
     offers = _OFFERS[(capability["native"], bool(capability["built_from"].strip()))]
     mechanism = _MECHANISM[(offers, freshness)]
@@ -476,6 +574,8 @@ _on_freshness = lambda freshness, engine, capability: _read_or(
 _ON_FRESHNESS = {True: _on_freshness, False: _refuse_freshness}
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::mechanism_for -> feature=specs/features/honest-persist.feature::mechanism_for picks the mechanism that gives a materialized view the freshness asked for -> test=python/honest-persist/conformance/laws_hp.py::_probe_dialect_edges
+# hd: mechanism_for
 def mechanism_for(freshness, engine, capability):
     """Pick the mechanism that gives a materialized view the freshness asked for (declaration
     mechanism_for)."""

@@ -1,3 +1,4 @@
+# Ownership: this declaration owns python/honest-persist/src/honest_persist/model_field.py.
 module honest-persist-pure
 
   layer data

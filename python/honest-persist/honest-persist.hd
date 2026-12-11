@@ -149,7 +149,17 @@ module honest-persist
                     renamed_to: bool
                     view: bool } note "which fields one kind of change fills; adding a kind of change is one more line in this table"
 
-  type Operation = { kind: OperationKind
+  type TypeChange = { from: DeclaredType to: DeclaredType } note "the old and new storage type"
+  type NullableChange = { from: bool to: bool } note "the old and new nullability"
+  type DefaultChange = { from: list<Value> to: list<Value> } note "one element is an explicit default, including NULL; an empty list is absence"
+  type ColumnChanges = { type: TypeChange | NOTHING
+                         nullable: NullableChange | NOTHING
+                         default: DefaultChange | NOTHING
+                         unsupported: bool } note "the in-place delta for one column and whether another column constraint also changed"
+
+  type Operation = OrdinaryOperation | AlterColumnOperation note "one schema change with a column delta for alteration"
+
+  type OrdinaryOperation = { kind: OperationKind
                      table: str
                      column: str | NOTHING
                      columns: list<Column>
@@ -160,6 +170,19 @@ module honest-persist
                      renamed_to: str | NOTHING
                      view: View | NOTHING
                      destroys: bool } note "one schema change, every field it may fill named, and whether it destroys anything"
+
+  type AlterColumnOperation = { kind: OperationKind
+                               table: str
+                               column: str
+                               columns: list<Column>
+                               indexes: list<Index>
+                               constraints: list<Constraint>
+                               copying: list<str>
+                               values: list<Value>
+                               renamed_to: str | NOTHING
+                               view: View | NOTHING
+                               destroys: bool
+                               changes: ColumnChanges } note "the existing rebuild data plus the explicit delta required for PostgreSQL"
 
   type Plan = { operations: list<Operation>
                 destroys: list<str> } note "the operations a migration would run, in order, and what each destructive one would lose"
@@ -571,7 +594,7 @@ module honest-persist
 
   fn migration_needed : (live: Schema, target: Schema) -> bool note "answers whether the database still has to be brought up to the models: a live schema already matching the wanted one needs no migration, and any difference needs one"
 
-  fn difference : (live: Schema, target: Schema) -> list<Operation> note "works out which operations turn the live schema into the target"
+  fn difference : (live: Schema, target: Schema) -> list<Operation> note "works out which operations turn the live schema into the target and carries the live-to-target alteration delta for each changed column"
 
   fn name_what_is_ambiguous : (operations: list<Operation>, declared: Declared) -> list<Operation> | Fault note "stops on a change that could be a rename or a drop and an add, naming the columns"
 
@@ -593,7 +616,46 @@ module honest-persist
 
   fn how_to_compare : (operator: Operator, engine: Engine) -> Comparing | NoMatch note "reads the operators table and hands back how this engine writes this comparison." note "both ways this table can miss answer a NoMatch, differing by which table the record names: an engine the package ships no row for is `table` `engines`, `looked_for` that engine word, `rows` the three engines; an operator the table holds no row for under this engine is `table` `operators`, `looked_for` that operator, `rows` the operators that do have a row. `reason` is `no_row_for_the_key` in both. It names no Fault at all: both its arguments are vocabularies, so no malformed value can arrive and there is nothing to refuse on shape, count or a missing part — the only two ways it can fail are the two misses"
 
-  fn spell_operation : (operation: Operation, engine: Engine, replicating: bool) -> list<Statement> | Fault | NoMatch invokes how_to_spell, spell_view note "turns one schema change into the statements that carry it out; a replicated database is handed a different spelling for the same change, so the answer is what reaches the primary rather than what runs on the copy." note "the NoMatch spell_view answers travels out through this return as it stands, because a create_view is one of the changes this spells and spelling it means compiling the view's own declaration. A Fault on this card means something else and keeps meaning it: that the change itself cannot be carried out on this engine, a fact about the engine and not about anything the host wrote"
+  fn _the_first_fault_or : (pieces: list<str | Fault | NoMatch>, build: Callable<tuple, str | list<Statement>>) -> str | list<Statement> | Fault | NoMatch note "propagates the first refusal before building SQL"
+  fn type_spelled : (declared: DeclaredType, engine: Engine) -> str | Fault note "returns the known storage spelling or refuses an unknown type"
+  fn _default_clause : (value: Value, engine: Engine) -> str | Fault note "writes a declared default in the engine's literal spelling"
+  fn _definition : (column: Column, constraints: list<Constraint>, engine: Engine) -> str | Fault note "assembles the column type and declared constraints"
+  fn _reference_clause : (reference: Reference, engine: Engine) -> str | Fault note "spells the foreign key and its deletion action"
+  fn _over_its_columns : (word: str) -> Callable<tuple<Constraint, Engine>, str | Fault> note "builds the constraint speller for the supplied keyword"
+  fn _spell_column_constraint : (constraint: Constraint, engine: Engine) -> str | Fault note "spells an ordered list of quoted constraint columns"
+  fn _table_body : (operation: Operation, engine: Engine) -> str | Fault note "collects all column and table constraints for CREATE TABLE"
+  fn _constraint_clause : (constraint: Constraint, engine: Engine) -> str | Fault note "refuses a table constraint this speller cannot express"
+  fn _index_statement : (index: Index, table: str, engine: Engine) -> Statement note "spells the declared index on its named table"
+  fn _create_table : (operation: Operation, engine: Engine) -> list<Statement> | Fault note "spells the table and its indexes"
+  fn _spell_new_table : () -> list<Statement> | Fault note "assembles CREATE TABLE and its index statements using the captured operation"
+  fn _add_column : (operation: Operation, engine: Engine) -> list<Statement> | Fault note "spells the new column of an existing table"
+  fn _spell_added_column : () -> list<Statement> | Fault note "spells the captured column with its existing table name"
+  fn _named_column : (operation: Operation, engine: Engine) -> Column | Fault note "selects the named column from the operation"
+  fn _rebuild : (operation: Operation, engine: Engine) -> list<Statement> | Fault note "retains unchanged non-PostgreSQL reconstruction spelling"
+  fn _spell_rebuilt_table : () -> list<Statement> | Fault note "assembles reconstruction for the captured operation"
+  fn _copy : (operation: Operation, engine: Engine) -> list<Statement> note "writes the INSERT SELECT that retains the common columns"
+  fn _create_view : (operation: Operation, engine: Engine) -> list<Statement> | Fault | NoMatch note "turns a compiled SELECT into CREATE VIEW"
+  fn _compiled_view : (view: View, engine: Engine) -> Statement | Fault | NoMatch note "preserves a compiled SELECT or its refusal"
+  fn _mechanism_operations : (freshness: Freshness, engine: Engine, capability: Capability) -> list<Operation> note "records the supported mechanism and engine metadata"
+  fn _columns_of : (live: Table, target: Table) -> list<Operation> note "emits add drop and alter operations from the column comparison"
+  fn _views_of : (live: Schema, target: Schema) -> list<Operation> note "drops and recreates a changed view"
+  fn _no_order_works : (operations: list<Operation>, _placed: list<int>, waiting: dict<int, set<int>>) -> Fault note "reports the cycle that prevents a complete ordering"
+  fn _must_run_before : (operations: list<Operation>) -> dict<int, set<int>> note "builds the predecessor sets used to identify dependency cycles"
+  fn _a_column_dropped : (operation: Operation, declared: Declared) -> tuple<str, str> | NOTHING note "requires a declared permission to drop the column"
+  fn _a_column_narrowed : (operation: Operation, declared: Declared) -> tuple<str, str> | NOTHING note "names values that may no longer fit the column"
+  fn _a_table_dropped : (operation: Operation, declared: Declared) -> tuple<str, str> | NOTHING note "checks the declared permission to drop the table"
+  fn _a_view_dropped : (operation: Operation, declared: Declared) -> tuple<str, str> | NOTHING note "requires the view to be named in dropping_views"
+  fn _nothing_declares_this : (operation: Operation, _declared: Declared) -> tuple<str, str> note "explains why an impossible loss has no permission"
+  fn _refuse_owned : (claims: list<tuple<str, str, str>>) -> Fault note "reports the model names using reserved prefixes"
+  fn _refuse_ambiguous : (_operations: list<Operation>, _fate: dict<int, str>, _appeared_as: dict<int, str>, ambiguous: list<tuple<str, str, str>>) -> Fault note "reports competing rename and drop explanations"
+  fn _column_rule_values : (table: Table, name: str, kind: ConstraintKind) -> list<Value> note "read values of just this kind for the named column"
+  fn _other_column_rules : (table: Table, name: str) -> list<tuple<ConstraintKind, str>> note "compare the existing rule fingerprints outside the PostgreSQL delta vocabulary"
+  fn _column_delta : (before: Value | list<Value>, after: Value | list<Value>) -> TypeChange | NullableChange | DefaultChange | NOTHING note "retain old and new values only when the comparison differs"
+  fn _column_changes : (name: str, live: Table, target: Table, before_type: DeclaredType, after_type: DeclaredType) -> ColumnChanges note "extract the supported delta and identify unsupported constraints"
+  fn _postgres_type_action : (column: str, declared: DeclaredType, engine: Engine) -> str | Fault note "spell an in-place type change over existing column values"
+  fn _postgres_default_action : (values: list<Value>, engine: Engine) -> str | Fault note "spell setting an explicit default or removing an absent target default"
+  fn _alter_postgresql_column : (operation: Operation, engine: Engine) -> list<Statement> | Fault note "assemble only supported actions over the existing column or refuse"
+  fn spell_operation : (operation: Operation, engine: Engine, replicating: bool) -> list<Statement> | Fault | NoMatch invokes how_to_spell, spell_view note "turns one schema change into the statements that carry it out; a replicated database is handed a different spelling for the same change, so the answer is what reaches the primary rather than what runs on the copy." note "the NoMatch spell_view answers travels out through this return as it stands, because a create_view is one of the changes this spells and spelling it means compiling the view's own declaration. A Fault on this card means something else and keeps meaning it: that the change itself cannot be carried out on this engine, a fact about the engine and not about anything the host wrote" note "PostgreSQL writes only verified type, nullable and default deltas using in-place ALTER COLUMN. An incomplete or unsupported alteration plan is refused before spelling any SQL."
 
   # --- what a question across models reaches -------------------------------
 
