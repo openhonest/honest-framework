@@ -493,7 +493,47 @@ module honest-persist
 
   boundary_out fn crew_make : () -> Crew side_effect writes "process" note "builds a crew with nobody in it yet, and the doorbell a drainer sleeps on"
 
-  boundary_out fn crew_start : (db: Database, turn: Turn) -> Crew | Fault awaited side_effect writes "process" note "hands one drainer per writer to the runtime, each running the turn it was given, and keeps them so they can be stopped"
+  boundary_out fn _take_a_ticket : (crew: Crew, statement: Statement) -> Ticket side_effect writes "process" side_effect reads "random" note "Crew implementation step. It records the Statement and wakes the crew with a fresh ticket."
+
+  fn _no_such_ticket : (crew: Crew, ticket: Ticket) -> Fault awaited note "Crew implementation step. It reports no_such_ticket when no waiter holds the ticket."
+
+  boundary_out fn _wait_for_the_outcome : (crew: Crew, ticket: Ticket) -> Receipt awaited side_effect reads_writes "process" note "Crew implementation step. It consumes the waiter after the ticket settles."
+
+  boundary_out fn _forget : (crew: Crew, ticket: Ticket) -> NOTHING side_effect writes "process" note "Crew implementation step. It removes the completed statement and its arrival."
+
+  boundary_out fn _fill_it : (crew: Crew, ticket: Ticket, receipt: Receipt) -> NOTHING invokes _forget side_effect writes "process" note "Crew implementation step. It delivers the receipt to the live waiter and forgets the write."
+
+  boundary_out fn _nobody_is_waiting : (crew: Crew, ticket: Ticket, receipt: Receipt) -> NOTHING invokes _forget, log_write side_effect writes "process" side_effect writes "stderr" note "Crew implementation step. It logs an uncollected outcome and forgets the write."
+
+  boundary_out fn _run_drainer : (draining: Draining, turn: Turn) -> NOTHING | Fault | NoMatch awaited invokes log_write side_effect reads_writes "process" side_effect writes "stderr" note "Crew implementation step. It runs successive turns until stop or a reported driver miss."
+
+  boundary_out fn _start_one_per_writer : (db: Database, turn: Turn) -> Crew side_effect writes "process" note "Crew implementation step. It keeps one running drainer task for each writer."
+
+  fn _there_is_work_already : (draining: Draining) -> NOTHING awaited note "Crew implementation step. It returns immediately for an already deposited write."
+
+  boundary_out fn _sleep_until_something_happens : (draining: Draining) -> NOTHING awaited side_effect reads_writes "process" note "Crew implementation step. It waits on arrival or stop up to the idle interval."
+
+  boundary_out fn _run_displaced : (previous: any, number: int, frame: any) -> bool side_effect writes "signal" note "Crew implementation step. It calls the displaced signal handler once."
+
+  boundary_out fn _run_the_shutdown_now : (loop: any, coro: any) -> NOTHING side_effect writes "process" note "Crew implementation step. It drives asynchronous shutdown to completion with no running loop."
+
+  boundary_out fn _hand_the_shutdown_to_the_loop : (loop: any, coro: any) -> NOTHING side_effect writes "process" note "Crew implementation step. It schedules shutdown on the running event loop."
+
+  orchestrator fn _the_door : (number: int, frame: any) -> NOTHING invokes _detect_loop, _run_the_shutdown_now, _hand_the_shutdown_to_the_loop side_effect writes "process" note "Crew implementation step. It runs or schedules the shutdown coroutine after a signal."
+
+  reader fn _detect_loop : () -> any side_effect reads "process" note "Crew implementation step. It distinguishes an active loop from its absence."
+
+  fn _a_handler_that_chains : (displaced: any) -> any note "Crew implementation step. It builds a handler that still calls the displaced handler."
+
+  orchestrator fn handler : (number: int, frame: any) -> NOTHING invokes _the_door, _run_displaced side_effect writes "signal" note "Crew implementation step. It runs the shutdown door before the displaced handler."
+
+  boundary_out fn _put_ours_in_front : (number: int) -> bool invokes _a_handler_that_chains side_effect reads_writes "signal" note "Crew implementation step. It installs the chained platform signal handler."
+
+  boundary_out fn _put_on_the_list : (db: Database) -> NOTHING side_effect writes "process" note "Crew implementation step. It records the handle requesting replication at shutdown."
+
+  reader fn read_registered : () -> list<Database> side_effect reads "process" note "Crew implementation step. It supplies the registered handles to the shutdown path."
+
+  boundary_out fn crew_start : (db: Database, turn: Turn) -> Crew | Fault awaited invokes _start_one_per_writer side_effect writes "process" note "starts one drainer per writer and retains its task until stop (spec 8.6). Each drainer invokes the supplied turn repeatedly. A returned Fault does not end the drainer. A NoMatch is reported and ends the drainer."
 
   boundary_out fn crew_stop : (crew: Crew) -> NOTHING | Fault awaited side_effect writes "process" note "stops every drainer and waits for each to put its connection down"
 

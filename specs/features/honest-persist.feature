@@ -210,6 +210,12 @@ Feature: honest-persist — Persistence contracts
     When crew_start is called
     Then it hands one drainer per writer to the runtime, each running the turn it was given, and keeps them so they can be stopped, answering Crew | Fault, awaited, writing process
 
+  Scenario: crew_start drains later deposits after an idle turn and a rejected write
+    Given one writer and a drainer that has finished an idle turn
+    When a caller deposits a write that violates a constraint and then deposits a valid write
+    Then the first ticket returns the driver Fault and the later ticket returns its actual count
+    And the same drainer stops when the crew receives its stop signal
+
   Scenario: crew_stop stops every drainer and waits for each to put its connection down
     Given crew: Crew
     When crew_stop is called
@@ -1137,3 +1143,143 @@ Feature: honest-persist — Persistence contracts
   Scenario: _refuse_ambiguous reports competing rename and drop explanations
     Given the associated Persist conformance inputs
     Then the function reports competing rename and drop explanations
+
+  # hd: python/honest-persist/honest-persist.hd::_take_a_ticket
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _take_a_ticket records the Statement and wakes the crew with a fresh ticket
+    Given the crew inputs for _take_a_ticket
+    When the owning crew operation runs
+    Then its _take_a_ticket step records the Statement and wakes the crew with a fresh ticket
+
+  # hd: python/honest-persist/honest-persist.hd::_no_such_ticket
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _no_such_ticket reports no_such_ticket when no waiter holds the ticket
+    Given the crew inputs for _no_such_ticket
+    When the owning crew operation runs
+    Then its _no_such_ticket step reports no_such_ticket when no waiter holds the ticket
+
+  # hd: python/honest-persist/honest-persist.hd::_wait_for_the_outcome
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _wait_for_the_outcome consumes the waiter after the ticket settles
+    Given the crew inputs for _wait_for_the_outcome
+    When the owning crew operation runs
+    Then its _wait_for_the_outcome step consumes the waiter after the ticket settles
+
+  # hd: python/honest-persist/honest-persist.hd::_forget
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _forget removes the completed statement and its arrival
+    Given the crew inputs for _forget
+    When the owning crew operation runs
+    Then its _forget step removes the completed statement and its arrival
+
+  # hd: python/honest-persist/honest-persist.hd::_fill_it
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _fill_it delivers the receipt to the live waiter and forgets the write
+    Given the crew inputs for _fill_it
+    When the owning crew operation runs
+    Then its _fill_it step delivers the receipt to the live waiter and forgets the write
+
+  # hd: python/honest-persist/honest-persist.hd::_nobody_is_waiting
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _nobody_is_waiting logs an uncollected outcome and forgets the write
+    Given the crew inputs for _nobody_is_waiting
+    When the owning crew operation runs
+    Then its _nobody_is_waiting step logs an uncollected outcome and forgets the write
+
+  # hd: python/honest-persist/honest-persist.hd::_run_drainer
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _run_drainer runs successive turns until stop or a reported driver miss
+    Given the crew inputs for _run_drainer
+    When the owning crew operation runs
+    Then its _run_drainer step runs successive turns until stop or a reported driver miss
+
+  # hd: python/honest-persist/honest-persist.hd::_start_one_per_writer
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _start_one_per_writer keeps one running drainer task for each writer
+    Given the crew inputs for _start_one_per_writer
+    When the owning crew operation runs
+    Then its _start_one_per_writer step keeps one running drainer task for each writer
+
+  # hd: python/honest-persist/honest-persist.hd::_there_is_work_already
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _there_is_work_already returns immediately for an already deposited write
+    Given the crew inputs for _there_is_work_already
+    When the owning crew operation runs
+    Then its _there_is_work_already step returns immediately for an already deposited write
+
+  # hd: python/honest-persist/honest-persist.hd::_sleep_until_something_happens
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _sleep_until_something_happens waits on arrival or stop up to the idle interval
+    Given the crew inputs for _sleep_until_something_happens
+    When the owning crew operation runs
+    Then its _sleep_until_something_happens step waits on arrival or stop up to the idle interval
+
+  # hd: python/honest-persist/honest-persist.hd::_run_displaced
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _run_displaced calls the displaced signal handler once
+    Given the crew inputs for _run_displaced
+    When the owning crew operation runs
+    Then its _run_displaced step calls the displaced signal handler once
+
+  # hd: python/honest-persist/honest-persist.hd::_run_the_shutdown_now
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _run_the_shutdown_now drives asynchronous shutdown to completion with no running loop
+    Given the crew inputs for _run_the_shutdown_now
+    When the owning crew operation runs
+    Then its _run_the_shutdown_now step drives asynchronous shutdown to completion with no running loop
+
+  # hd: python/honest-persist/honest-persist.hd::_hand_the_shutdown_to_the_loop
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _hand_the_shutdown_to_the_loop schedules shutdown on the running event loop
+    Given the crew inputs for _hand_the_shutdown_to_the_loop
+    When the owning crew operation runs
+    Then its _hand_the_shutdown_to_the_loop step schedules shutdown on the running event loop
+
+  # hd: python/honest-persist/honest-persist.hd::_the_door
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _the_door runs or schedules the shutdown coroutine after a signal
+    Given the crew inputs for _the_door
+    When the owning crew operation runs
+    Then its _the_door step runs or schedules the shutdown coroutine after a signal
+
+  # hd: python/honest-persist/honest-persist.hd::_detect_loop
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _detect_loop distinguishes an active loop from its absence
+    Given the crew inputs for _detect_loop
+    When the owning crew operation runs
+    Then its _detect_loop step distinguishes an active loop from its absence
+
+  # hd: python/honest-persist/honest-persist.hd::_a_handler_that_chains
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _a_handler_that_chains builds a handler that still calls the displaced handler
+    Given the crew inputs for _a_handler_that_chains
+    When the owning crew operation runs
+    Then its _a_handler_that_chains step builds a handler that still calls the displaced handler
+
+  # hd: python/honest-persist/honest-persist.hd::handler
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: handler runs the shutdown door before the displaced handler
+    Given the crew inputs for handler
+    When the owning crew operation runs
+    Then its handler step runs the shutdown door before the displaced handler
+
+  # hd: python/honest-persist/honest-persist.hd::_put_ours_in_front
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _put_ours_in_front installs the chained platform signal handler
+    Given the crew inputs for _put_ours_in_front
+    When the owning crew operation runs
+    Then its _put_ours_in_front step installs the chained platform signal handler
+
+  # hd: python/honest-persist/honest-persist.hd::_put_on_the_list
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _put_on_the_list records the handle requesting replication at shutdown
+    Given the crew inputs for _put_on_the_list
+    When the owning crew operation runs
+    Then its _put_on_the_list step records the handle requesting replication at shutdown
+
+  # hd: python/honest-persist/honest-persist.hd::read_registered
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: read_registered supplies the registered handles to the shutdown path
+    Given the crew inputs for read_registered
+    When the owning crew operation runs
+    Then its read_registered step supplies the registered handles to the shutdown path

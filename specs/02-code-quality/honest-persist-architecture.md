@@ -1036,6 +1036,8 @@ These are two different things, not two spellings of one thing. An asynchronous 
 
 The write queue is the mechanism of the asynchronous path, and only of it. It holds the write as data — its statement and its parameters — so the write survives being deferred, can be drained later, and can be re-run. The ticket is how the application composes its own atomicity: deposit three writes and collect all three to make them a unit; collect one before depositing the write that depends on it to express an ordering; collect only the one whose answer is needed and leave the rest running. Failure is per ticket, so one write can be retried while the others stand. No single fixed transaction shape fits every multi-write operation, and this does not impose one.
 
+Each writer has a drainer that runs successive turns until the crew stops. An idle turn or a completed write leaves the drainer available for later deposits. A failed write settles its own ticket and does not end the worker. A turn that reports an unknown driver stops that drainer and reports which engine did not match.
+
 **Under the synchronous path there is no queue.** The call waits, so there is nothing to defer. An application that chooses synchronous and still needs queuing — to smooth a burst, to batch, to bound its own concurrency — builds that queue in its own I/O layer, where it belongs, because it is that application's policy and not the database library's.
 
 This is not a gap. A hidden queue beneath a synchronous call would return before the write was durable, which is precisely what synchronous promises it does not do. Providing one would make the return value a lie. The bug category the split eliminates: a call whose return value does not mean what its shape says it means.
