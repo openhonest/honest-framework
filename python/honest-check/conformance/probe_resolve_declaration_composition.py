@@ -3,7 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from honest_check.boundary import resolve_declaration
+from honest_check.boundary import read_package_evidence, resolve_declaration
 
 _PRIMARY = "module honest-pkg\n  layer correctness\n"
 _SIBLING = "module honest-pkg-door\n  layer correctness\n"
@@ -52,4 +52,33 @@ def probe_resolve_declaration_composition() -> list[str]:
         result = resolve_declaration(str(workspace / "honest-inner" / "src" / "x.py"))
         if result["fault"] is not None or _name(result) != "workspace":
             failures.append(f"workspace/workspace.hd governs when nothing nearer does: fault {result['fault']!r}, declaration {_name(result)!r}")
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        source = _package(root, {
+            "honest-pkg-first.hd": "# Ownership: this declaration owns\n",
+            "honest-pkg-last.hd": "# Ownership: this declaration owns bad/*\n",
+        }, "")
+        expected = {
+            "declaration": None,
+            "fault": "honest-pkg-first.hd has a malformed Ownership line: it names no file after 'owns'",
+        }
+        actual = resolve_declaration(source)
+        if actual != expected:
+            failures.append(f"first malformed declaration: expected {expected!r}, got {actual!r}")
+        if read_package_evidence(root / "unowned.py") is not None:
+            failures.append("unowned source should have no package evidence")
+        package = source.parent.parent
+        (package / "honest-pkg-first.hd").write_bytes(b"\xff")
+        (package / "honest-pkg-last.hd").write_text("module honest-pkg-last\n  layer correctness\n")
+        evidence = read_package_evidence(source)
+        siblings = set(evidence["siblings"]) if evidence else None
+        if siblings != {"honest-pkg-last.hd"}:
+            failures.append(f"invalid UTF-8 sibling should not hide the later readable sibling: {siblings!r}")
+        (package / "honest-pkg.hd").write_text(
+            "# Ownership: this declaration owns python/honest-pkg/src/a.py\n" + _PRIMARY,
+            encoding="utf-8",
+        )
+        primary = resolve_declaration(source)
+        if primary["fault"] is not None or _name(primary) != "honest-pkg":
+            failures.append(f"a primary ownership claim should retain the base evidence: {primary!r}")
     return failures

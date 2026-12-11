@@ -27,3 +27,85 @@ packages = ["src/honest_test"]
 [tool.honest-check]
 conformance = "python"
 conformance-suite-version = "0"
+
+# Match existing sibling HD cards to their exact Python definitions for HC-R001.
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/generate.py"
+definition = "enumerate_sets"
+owner = "honest-test-pure.hd::enumerate_sets"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/generate.py"
+definition = "edit_distance_1"
+owner = "honest-test-pure.hd::edit_distance_1"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/generate.py"
+definition = "unicode_confusables"
+owner = "honest-test-pure.hd::unicode_confusables"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/generate.py"
+definition = "control_characters"
+owner = "honest-test-pure.hd::control_characters"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/generate.py"
+definition = "length_extensions"
+owner = "honest-test-pure.hd::length_extensions"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/generate.py"
+definition = "encoding_variants"
+owner = "honest-test-pure.hd::encoding_variants"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/generate.py"
+definition = "adversarial_neighbors"
+owner = "honest-test-pure.hd::adversarial_neighbors"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/machines.py"
+definition = "test_valid_transitions"
+owner = "honest-test-pure.hd::test_valid_transitions"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/machines.py"
+definition = "test_invalid_transitions"
+owner = "honest-test-pure.hd::test_invalid_transitions"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/machines.py"
+definition = "test_adversarial_state_machine"
+owner = "honest-test-pure.hd::test_adversarial_state_machine"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/persist_components.py"
+definition = "extract_css_classes"
+owner = "honest-test-pure.hd::extract_css_classes"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/persist_components.py"
+definition = "test_css_isolation"
+owner = "honest-test-pure.hd::test_css_isolation"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/persist_components.py"
+definition = "test_route_isolation"
+owner = "honest-test-pure.hd::test_route_isolation"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/persist_components.py"
+definition = "enumerate_check_constraints"
+owner = "honest-test-pure.hd::enumerate_check_constraints"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/report.py"
+definition = "coverage_ratio"
+owner = "honest-test-pure.hd::coverage_ratio"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_test/report.py"
+definition = "build_coverage_report"
+owner = "honest-test-pure.hd::build_coverage_report"

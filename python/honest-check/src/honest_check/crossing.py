@@ -17,6 +17,7 @@ from .decorators import decorator_target, decorators_of
 from .diagnostics import diagnostic
 from ._export_syntax import _exported_names, _read_all, export_inputs, normalize_exports, parsed_exception_names
 from .nodes import _field, _text, called_name
+from .role_graph import _module_level_assignments, _own_body_nodes, _owned_role_graph
 
 _CROSSING_RULES = {"HC-R002", "HC-R003", "HC-R004", "HC-R005", "HC-REF005"}
 _ROLE_DECORATORS = {"link", "recognizer", "boundary", "helper", "orchestrator"}
@@ -48,15 +49,6 @@ def _top_level_function_defs(ctx):
 
 def _function_name(fdef):
     return _field(fdef, "name").text.decode("utf-8")
-
-
-def _own_body_nodes(node):
-    # A node's descendants within its own body, not crossing into a nested
-    # function: a return/yield inside a function defined within the declared one
-    # belongs to that inner function (§HC-R004, §HC-R005), so the walk stops at a
-    # function_definition the same way both rules draw the bound.
-    kids = list(filter(lambda c: c.type != "function_definition", node.children))
-    return kids + [deep for kid in kids for deep in _own_body_nodes(kid)]
 
 
 # ---- the declaration-crossing core (§2.1) -----------------------------------
@@ -225,22 +217,18 @@ def exported_exception_names(sources, export_source):
 
 
 # inherits: hd=python/honest-check/honest-check.hd::exported_exception_names_from_sources -> feature=specs/features/honest-check.feature::exported_exception_names_from_sources returns only verified advertised exceptions -> test=python/honest-check/conformance/probe_exported_exception_names_from_sources.py::probe_exported_exception_names_from_sources
+# inherits: hd=python/honest-check/honest-check.hd::exported_exception_names_from_sources -> feature=specs/features/honest-check.feature::Exception export traversal parses eligible sources once before completion -> test=python/honest-check/conformance/probe_exception_export_completion.py::probe_exception_export_completion
 # hd: exported_exception_names_from_sources
 def exported_exception_names_from_sources(sources, export_source):
     rule_config = empty_rule_config()
     contexts = []
     python_sources = filter(lambda source: source["path"].endswith(".py"), sources)
-    agenda = (choose(bool(export_source), "normalized", "empty"),)
-    while agenda:
-        (stage,) = agenda
-        agenda = ()
+    agenda = [choose(bool(export_source), "normalized", "empty")]
+    while agenda and agenda[-1] != "complete":
+        stage = agenda.pop()
         match stage:
             case "empty":
-                result = set()
-                continue
-            case "complete":
-                result = parsed_exception_names(contexts, export_inputs(original, normalized, None))
-                continue
+                return set()
             case "normalized":
                 path, raw = "exports.py", normalize_exports(export_source)
                 grammar = normalized_grammar = grammar_for_path(path)
@@ -252,12 +240,13 @@ def exported_exception_names_from_sources(sources, export_source):
                     lambda: normalized["root"], lambda: None,
                 )
             case _:
-                path, raw = binding["path"], binding["text"]
+                path, raw = {"binding": (binding["path"], binding["text"])}[stage]
                 grammar = grammar_for_path(path)
                 reused_root = pick(
                     Path(path) == Path(original_path) and raw == export_source and grammar == original_grammar,
                     lambda: original["root"], lambda: None,
                 )
+
 
         match reused_root:
             case None:
@@ -274,8 +263,7 @@ def exported_exception_names_from_sources(sources, export_source):
                     normalized = context
                     match bool(_exported_names(normalized)):
                         case False:
-                            agenda = ("empty",)
-                            continue
+                            return set()
                     candidates = map(
                         lambda source: Path(source["path"]),
                         filter(
@@ -288,7 +276,7 @@ def exported_exception_names_from_sources(sources, export_source):
                     unique = first is not None and all(path == first for path in candidates)
                     original_path = choose(unique, str(first), "__init__.py")
                     original_grammar = grammar_for_path(original_path)
-                    agenda = ("original",)
+                    agenda = ["original"]
                 case _:
                     match stage:
                         case "original":
@@ -296,8 +284,12 @@ def exported_exception_names_from_sources(sources, export_source):
                         case _:
                             contexts.append(context)
                     binding = next(python_sources, None)
-                    agenda = (choose(binding is None, "complete", "binding"),)
-    return result
+                    agenda = [choose(binding is None, "complete", "binding")]
+    match agenda:
+        case ["complete"]:
+            return parsed_exception_names(contexts, export_inputs(original, normalized, None))
+        case _:
+            return result
 
 
 # inherits: hd=python/honest-check/honest-check.hd::cross_declaration -> feature=specs/features/honest-check.feature::cross_declaration -> test=python/honest-check/conformance/probe_cross_declaration.py::probe_cross_declaration
@@ -318,47 +310,47 @@ def cross_declaration(sources, declaration, export_source, rule_ids):
 # inherits: hd=python/honest-check/honest-check.hd::cross_declaration_from_sources -> feature=specs/features/honest-check.feature::cross_declaration_from_sources preserves diagnostic source provenance on recovered Python -> test=python/honest-check/conformance/probe_cross_declaration_from_sources.py::probe_cross_declaration_from_sources
 # inherits: hd=python/honest-check/honest-check.hd::cross_declaration_from_sources -> feature=specs/features/honest-check.feature::cross_declaration_from_sources verifies a direct exception in a separate CRLF initializer -> test=python/honest-check/conformance/probe_cross_declaration_separate_crlf_initializer.py::probe_cross_declaration_separate_crlf_initializer
 # inherits: hd=python/honest-check/honest-check.hd::cross_declaration_from_sources -> feature=specs/features/honest-check.feature::cross_declaration_from_sources leaves a re-export unverified with two matching initializer paths -> test=python/honest-check/conformance/probe_cross_declaration_ambiguous_initializer.py::probe_cross_declaration_ambiguous_initializer
+# inherits: hd=python/honest-check/honest-check.hd::cross_declaration_from_sources -> feature=specs/features/honest-check.feature::Checker source routes stop on the original provider failure -> test=python/honest-check/conformance/probe_source_route_progress.py::probe_source_route_progress
 # hd: cross_declaration_from_sources
 def cross_declaration_from_sources(sources, declaration, export_source, rule_ids):
     rule_config = empty_rule_config()
     contexts = []
-    ordinary_sources = iter(sources)
     original = None
     normalized = None
     invalid_list_location = None
-    after_ordinary = choose(bool(export_source) and (not rule_ids or "HC-REF005" in rule_ids), "normalized", "complete")
-    source = next(ordinary_sources, None)
-    agenda = (choose(source is None, after_ordinary, "ordinary"),)
+    for source in sources:
+        path, raw = source["path"], source["text"]
+        parsed = read_parsed_tree(raw, grammar_for_path(path))
+        progress = advance_parse(parsed, raw, path, rule_config)
+        match progress["ready"]:
+            case []:
+                return progress["value"]
+            case ready:
+                contexts.extend(ready)
+
+    first_stage = choose(bool(export_source) and (not rule_ids or "HC-REF005" in rule_ids), "normalized", "complete")
+    agenda = [first_stage]
     while agenda:
-        (stage,) = agenda
-        agenda = ()
+        stage = agenda.pop()
         match stage:
             case "complete":
                 initializer = export_inputs(original, normalized, invalid_list_location)
-                result = cross_parsed_declaration(contexts, declaration, initializer, rule_ids)
-                continue
-            case "ordinary":
-                path, raw = source["path"], source["text"]
-                grammar = grammar_for_path(path)
+                return cross_parsed_declaration(contexts, declaration, initializer, rule_ids)
             case "normalized":
                 path, raw = "exports.py", normalize_exports(export_source)
                 grammar = grammar_for_path(path)
             case _:
-                path, raw, grammar = original_path, export_source, original_grammar
+                path, raw, grammar = {"original": (original_path, export_source, original_grammar)}[stage]
 
         parsed = read_parsed_tree(raw, grammar)
         progress = advance_parse(parsed, raw, path, rule_config)
         result = progress["value"]
         for context in progress["ready"]:
             match stage:
-                case "ordinary":
-                    contexts.append(context)
-                    source = next(ordinary_sources, None)
-                    agenda = (choose(source is None, after_ordinary, "ordinary"),)
                 case "normalized":
                     normalized = context
                     advertised = _exported_names(normalized)
-                    agenda = ("complete",)
+                    agenda = ["complete"]
                     match advertised == set():
                         case True:
                             continue
@@ -392,10 +384,10 @@ def cross_declaration_from_sources(sources, declaration, export_source, rule_ids
                                         case True:
                                             original = assemble_context(normalized["root"], export_source, original_path, rule_config)
                                         case _:
-                                            agenda = ("original",)
+                                            agenda = ["original"]
                 case _:
                     original = context
-                    agenda = ("complete",)
+                    agenda = ["complete"]
     return result
 
 
@@ -579,24 +571,17 @@ def check_references_from_sources(sources, format_vocabulary):
     rule_config = empty_rule_config()
     contexts = []
     eligible = filter(lambda source: source["path"].endswith(_CODE_SUFFIXES), sources)
-    agenda = (next(eligible, None),)
-    while agenda:
-        (source,) = agenda
-        agenda = ()
-        match source:
-            case None:
-                raw_references = list(filter(lambda source: source["path"].endswith((".html", ".htm", ".css")), sources))
-                result = check_parsed_references(raw_references, contexts, format_vocabulary)
-                continue
-
+    for source in eligible:
         path, raw = source["path"], source["text"]
         parsed = read_parsed_tree(raw, grammar_for_path(path))
         progress = advance_parse(parsed, raw, path, rule_config)
-        result = progress["value"]
-        for context in progress["ready"]:
-            contexts.append(context)
-            agenda = (next(eligible, None),)
-    return result
+        match progress["ready"]:
+            case []:
+                return progress["value"]
+            case ready:
+                contexts.extend(ready)
+    raw_references = list(filter(lambda source: source["path"].endswith((".html", ".htm", ".css")), sources))
+    return check_parsed_references(raw_references, contexts, format_vocabulary)
 
 
 # inherits: hd=python/honest-check/honest-check.hd::check_parsed_references -> feature=specs/features/honest-check.feature::check_parsed_references resolves raw references using recovered route evidence -> test=python/honest-check/conformance/probe_check_parsed_references.py::probe_check_parsed_references
@@ -663,13 +648,6 @@ _DISPATCH_NODE = "dispatch:"
 def _referenced_names_in(ctx, fdef):
     identifiers = filter(lambda n: n.type == "identifier", walk(fdef))
     return set(n.text.decode("utf-8") for n in identifiers)
-
-
-def _module_level_assignments(ctx):
-    top = ctx["root"].named_children
-    statements = filter(lambda s: s.type == "expression_statement", top)
-    inner = map(lambda s: next(iter(s.named_children), None), statements)
-    return filter(lambda a: a is not None and a.type == "assignment", inner)
 
 
 def _dict_function_values(dict_node, names):
@@ -766,23 +744,52 @@ def check_roles_from_sources(sources, declaration):
     rule_config = empty_rule_config()
     contexts = []
     eligible = iter(sources)
-    agenda = (next(eligible, None),)
-    while agenda:
-        (source,) = agenda
-        agenda = ()
-        match source:
-            case None:
-                result = check_parsed_roles(contexts, declaration)
-                continue
-
+    for source in eligible:
         path, raw = source["path"], source["text"]
         parsed = read_parsed_tree(raw, grammar_for_path(path))
         progress = advance_parse(parsed, raw, path, rule_config)
-        result = progress["value"]
-        for context in progress["ready"]:
-            contexts.append(context)
-            agenda = (next(eligible, None),)
-    return result
+        match progress["ready"]:
+            case []:
+                return progress["value"]
+            case ready:
+                contexts.extend(ready)
+    return check_parsed_roles(contexts, declaration)
+
+
+# inherits: hd=python/honest-check/honest-check.hd::check_owned_roles -> feature=specs/features/honest-check.feature::check_owned_roles checks adopted and reached packages -> test=python/honest-check/conformance/probe_check_owned_roles.py::probe_check_owned_roles
+# hd: check_owned_roles
+def check_owned_roles(contexts):
+    entries = _role_entries(contexts)
+    roots, by_identity, card_roots = set(), {}, {}
+    for entry in entries:
+        ctx, function = entry["ctx"], entry["fdef"]
+        offset = function.start_byte
+        key = (ctx["role_source"]["source"], "function", offset)
+        by_identity[key] = entry
+        match ctx["role_cards"].get(offset):
+            case (owner, card):
+                card_id = (ctx["role_source"]["package"], owner, card["name"])
+                card_roots.setdefault(card_id, []).append(key)
+        match _has_role_decorator(ctx, function):
+            case True:
+                roots.add(key)
+    for definitions in card_roots.values():
+        match definitions:
+            case [key]:
+                roots.add(key)
+    reachable = _reachable(roots, _owned_role_graph(contexts, entries))
+    active = {
+        by_identity[key]["ctx"]["role_source"]["package"]
+        for key in reachable & by_identity.keys()
+    }
+    orphans = filter(
+        lambda row: row[0] not in reachable and row[1]["ctx"]["role_source"]["package"] in active,
+        by_identity.items(),
+    )
+    return [
+        diagnostic(entry["ctx"], "HC-R001", "error", "orphan function: no role, not reachable", entry["fdef"])
+        for _, entry in orphans
+    ]
 
 
 # inherits: hd=python/honest-check/honest-check.hd::check_parsed_roles -> feature=specs/features/honest-check.feature::check_parsed_roles reaches a recovered function through a cross-file dispatch table -> test=python/honest-check/conformance/probe_check_parsed_roles.py::probe_check_parsed_roles
@@ -794,6 +801,9 @@ def check_parsed_roles(contexts, declaration):
     function that references a module-scope dispatch dict by name reaches the
     function-name values that dict dispatches to, so a handler invoked only through
     the table is reached, not orphaned (§HC-R001, P16)."""
+    match declaration is None and all("role_source" in context for context in contexts):
+        case True:
+            return check_owned_roles(contexts)
     entries = _role_entries(contexts)
     roled = _roled_names(entries, declaration)
     return pick(len(roled) == 0, lambda: [], lambda: _emit_orphans(contexts, entries, roled))
@@ -866,23 +876,16 @@ def check_auth_from_sources(sources):
     rule_config = empty_rule_config()
     contexts = []
     eligible = filter(lambda source: source["path"].endswith(_CODE_SUFFIXES), sources)
-    agenda = (next(eligible, None),)
-    while agenda:
-        (source,) = agenda
-        agenda = ()
-        match source:
-            case None:
-                result = check_parsed_auth(contexts)
-                continue
-
+    for source in eligible:
         path, raw = source["path"], source["text"]
         parsed = read_parsed_tree(raw, grammar_for_path(path))
         progress = advance_parse(parsed, raw, path, rule_config)
-        result = progress["value"]
-        for context in progress["ready"]:
-            contexts.append(context)
-            agenda = (next(eligible, None),)
-    return result
+        match progress["ready"]:
+            case []:
+                return progress["value"]
+            case ready:
+                contexts.extend(ready)
+    return check_parsed_auth(contexts)
 
 
 # inherits: hd=python/honest-check/honest-check.hd::check_parsed_auth -> feature=specs/features/honest-check.feature::check_parsed_auth uses recovered provider and actor body evidence -> test=python/honest-check/conformance/probe_check_parsed_auth.py::probe_check_parsed_auth

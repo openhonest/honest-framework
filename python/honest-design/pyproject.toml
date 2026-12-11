@@ -18,3 +18,10 @@ packages = ["src/honest_design"]
 [tool.honest-check]
 conformance = "python"
 conformance-suite-version = "0"
+
+# Match existing sibling HD cards to their exact Python definitions for HC-R001.
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_design/side_policy.py"
+definition = "couples_on"
+owner = "honest-design-side-policy.hd::couples_on"

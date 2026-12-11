@@ -4,6 +4,7 @@
 
 from collections import Counter
 from itertools import compress
+from unittest.mock import patch
 
 from honest_check import crossing
 from honest_design import read_hd
@@ -89,4 +90,33 @@ def probe_cross_declaration_from_sources() -> list[str]:
             [f"{label}: expected {expected!r}, got {observed!r}"],
             [observed_counts != expected_counts],
         ))
+    return failures + _probe_initializer_preparation(empty_declaration)
+
+
+def _probe_initializer_preparation(declaration):
+    """Distinguish exact ordinary evidence, relabeling, and a fresh original parse."""
+    lf = b'class LocalError(Exception): pass\n__all__ = ["LocalError"]\n'
+    crlf = lf.replace(b"\n", b"\r\n")
+    empty = b"__all__ = []\n"
+    path = "pkg/__init__.py"
+    cases = (
+        ("exact intake", [{"path": path, "text": crlf}], crlf, [crlf, lf], path),
+        ("normalized reuse", [], lf, [lf], "__init__.py"),
+        ("original reparsed", [], crlf, [lf, crlf], "__init__.py"),
+        ("empty skips original", [], empty, [empty], None),
+    )
+    failures = []
+    for label, sources, exports, expected_reads, expected_path in cases:
+        with (
+            patch.object(crossing, "read_parsed_tree", wraps=crossing.read_parsed_tree) as reader,
+            patch.object(crossing, "cross_parsed_declaration", wraps=crossing.cross_parsed_declaration) as finish,
+        ):
+            crossing.cross_declaration_from_sources(sources, declaration, exports, ["HC-REF005"])
+        reads = [call.args[0] for call in reader.call_args_list]
+        contexts, _, initializer, _ = finish.call_args.args
+        original = initializer["original"]
+        original_record = None if original is None else (original["path"], original["source"])
+        expected = None if expected_path is None else (expected_path, exports)
+        if reads != expected_reads or original_record != expected or (sources and original is not contexts[0]):
+            failures.append(f"{label}: parser reads {reads!r}, original evidence {original_record!r}")
     return failures

@@ -57,3 +57,38 @@ owner = "honest-check-command.hd::resolve_declaration"
 source = "src/honest_check/boundary.py"
 definition = "_mapped_owners"
 owner = "honest-check-command.hd::_mapped_owners"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "role_source_path"
+owner = "honest-check-command.hd::role_source_path"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/orchestrate.py"
+definition = "_file_role_cards"
+owner = "honest-check-command.hd::_file_role_cards"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/orchestrate.py"
+definition = "_run_command"
+owner = "honest-check-command.hd::_run_command"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/orchestrate.py"
+definition = "run_check"
+owner = "honest-check-command.hd::run_check"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/orchestrate.py"
+definition = "main"
+owner = "honest-check-command.hd::main"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/cli.py"
+definition = "entry_point"
+owner = "honest-check-command.hd::entry_point"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "read_role_candidate"
+owner = "honest-check-command.hd::read_role_candidate"

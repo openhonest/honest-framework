@@ -551,9 +551,13 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     And the real external/__init__.py is supplied only through --exports, with worker.py as the sole ordinary source
     And the LF row uses initializer bytes b'class DirectError(Exception): pass\n__all__ = ["DirectError"]\nraise DirectError()\n'
     And the CRLF row uses initializer bytes b'class DirectError(Exception): pass\r\n__all__ = ["DirectError"]\r\nraise DirectError()\r\n'
+    And a second CRLF row includes the exact initializer in the ordinary source paths
     And the lone-CR row uses initializer bytes b'# comment\rclass DirectError(Exception): pass\r__all__=["DirectError"]\r'
     When _run_command is called
     Then in each row it returns a CliTerminalPlan with value "1", stderr_lines [], and exceptions [], and stderr is empty
+    And a separate CRLF original parse carries the exact initializer path
+    And a parser failure on the original bytes returns the same provider failure without a report
+    And an ordinary source already parsed at the exact initializer path supplies the original export evidence
     And in the LF and CRLF rows, stdout decodes as one JSON report whose diagnostics are exactly [{"file": "worker.py", "line": 1, "col": 1, "rule": "HC-REF005", "severity": "error", "message": "'combine' is declared with 1 parameters and defined with 2", "context": "def combine(left, right): return left + right", "fixable": false}]
     And in the lone-CR row, stdout decodes as one JSON report whose diagnostics contain exactly these two records, each once
     And one record has file equal to `worker.py`, line equal to `null`, col equal to `null`, rule equal to `HC-REF005`, severity equal to `error`, message equal to `the declaration names DirectError, which the code defines nowhere`, context equal to `""`, fixable equal to `false`
@@ -2033,3 +2037,63 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     Given a watch name nested in a pattern in a link
     When the checker decides whether the name is read
     Then it follows the parent of each wrapper to the syntax owner
+
+  # hd: python/honest-check/honest-check-command.hd::_whole_program
+  Scenario: CLI HC-R001 preserves ownership and resolves only linked cross-file edges
+    Given a roled CLI input and a disconnected package with no roles
+    Then the unadopted package contributes no orphan
+    And a duplicate function or table name in another owner cannot conceal an orphan in an adopted package
+    And a visible cross-package import resolves a recovered dispatch table
+    And an identical bare reference without an import or declared relationship cannot reach that table
+
+  # hd: python/honest-check/honest-check-command.hd::role_source_path
+  Scenario: role_source_path identifies the package and Python module
+    Given a source inside an admitted package
+    Then role_source_path produces its package identity and dotted module name without changing the diagnostic path
+
+  # hd: python/honest-check/honest-check-command.hd::_file_role_cards
+  Scenario: _file_role_cards preserves sibling and base root attribution
+    Given a sibling-owned source and another source using the package fallback
+    Then each card is attributed only to its selected definition
+
+  # hd: python/honest-check/honest-check.hd::_owned_bindings
+  Scenario: _owned_bindings preserves explicit module import identities
+    Given direct, aliased and relative module imports
+    Then their visible names resolve to their qualified targets
+
+  # hd: python/honest-check/honest-check.hd::_owned_role_graph
+  Scenario: _owned_role_graph names definitions and tables by module
+    Given colliding names and an explicit cross-owner binding
+    Then only the explicitly resolved binding supplies a cross-owner edge
+    And an explicit named callback to built-in map or filter reaches its definition
+    And a visible callback passed to a resolved consumer that calls its parameter reaches its definition
+    And a reachable table reaches its visible handler factory and lambda calls
+    And a name mentioned only in an import clause is a binding, which adds no table read
+    And calling a local bound read_or result reaches the declared fallback
+
+  # hd: python/honest-check/honest-check.hd::check_owned_roles
+  Scenario: check_owned_roles checks adopted and reached packages
+    Given an adopted owner with a reachable binding in another package and an unrelated owner
+    Then unreachable definitions are reported only within the adopted and reached packages
+
+  # hd: python/honest-check/honest-check-command.hd::read_role_candidate
+  Scenario: read_role_candidate distinguishes admitted and unavailable split evidence
+    Given a split-role candidate path
+    Then an intact regular file yields its native parser envelope
+    And a missing, symlinked or non-UTF-8 file yields an empty record
+
+  # hd: python/honest-check/honest-check.hd::cross_declaration_from_sources
+  Scenario: Checker source routes stop on the original provider failure
+    Given a parser provider failure for the first ordinary or normalized source
+    Then the route returns the original provider failure by identity
+    And it does not read the next ordinary source or request original initializer evidence
+
+  # hd: python/honest-check/honest-check.hd::exported_exception_names_from_sources
+  Scenario: Exception export traversal parses eligible sources once before completion
+    Given an advertised exception alias in a CRLF initializer and a supplied Python binding
+    And a non-Python source between the initializer and binding
+    Then the parser reads normalized initializer bytes, original bytes and the Python binding in order
+    And completion resolves the alias once without reparsing any source
+    And an empty advertisement needs only the normalized initializer parse
+    And an exact LF initializer needs no second parse
+    And a byte-identical non-initializer uses its own parser label

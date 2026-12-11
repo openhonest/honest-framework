@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import tomllib
+from itertools import takewhile
 from pathlib import Path
 
 from honest_design import read_hd
@@ -179,55 +180,85 @@ def _nearest_declaration_path(path):
     return next(filter(Path.is_file, candidates), None)
 
 
+# inherits: hd=python/honest-check/honest-check-command.hd::role_source_path -> feature=specs/features/honest-check.feature::role_source_path identifies the package and Python module -> test=python/honest-check/conformance/probe_role_source_path.py::probe_role_source_path
+# hd: role_source_path
+def role_source_path(path):
+    source = Path(path).resolve()
+    declaration = _nearest_declaration_path(source)
+    parents = tuple(takewhile(lambda parent: (parent / "__init__.py").is_file(), source.parents))
+    package = next(reversed(parents), source.parent)
+    anchor = pick(bool(parents), lambda: package.parent, lambda: package)
+    root = pick(declaration is None, lambda: package, lambda: declaration.parent)
+    module_root = pick(declaration is None, lambda: anchor, lambda: declaration.parent)
+    relative = source.relative_to(module_root).with_suffix("")
+    parts = relative.parts
+    match parts:
+        case ("src", *module):
+            parts = module
+    match parts:
+        case (*module, "__init__"):
+            parts = module
+    return {"package": str(root), "module": ".".join(parts), "source": str(source)}
+
+
+# inherits: hd=python/honest-check/honest-check-command.hd::read_role_candidate -> feature=specs/features/honest-check.feature::read_role_candidate distinguishes admitted and unavailable split evidence -> test=python/honest-check/conformance/probe_read_role_candidate.py::probe_read_role_candidate
+# hd: read_role_candidate
+def read_role_candidate(path):
+    candidate = Path(path)
+    try:
+        parsed = pick(
+            not candidate.is_symlink() and candidate.is_file(),
+            lambda: read_hd(candidate.read_text(encoding="utf-8")),
+            dict,
+        )
+    except (OSError, UnicodeDecodeError):
+        return {}
+    return parsed
+
+
 # hd: read_package_evidence
 def read_package_evidence(path):
     """Read the nearest package's legacy declaration or its split-role evidence."""
     source = Path(path).resolve()
     nearest = _nearest_declaration_path(source)
-    for hd_path in choose(nearest is None, (), (nearest,)):
-        root = hd_path.parent
-        siblings = sorted(
-            filter(lambda candidate: candidate != hd_path, root.glob("honest-*.hd"))
-        )
-        for legacy_path in choose(bool(siblings), (), (hd_path,)):
-            try:
-                parsed = read_declaration(str(legacy_path))
-            except (OSError, UnicodeDecodeError):
-                return None
-            return choose(hasattr(parsed, "keys"), parsed, None)
-
-        declarations = {}
-        for candidate in (hd_path, *siblings):
-            try:
-                parsed = pick(
-                    not candidate.is_symlink() and candidate.is_file(),
-                    lambda: read_hd(candidate.read_text(encoding="utf-8")),
-                    dict,
-                )
-            except (OSError, UnicodeDecodeError):
-                continue
-            modules = pick("ok" in parsed, lambda: parsed["ok"]["modules"], tuple)
-            single_module = choose(len(modules) == 1, modules, ())
-            for module in filter(lambda module: module["name"] == candidate.stem, single_module):
-                declarations[candidate.name] = module
-
-        metadata_path = root / "pyproject.toml"
+    match nearest:
+        case None:
+            return None
+    hd_path = nearest
+    root = hd_path.parent
+    siblings = sorted(
+        filter(lambda candidate: candidate != hd_path, root.glob("honest-*.hd"))
+    )
+    for legacy_path in choose(bool(siblings), (), (hd_path,)):
         try:
-            metadata = pick(
-                not metadata_path.is_symlink() and metadata_path.is_file(),
-                lambda: tomllib.loads(metadata_path.read_bytes().decode("utf-8")),
-                dict,
-            )
-        except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
-            metadata = {}
+            return _base_declaration(legacy_path)
+        except (OSError, UnicodeDecodeError):
+            return None
 
-        return {
-            "source_path": source.relative_to(root).as_posix(),
-            "primary": declarations.pop(hd_path.name, None),
-            "siblings": declarations,
-            "metadata": metadata,
-        }
-    return None
+    declarations = {}
+    for candidate in (hd_path, *siblings):
+        parsed = read_role_candidate(candidate)
+        modules = pick("ok" in parsed, lambda: parsed["ok"]["modules"], tuple)
+        single_module = choose(len(modules) == 1, modules, ())
+        for module in filter(lambda module: module["name"] == candidate.stem, single_module):
+            declarations[candidate.name] = module
+
+    metadata_path = root / "pyproject.toml"
+    try:
+        metadata = pick(
+            not metadata_path.is_symlink() and metadata_path.is_file(),
+            lambda: tomllib.loads(metadata_path.read_bytes().decode("utf-8")),
+            dict,
+        )
+    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
+        metadata = {}
+
+    return {
+        "source_path": source.relative_to(root).as_posix(),
+        "primary": declarations.pop(hd_path.name, None),
+        "siblings": declarations,
+        "metadata": metadata,
+    }
 
 
 _OWNERSHIP_LINE = re.compile(r"^# Ownership: this declaration owns (\S+)(.*)$")
@@ -324,14 +355,22 @@ def _resolve_in_package(node, base):
     owns = lambda hc: hc[1]["kind"] == "file" and (root / hc[1]["path"]).resolve() == node
     owners = list(map(lambda hc: hc[0], filter(owns, claims)))
     broken = list(filter(lambda hc: hc[1]["kind"] == "malformed" and hc[0] != base, claims))
-    only_sibling = len(owners) == 1 and owners[0] != base
-    # Metadata may contradict an explicit sibling claim.
-    disagree = only_sibling and any(map(lambda name: name != owners[0].name, _mapped_owners(base, node)))
+    sibling, disagree = None, False
+    match owners:
+        case [owner]:
+            match owner != base:
+                case True:
+                    sibling = owner
+                    disagree = any(map(lambda name: name != owner.name, _mapped_owners(base, node)))
+    def malformed_fault():
+        path, claim = next(iter(broken))
+        return {"declaration": None, "fault": f"{path.name} has a malformed Ownership line: {claim['reason']}"}
+
     rows = [
-        (disagree, lambda: {"declaration": None, "fault": f"Ownership names {owners[0].name} but a pyproject role-owners row names another declaration for this file"}),
-        (len(broken) > 0, lambda: {"declaration": None, "fault": f"{broken[0][0].name} has a malformed Ownership line: {broken[0][1]['reason']}"}),
+        (disagree, lambda: {"declaration": None, "fault": f"Ownership names {sibling.name} but a pyproject role-owners row names another declaration for this file"}),
+        (bool(broken), malformed_fault),
         (len(owners) > 1, lambda: {"declaration": None, "fault": "conflicting declarations own this file: " + ", ".join(map(lambda hd: hd.name, owners))}),
-        (only_sibling, lambda: read_owner(owners[0])),
+        (sibling is not None, lambda: read_owner(sibling)),
     ]
     # An unclaimed or primary-owned source uses the package evidence.
     return _first_hit(rows, lambda: {"declaration": read_package_evidence(node), "fault": None})()
@@ -377,6 +416,7 @@ def read_format_manifest(path):
     malformed-manifest catch lives here, at the reader door, not in an interior helper:
     a boundary is the one place an exception from the outside world is caught (P08)."""
     try:
-        return pick(path == "", lambda: None, lambda: _load_json(path))
+        manifest = pick(path == "", lambda: None, lambda: _load_json(path))
     except ValueError:
-        return None
+        manifest = None
+    return manifest

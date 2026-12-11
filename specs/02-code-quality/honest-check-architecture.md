@@ -1571,6 +1571,8 @@ Two carve-outs draw the line between a door that touches the world and a door do
 
 The residue test is decided from the source, like `is_async` and `code_returns_nothing`: with the declared I/O call and the single return or handoff removed, a clean door has nothing left but the names flowing through and at most a format encode or decode, while a transforming door has the comprehension, the record it assembles, or the representation it renders. A function the declaration does not name is skipped, as in the rules above.
 
+Checker source routes consume a source or pending stage before processing it. One source cannot be replayed because a continuation is absent. A parser failure returns its provider envelope and leaves subsequent sources untouched. Staged initializer routes recognize completion and original-input stages explicitly, and reject an internal step outside their declared vocabulary. Exception export completion ends the stage loop before calculating the answer, so no completed source can re-enter the binding stage.
+
 #### HC-R001 — Orphan function (no role, not reachable from any role)
 
 Every function in source must have exactly one of the declared roles — `@link`, `@recognizer`, `@boundary`, `@helper` — or must be reachable by static call analysis from a function that does. Auto-generation exercises all roled functions through vocabulary enumeration; helpers are exercised transitively via call graphs. A function with no role and no reachable-from-roled caller is an orphan — auto-generation does not reach it, so it has no test coverage, so the code is dishonest.
@@ -1590,6 +1592,12 @@ FUNCTION check_HC_R001(source_tree):
             f"tests will be generated for it. Declare a role with @link, "
             f"@recognizer, @boundary, or @helper — or remove the function.")
 ```
+
+**CLI whole-program ownership.** Base-mode CLI checking carries each parsed source's package root and resolved declaration evidence into this rule. Resolve sibling ownership and fallback to the base declaration as for per-file checks. Exact definition ownership supplies roots only for the selected definition, and a rejected claim supplies no declaration root. A decorator activates its own package, and a static edge that reaches a function in another package brings that package into the connected scope. A disconnected package with no roots does not become adopted because a different package has a root.
+
+Key each function by its source module and definition location. Key dispatch tables by their source module and binding. Local definitions and dispatch tables resolve within their binding scope. Unambiguous same-package recovered P16 references may resolve to a sibling module. A cross-package edge requires a visible Python import binding or an explicit relationship in the caller's owning declaration. Unrelated equal names do not qualify an edge, including colliding dictionaries in different modules. A statically bound function argument to Python's built-in map or filter is a call edge. A named fallback returned by the Checker's read_or is an edge when the result is called directly or through a unique local assignment. A visible function passed positionally to a resolved function is a callback edge when that callee directly calls the corresponding parameter. The reachable bindings of a literal dispatch dictionary include direct calls in its value expressions, including calls in a lambda body or a handler factory. Report unreachable definitions in the active package scope in the existing input order.
+
+Direct low-level calls to `check_parsed_roles` and `_dispatch_tables` without file ownership retain their bare-name contract, including unioning dictionary targets in that mode. No owner information is read from source comments, and whole-program checking does not parse a file a second time to determine reachability.
 
 **Role semantics:**
 

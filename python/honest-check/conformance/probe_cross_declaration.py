@@ -197,6 +197,14 @@ _CASES = [
         "must_be_empty": False,
     },
     {
+        "desc": "HC-R004: fallthrough may return host nothing while the card promises int",
+        "hd": _HD_R004,
+        "source": b"def find(x):\n    pass\n",
+        "export": b"",
+        "rule": "HC-R004",
+        "must_be_empty": False,
+    },
+    {
         "desc": "HC-R004 clean: Absent explicitly permits a host None return",
         "hd": _HD_R004.replace("-> int note", "-> int | Absent note"),
         "source": b"def find(x):\n    return None\n",

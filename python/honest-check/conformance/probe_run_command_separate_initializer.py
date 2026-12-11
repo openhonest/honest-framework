@@ -6,8 +6,11 @@ from io import StringIO
 from json import JSONDecodeError, loads
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+from honest_check import orchestrate
 from honest_check.orchestrate import _run_command
+from honest_parse import parse
 
 
 def probe_run_command_separate_initializer() -> list[str]:
@@ -39,6 +42,7 @@ def probe_run_command_separate_initializer() -> list[str]:
     cases = [
         ("LF", b'class DirectError(Exception): pass\n__all__ = ["DirectError"]\nraise DirectError()\n', [arity]),
         ("CRLF", b'class DirectError(Exception): pass\r\n__all__ = ["DirectError"]\r\nraise DirectError()\r\n', [arity]),
+        ("already parsed CRLF", b'class DirectError(Exception): pass\r\n__all__ = ["DirectError"]\r\nraise DirectError()\r\n', [arity]),
         ("lone CR", b'# comment\rclass DirectError(Exception): pass\r__all__=["DirectError"]\r', [missing, arity]),
     ]
     failures = []
@@ -53,9 +57,36 @@ def probe_run_command_separate_initializer() -> list[str]:
             )
             Path("external").mkdir()
             Path("external/__init__.py").write_bytes(initializer)
+            command = ["external/__init__.py", *argv] if label == "already parsed CRLF" else argv
             stdout, stderr = StringIO(), StringIO()
-            with redirect_stdout(stdout), redirect_stderr(stderr):
-                plan = _run_command(argv=argv, recipient="direct")
+            with (
+                redirect_stdout(stdout), redirect_stderr(stderr),
+                patch.object(orchestrate, "advance_parse", wraps=orchestrate.advance_parse) as parser_progress,
+                patch.object(orchestrate, "export_inputs", wraps=orchestrate.export_inputs) as export_evidence,
+            ):
+                plan = _run_command(argv=command, recipient="direct")
+            if label == "already parsed CRLF":
+                original = export_evidence.call_args.args[0]
+                if original is None or original["source"] != initializer:
+                    failures.append("the CLI dropped the exact already parsed initializer")
+            if label == "CRLF":
+                original_reads = [item.args[2] for item in parser_progress.call_args_list if item.args[1] == initializer]
+                if original_reads != ["external/__init__.py"]:
+                    failures.append(f"CRLF input used the wrong parser label: {original_reads!r}")
+                failure = parse(b"", "unavailable-fixture-grammar")
+                normal_reader = orchestrate.read_parsed_tree
+
+                def provider(raw, grammar):
+                    return failure if raw == initializer else normal_reader(raw, grammar)
+
+                fault_output = StringIO()
+                with (
+                    redirect_stdout(fault_output), redirect_stderr(StringIO()),
+                    patch.object(orchestrate, "read_parsed_tree", side_effect=provider),
+                ):
+                    fault_plan = _run_command(argv=argv, recipient="direct")
+                if fault_plan["value"]["parse_failure"] is not failure or fault_output.getvalue():
+                    failures.append(f"CRLF provider fault was not forwarded unchanged: {fault_plan!r}")
 
         try:  # honest: ignore HC-P002: capture invalid output at the CLI boundary
             diagnostics = sorted(loads(stdout.getvalue())["diagnostics"], key=lambda item: item["line"] or 0)

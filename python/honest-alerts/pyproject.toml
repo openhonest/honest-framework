@@ -18,3 +18,45 @@ packages = ["src/honest_alerts"]
 [tool.honest-check]
 conformance = "python"
 conformance-suite-version = "0"
+
+# Match existing sibling HD cards to their exact Python definitions for HC-R001.
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "advance"
+owner = "honest-alerts-pure.hd::advance"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "terminated_session"
+owner = "honest-alerts-pure.hd::terminated_session"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "terminated_actor"
+owner = "honest-alerts-pure.hd::terminated_actor"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "terminated_broadcast"
+owner = "honest-alerts-pure.hd::terminated_broadcast"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "event_at_or_after"
+owner = "honest-alerts-pure.hd::event_at_or_after"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "is_terminated"
+owner = "honest-alerts-pure.hd::is_terminated"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "mailbox"
+owner = "honest-alerts-pure.hd::mailbox"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/faults.py"
+definition = "alert_tables_schema"
+owner = "honest-alerts-pure.hd::alert_tables_schema"

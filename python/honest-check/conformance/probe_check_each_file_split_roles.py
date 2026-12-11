@@ -156,6 +156,8 @@ def _probe_literal_split_package() -> list[str]:
             findings = _check_each_file([_prepared_file(context, primary, siblings, rows)])
         if label == "recovered Python" and observed_check.call_args.args[1] != {}:
             failures.append("a damaged Python definition was assigned a role before the syntax gate")
+        if label == "non-Python split evidence" and observed_check.call_args.args[1] is not primary:
+            failures.append("a non-Python source did not receive its original primary declaration")
         observed = [
             (finding["rule_id"], finding["severity"], finding["source_location"], finding["message"])
             for finding in filter(lambda item: item["rule_id"] in ("HC-P002", "HC-SYN"), findings)
@@ -163,6 +165,11 @@ def _probe_literal_split_package() -> list[str]:
         match observed != expected:
             case True:
                 failures.append(f"{label}: expected {expected!r}, got {observed!r}")
+    prepared = _prepared_file({**python, "role_cards": {}}, primary, siblings, rows)
+    with patch.object(orchestrate, "check_source", wraps=orchestrate.check_source) as observed_check:
+        _check_each_file([prepared])
+    if observed_check.call_args.args[1] != {}:
+        failures.append("an explicitly empty prepared role map was replaced by rediscovered evidence")
     return failures
 
 

@@ -9,6 +9,7 @@ from ._util import pick, read_or
 from .boundary import (
     discover_declaration,
     resolve_declaration,
+    role_source_path,
     discover_files,
     load_config,
     load_project_config,
@@ -113,26 +114,22 @@ def startup_terminal_policy(result, on_error):
 def _run_startup(paths, severity, on_error):
     rule_config = resolve_rule_config(load_config())
     findings = []
-    agenda = (0,)
-    while agenda:
-        (index,) = agenda
-        match index == len(paths):
-            case True:
-                result = {
-                    "all": findings,
-                    "blocking": blocking_findings(findings, severity_rank(severity)),
-                }
-                break
-
-        path = paths[index]
+    for path in paths:
         source = read_source(path)
         parsed = read_parsed_tree(source, grammar_for_path(path))
         progress = advance_parse(parsed, source, path, rule_config)
         result = progress["value"]
-        agenda = ()
-        for context in progress["ready"]:
-            findings.extend(check_source(context, None))
-            agenda = (index + 1,)
+        match progress["ready"]:
+            case []:
+                break
+            case ready:
+                for context in ready:
+                    findings.extend(check_source(context, None))
+    else:
+        result = {
+            "all": findings,
+            "blocking": blocking_findings(findings, severity_rank(severity)),
+        }
 
     plan = startup_terminal_policy(result, on_error)
     for text in plan["stderr_lines"]:
@@ -173,70 +170,83 @@ def _check_each_file(files):
         context = item["context"]
         evidence = item["declaration"]
         match evidence:
-            case {"source_path": source_path, "primary": primary, "siblings": siblings, "metadata": metadata}:
-                pass
-            case _:
-                out.extend(check_source(context, evidence))
-                continue
-        match context["path"].endswith(".py"):
-            case False:
-                out.extend(check_source(context, primary))
-                continue
-
-        claims = {}
-        owner_uses = {}
-        match metadata:
-            case {"tool": {"honest-check": {"role-owners": list() as rows}}}:
-                for row in rows:
-                    # Count identifiable claims even when the rest of the row is invalid.
-                    match row:
-                        case {"source": str() as source, "definition": str() as name}:
-                            claims.setdefault((source, name), []).append(row)
-                    match row:
-                        case {"owner": str() as owner}:
-                            owner_uses.setdefault(owner, []).append(row)
-
-        definitions = {}
-        for entry in _role_entries([context]):
-            definitions.setdefault(entry["name"], []).append(entry["fdef"])
-
-        roles: dict[int, str] = {}
-        for name, candidates in definitions.items():
-            match candidates:
-                case [node]:
-                    match node.has_error or node.is_missing:
-                        case True:
-                            continue
-                case _:
-                    continue
-            match claims.get((source_path, name)):
-                case None:
-                    declaration = primary
-                case [{"source": source, "definition": _, "owner": str() as owner, **extra}]:
-                    basename, separator, card_name = owner.partition("::")
-                    canonical_source = (
-                        source.endswith(".py") and "\\" not in source
-                        and all(part not in ("", ".", "..") for part in source.split("/"))
-                        and not PureWindowsPath(source).drive
-                    )
-                    valid_claim = (
-                        not extra and canonical_source and bool(separator)
-                        and card_name == name and len(owner_uses[owner]) == 1
-                    )
-                    match valid_claim:
-                        case False:
-                            continue
-                    declaration = siblings.get(basename)
-                case _:
-                    continue
-            match declaration:
-                case {"functions": cards}:
-                    matching = list(filter(lambda card: card["name"] == name, cards))
-                    match matching:
-                        case [card]:
-                            roles[node.start_byte] = card["role"]
-        out.extend(check_source(context, roles))
+            case {"primary": primary, "metadata": _}:
+                match context["path"].endswith(".py"):
+                    case True:
+                        cards = pick(
+                            "role_cards" in context, lambda: context["role_cards"],
+                            lambda: _file_role_cards(context, evidence),
+                        )
+                        evidence = {offset: card["role"] for offset, (_, card) in cards.items()}
+                    case _:
+                        evidence = primary
+        out.extend(check_source(context, evidence))
     return out
+
+
+# inherits: hd=python/honest-check/honest-check-command.hd::_file_role_cards -> feature=specs/features/honest-check.feature::_file_role_cards preserves sibling and base root attribution -> test=python/honest-check/conformance/probe_file_role_cards.py::probe_file_role_cards
+# hd: _file_role_cards
+def _file_role_cards(context, evidence):
+    match evidence:
+        case {"source_path": source_path, "primary": primary, "siblings": siblings, "metadata": metadata}:
+            pass
+        case _:
+            source_path, primary, siblings, metadata = context["path"], evidence, {}, {}
+
+    claims = {}
+    owner_uses = {}
+    match metadata:
+        case {"tool": {"honest-check": {"role-owners": list() as rows}}}:
+            for row in rows:
+                # Count identifiable claims even when the rest of the row is invalid.
+                match row:
+                    case {"source": str() as source, "definition": str() as name}:
+                        claims.setdefault((source, name), []).append(row)
+                match row:
+                    case {"owner": str() as owner}:
+                        owner_uses.setdefault(owner, []).append(row)
+
+    definitions = {}
+    for entry in _role_entries([context]):
+        definitions.setdefault(entry["name"], []).append(entry["fdef"])
+
+    cards = {}
+    for name, candidates in definitions.items():
+        match candidates:
+            case [node]:
+                match node.has_error or node.is_missing:
+                    case True:
+                        continue
+            case _:
+                continue
+        match claims.get((source_path, name)):
+            case None:
+                declaration = primary
+            case [{"source": source, "definition": _, "owner": str() as owner, **extra}]:
+                basename, separator, card_name = owner.partition("::")
+                canonical_source = (
+                    source.endswith(".py") and "\\" not in source
+                    and all(part not in ("", ".", "..") for part in source.split("/"))
+                    and not PureWindowsPath(source).drive
+                )
+                valid_claim = (
+                    not extra and canonical_source and bool(separator)
+                    and card_name == name and len(owner_uses[owner]) == 1
+                )
+                match valid_claim:
+                    case False:
+                        continue
+                declaration = siblings.get(basename)
+            case _:
+                continue
+        match declaration:
+            case {"name": owner_name, "functions": declared}:
+                matching = list(filter(lambda card: card["name"] == name, declared))
+                match matching:
+                    case [card]:
+                        cards[node.start_byte] = (owner_name, card)
+    return cards
+
 
 
 # inherits: hd=python/honest-check/honest-check-command.hd::_whole_program -> feature=specs/features/honest-check.feature::_whole_program -> test=python/honest-check/conformance/probe__whole_program.py::probe__whole_program
@@ -308,8 +318,8 @@ def _discovery_fault(path, reason):
 def _run_command(argv, recipient):
     args = parse_args(argv)
     project = resolve_project_config(load_project_config())
-    files = discover_files(args["paths"], project["exclude"])
-    agenda = ("ordinary",)
+    files = iter(discover_files(args["paths"], project["exclude"]))
+    agenda = ["ordinary"]
     declaration = None
     match args["declaration"]:
         case "":
@@ -319,7 +329,7 @@ def _run_command(argv, recipient):
             match declaration:
                 case str() as reason:
                     result = read_fault(reason)
-                    agenda = ()
+                    agenda = []
                 case _:
                     rule_config = empty_rule_config()
 
@@ -333,17 +343,17 @@ def _run_command(argv, recipient):
     export_selected = (not rule_ids or "HC-REF005" in rule_ids) and "HC-REF005" not in args["exclude_rules"]
 
     while agenda:
-        (stage,) = agenda
+        stage = agenda.pop()
         match stage:
             case "ordinary":
-                match len(contexts) == len(files):
+                path = next(files, None)
+                match path is None:
                     case True:
-                        agenda = ("complete",)
+                        agenda = ["complete"]
                         match declaration is not None and bool(export_path) and export_selected:
                             case True:
-                                agenda = ("normalized exports",)
+                                agenda = ["normalized exports"]
                         continue
-                path = files[len(contexts)]
                 source = read_source(path)
                 grammar = grammar_for_path(path)
                 reused = None
@@ -353,7 +363,7 @@ def _run_command(argv, recipient):
                 export_source = pick(existing is None, lambda: read_source(export_path), lambda: existing["source"])
                 match export_source:
                     case b"":
-                        agenda = ("complete",)
+                        agenda = ["complete"]
                         continue
                 path = "exports.py"
                 source = normalize_exports(export_source)
@@ -375,27 +385,32 @@ def _run_command(argv, recipient):
                 grammar = export_grammar
                 reused = None
             case _:
-                match declaration:
+                match {"complete": declaration}[stage]:
                     case None:
                         chosen = [resolve_declaration(ctx["path"]) for ctx in contexts]
                         faulted = list(filter(lambda row: row[1]["fault"] is not None, zip(contexts, chosen)))
                         match faulted:
                             case [(first_context, first_choice), *_]:
                                 result = _discovery_fault(first_context["path"], first_choice["fault"])
-                                agenda = ()
-                                continue
-                        prepared = [file_check(ctx, choice["declaration"]) for ctx, choice in zip(contexts, chosen)]
+                                break
+                        prepared = [
+                            file_check({
+                                **ctx,
+                                "role_source": role_source_path(ctx["path"]),
+                                "role_cards": _file_role_cards(ctx, choice["declaration"]),
+                            }, choice["declaration"])
+                            for ctx, choice in zip(contexts, chosen)
+                        ]
                         manifest_path = project["format_manifest"]
                         manifest = pick(bool(manifest_path), lambda: read_format_manifest(manifest_path), lambda: None)
-                        diagnostics = _check_each_file(prepared) + _whole_program(sources, contexts, manifest)
+                        diagnostics = _check_each_file(prepared) + _whole_program(sources, [item["context"] for item in prepared], manifest)
                     case _:
                         initializer = export_inputs(original, normalized, invalid_list_location)
                         diagnostics = cross_parsed_declaration(contexts, declaration, initializer, rule_ids)
                 report = prepare_report(diagnostics, args, project["adoption"])
                 write_report(read_or(_BY_FORMAT, args["format"], format_human)(report))
                 result = resolve_exit_code(report)
-                agenda = ()
-                continue
+                break
 
         match reused:
             case None:
@@ -406,16 +421,15 @@ def _run_command(argv, recipient):
             case _:
                 ready = (assemble_context(reused, source, path, rule_config),)
 
-        agenda = ()
         for context in ready:
             match stage:
                 case "ordinary":
                     sources.append(pair_source(path, source))
                     contexts.append(context)
-                    agenda = ("ordinary",)
+                    agenda = ["ordinary"]
                 case "normalized exports":
                     normalized = context
-                    agenda = ("complete",)
+                    agenda = ["complete"]
                     advertised = _exported_names(normalized)
                     match advertised is None, bool(advertised):
                         case True, _:
@@ -423,14 +437,14 @@ def _run_command(argv, recipient):
                         case False, True:
                             match python_context, export_source == source:
                                 case None, False:
-                                    agenda = ("original exports",)
+                                    agenda = ["original exports"]
                                 case None, True:
                                     original = assemble_context(context["root"], export_source, export_path, rule_config)
                                 case _:
                                     original = python_context
                 case _:
-                    original = context
-                    agenda = ("complete",)
+                    original = {"original exports": context}[stage]
+                    agenda = ["complete"]
 
     plan = cli_terminal_policy(result, recipient)
     for message in plan["stderr_lines"]:
