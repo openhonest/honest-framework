@@ -677,7 +677,7 @@ Persist uses declared schemas and typed values. Query construction is pure. Exec
 
 ### honest.fault: Error Flow
 
-Faults propagate as returned data through a chain. A fault has the canonical `fault` discriminator and the required fields `code`, `message`, `category`, `results`, and `detail`. The human-readable message and structured detail describe the same facts. Each field is explicit. At the HTTP boundary the adapter maps fault data to the applicable error response, including HTTP 400 or 422 for client faults where appropriate. Successful data proceeds normally. See [Type §13.2](../02-code-quality/honest-type-architecture.md).
+Faults propagate as returned data through a chain. A fault has the reserved `is_err` discriminator, always true, and the required fields `code`, `message`, `category`, `results`, and `detail`. The human-readable message and structured detail describe the same facts. Each field is explicit. At the HTTP boundary the adapter maps fault data to the applicable error response, including HTTP 400 or 422 for client faults where appropriate. Successful data proceeds normally. See [Type §13.2](../02-code-quality/honest-type-architecture.md).
 
 ### honest.chain: Function Composition
 
