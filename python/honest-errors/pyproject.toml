@@ -3,10 +3,7 @@ name = "honest-errors"
 version = "0.1.0"
 description = "The error-policy leaf: one canonical report, behavior as a pure function of environment, a pure throttle. No I/O."
 requires-python = ">=3.11"
-dependencies = ["honest-type"]
-
-[tool.uv.sources]
-honest-type = { workspace = true }
+dependencies = []
 
 [build-system]
 requires = ["hatchling"]

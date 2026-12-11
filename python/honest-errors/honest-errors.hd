@@ -1,38 +1,17 @@
-# honest-errors declared in .hd — the error-cadence module (honest-errors-architecture.md v0.2).
-# A host error hook catches a raw failure (a browser JavaScript error object, or a server Python
-# exception) and calls the `capture` door with that raw payload, the source it came from, the
-# environment and timestamp the boundary already knows, a cadence the caller declares as data, and
-# `now`. honest-errors normalizes the payload to one canonical ExceptionReport, enacts the declared
-# cadence against its OWN persisted CadenceState, and returns one CaptureResult carrying the report,
-# the caller's response, and the display actions due now. honest-errors never logs and never sends:
-# honest-observe records the report from the result, honest-alerts delivers from the actions, and
-# honest-errors depends on neither. It reads no clock and no environment — environment, timestamp
-# and now are arguments (§1.5). It never raises; a failure comes back as a returned Fault (§6).
+# Shipped error normalization and cadence calculations (§§2–5).
+# The host capture chain and durable state integration remain planned (§§5–6).
 
 module honest-errors
 
   layer domain
 
-  note "normalizes a raw browser or server failure into one canonical ExceptionReport and enacts the caller's declared cadence against its own persisted state, returning one CaptureResult of report, response and the display actions due now"
+  note "normalizes raw browser and server failures and computes the next cadence state and due actions from explicit inputs"
+  note "Planned integration (§§5–6): a host error hook calls capture, which delegates to handle_failure. The orchestrator uses the honest-type §12 executor to short-circuit on faults. It loads the owned cadence state before advancing it and is the sole writer of the next state through durable persistence. Neither the capture chain nor the persistence boundary ships in this package today."
 
-  # ----------------------------------------------------------------------------------------
-  # Step 1. The world, kept thin. honest-errors touches exactly one outside thing: honest-persist,
-  # which holds its CadenceState between calls. The host that calls `capture` is represented by the
-  # `entry` at the foot of the file, not by an input (a caller is not a resource the module reads).
-  # The clock and the environment are NOT here: now, timestamp and environment arrive as arguments.
-  # honest-observe and honest-alerts are CONSUMERS of the returned CaptureResult, not dependencies.
-  # ----------------------------------------------------------------------------------------
+  inputs = {}
+  outputs = {}
 
-  inputs  = { "honest-persist" : "the module's own persisted CadenceState, read at the start of a capture to load the cadence state as it stood after the previous call (§5)" }
-  outputs = { "honest-persist" : "the module's own CadenceState, written at the end of a capture so a held or scheduled display survives a restart; the orchestrator is the single writer (§5)" }
-
-  # ----------------------------------------------------------------------------------------
-  # The foreign failure shapes. honest-errors does not own these: a browser decides what fields a
-  # JavaScript error object carries, and CPython decides what fields an exception carries. They are
-  # the world arriving, which is why `capture` is a real door and not a pure leaf. honest-errors
-  # receives one of these per failure and reads it; it never constructs one.
-  # ----------------------------------------------------------------------------------------
-
+  # Foreign payloads arrive as data from the host.
   type JSErrorPayload = foreign "browser" note "one raw browser JavaScript error object, the value a host's window.onerror (or equivalent) hands honest-errors' capture door (§2). A browser owns the shape, so it is foreign: honest-errors reads the keys classify_js_payload needs — message, source, lineno, colno, stack, url, user_agent, timestamp and a context dict (§2) — and never defines them. A required key missing from it is what classify_js_payload returns a malformed_payload Fault for (§3)."
 
   type PythonExceptionPayload = foreign "cpython" note "one raw server Python exception payload, the value a host's HTTP-framework error handler or @catch_at_boundary hands the capture door (§2). CPython owns the shape, so it is foreign: honest-errors reads the keys classify_py_payload needs — exception_type, message, tb_file, tb_line, tb_function, traceback and a context dict (§2) — and never defines them. A required key missing from it is what classify_py_payload returns a malformed_payload Fault for (§3)."
@@ -190,7 +169,7 @@ module honest-errors
 
   type CadenceState = {
     live: list<LiveDisplay>
-  } note "honest-errors' own state, the whole set of displays currently live or scheduled (§5). live is the list of LiveDisplay entries. It is loaded by load_cadence_state at the start of a capture and written by store_cadence_state at the end, persisted so a held or scheduled display survives a restart. Exactly one function mutates it: the handle_failure orchestrator, applying the next state the pure advance_cadence composition returns (§5, the single-mutator law)."
+  } note "honest-errors' own state, the whole set of displays currently live or scheduled (§5). live is the list of LiveDisplay entries. The pure core receives and returns it as data. Planned capture integration loads it at entry and persists the next value so displays survive a restart. Exactly one function mutates it: the handle_failure orchestrator, applying the next state the pure advance_cadence composition returns (§5, the single-mutator law)."
 
   type DisplayAction = {
     key:    DedupKey
@@ -218,17 +197,6 @@ module honest-errors
   dispatch normalize_by_source = { "js" -> classify_js_payload, "py" -> classify_py_payload } note "picks the normalizer by the source word the host passed (§3, §6): 'js' for a browser JavaScript error, 'py' for a server Python exception. The two normalizers are exactly these; a source matching neither key is the miss normalize returns an unknown_source Fault for (§6). Editing or adding a normalizer is editing this table, never control flow."
 
   dispatch presets = { "silent" -> preset_silent, "acknowledge" -> preset_acknowledge, "report_back" -> preset_report_back, "notify" -> preset_notify } note "resolves a preset name to its Cadence by table lookup (§4.1): the single place the four presets are enumerated, so adding or changing a preset is editing this table, never control flow. resolve_cadence dispatches a PresetName through it; a name the table does not carry is the miss resolve_cadence returns an unknown_preset Fault for."
-
-  # ----------------------------------------------------------------------------------------
-  # Step 4's pulls and Step 1's writer: the persistence boundary onto honest-persist (§5). The
-  # reader loads the current CadenceState; the writer persists the next one. The handle_failure
-  # orchestrator invokes both and is the single writer. Same idiom honest-observe uses onto
-  # honest-persist. These are the only I/O in the module.
-  # ----------------------------------------------------------------------------------------
-
-  reader fn load_cadence_state : () -> CadenceState side_effect reads "honest-persist.execute" note "pulls honest-errors' own CadenceState from honest-persist through its execute query door at the start of a capture, so the orchestrator enacts the cadence against the state as it stood after the previous call (§5). It reads and does nothing else: it does not compute, mutate, or write. It takes no argument because the cadence state is the module's single owned blob, not keyed by the caller. The spec states that the state is persisted and survives a restart but does not state a fault for an unreadable store, so this reader declares none; whether a persistence read failure raises or returns is left undecided by the spec. Its one side effect is reading honest-persist."
-
-  boundary_out fn store_cadence_state : (state: CadenceState) -> CadenceState side_effect writes "honest-persist.transaction" note "writes the next CadenceState to honest-persist through its transaction write door at the end of a capture, so a held or scheduled display survives a restart (§5). Only the handle_failure orchestrator calls it, which is what makes the orchestrator the single mutator of the cadence state (§5). state is the next CadenceState the pure advance_cadence composition returned; this writer persists it verbatim and does no computation. It returns the stored CadenceState as an acknowledgement; the orchestrator already holds the state and the actions for the result, so the return is confirmation, not data the caller needs. Its one side effect is writing honest-persist."
 
   # ----------------------------------------------------------------------------------------
   # Step 5. The pure core. Normalization (§3), cadence resolution (§4.1), response building (§4,
@@ -271,20 +239,3 @@ module honest-errors
   fn add_display : (state: CadenceState, report: ExceptionReport, cadence: Cadence, now: str) -> AdvanceResult invokes dedup_key note "the pure step that adds the new report's display per the caller's declaration (§5). From the current CadenceState, the new report, the cadence and now, it reads cadence.display: when display is Absent it adds nothing; when present it adds a LiveDisplay keyed by dedup_key(report), Showing with an until when timing is Immediate (and a period duration sets how long it stays), or Pending with a due when timing is Scheduled. A Once display keyed to a report already live is not added again. It returns the updated CadenceState and the show DisplayAction for an immediate display (none for a scheduled one, which only becomes due later). It returns a new AdvanceResult and never mutates the state it was given. now is an argument (§1.5, §5)."
 
   fn advance_cadence : (state: CadenceState, report: ExceptionReport, cadence: Cadence, now: str) -> AdvanceResult invokes expire_elapsed, release_due, add_display note "the pure composition that computes the next cadence state and the actions due now (§5). From the current CadenceState, the new report, the resolved cadence and now, it expires the entries whose until has passed, releases the Pending entries whose due has arrived, and adds the new report's entry per the declaration, threading the state through the three steps and collecting their DisplayActions. It returns one AdvanceResult — the next CadenceState and the full action list — and never mutates its argument. The orchestrator, not this function, writes the returned state: this computes, the orchestrator applies, so the state has a single mutator (§5). now is an argument (§1.5, §5)."
-
-  # ----------------------------------------------------------------------------------------
-  # Step 2's path and the orchestrator it named. The capture door hands its input to the one
-  # handle_failure orchestrator, which composes resolve -> normalize -> respond -> advance as a
-  # chain the honest-type §12 executor runs. The executor recognizes a link's returned Fault and
-  # short-circuits, so handle_failure writes no guard clause (§6).
-  # ----------------------------------------------------------------------------------------
-
-  orchestrator fn handle_failure : (source: str, payload: JSErrorPayload | PythonExceptionPayload, environment: Environment, timestamp: str, cadence: Cadence | PresetName, now: str) -> CaptureResult | Fault invokes resolve_cadence, normalize, build_response, load_cadence_state, advance_cadence, store_cadence_state note "the orchestrator the capture door forwards the raw failure to (§6). It composes the capture as a chain the honest-type §12 executor runs: resolve the caller's cadence (resolve_cadence), normalize the payload for its source (normalize), build the caller's response from the respond spec (build_response), load the current cadence state (load_cadence_state), advance that state and collect the actions due now (advance_cadence), and persist the next state (store_cadence_state). The executor recognizes a link's returned Fault — the error branch of its decision table — and short-circuits on it, so handle_failure writes no guard clause: a malformed_payload from a normalizer, an unknown_source from normalize, or an unknown_preset from resolve_cadence stops the chain and is returned as the Fault. It is the single mutator of the cadence state: it takes advance_cadence's returned CadenceState and writes it through store_cadence_state, and no pure function and no caller writes that state (§5). environment, timestamp and now are arguments threaded to the steps that need them, never read from the environment or a clock here (§1.5). On success it assembles one CaptureResult from the report, the response and the actions and returns it. It never raises; the host decides what to do with a returned Fault (§6)."
-
-  boundary_in fn capture : (source: str, payload: JSErrorPayload | PythonExceptionPayload, environment: Environment, timestamp: str, cadence: Cadence | PresetName, now: str) -> CaptureResult | Fault invokes handle_failure note "the door a host error hook calls to hand honest-errors a caught failure (§6). honest-errors owns this door, not the hook that calls it: a browser's window.onerror, an HTTP framework's error handler, or @catch_at_boundary is the host's, and it catches the raw failure and calls capture (§1.5). source is the word saying where the failure came from, 'js' or 'py'; payload is the raw browser error object or Python exception; environment is the deployment it happened in, one of the three ENVIRONMENTS; timestamp is the ISO-8601 time the boundary stamped; cadence is the caller's handling declaration, a full Cadence or a PresetName; now is the ISO-8601 current time the advance step reasons against. The door does no logic: it forwards the whole call to handle_failure, which runs the cadence and returns the result. It returns one CaptureResult on success, or the Fault that stopped the chain (malformed_payload, unknown_source or unknown_preset). It never raises — honest-errors returns a fault as data and the host decides what to do with it (§6, §7.2)."
-
-  chain capturing = capture -> handle_failure note "the capture path: the host-facing door hands its raw failure to the one orchestrator, which runs the whole cadence and returns the CaptureResult or the Fault (§6)."
-
-  # The host error hook reaches capture as a library call. A call-form entry, so the entry-check
-  # reports it UNCHECKED rather than confirming a route or decorator target.
-  entry "call:capture" -> capture

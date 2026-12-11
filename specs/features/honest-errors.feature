@@ -1,13 +1,17 @@
-Feature: honest-errors — generated, one scenario per function (19 total)
+Feature: honest-errors — generated, one scenario per function (17 total)
 
-  Derived from python/honest-errors/honest-errors.hd alone: its signatures, notes, bounded
-  vocabularies (Severity, Environment, ResponseMode, PresetName, ActionKind, DisplayStatus,
-  DurationKind, TimingKind, FaultCode), the normalize_by_source and presets dispatch tables, and
-  the capturing chain. honest-errors normalizes a raw browser or server failure into one canonical
-  ExceptionReport, enacts the caller's declared cadence against its own persisted CadenceState, and
-  returns one CaptureResult of report, response and the display actions due now. It never logs and
-  never sends, and it never raises: a failure comes back as a returned bare Fault the chain executor
-  recognizes by shape. The world enters through the capture door; handle_failure holds the chain.
+  Shipped normalization and cadence functions. The planned capture and persistence contracts
+  are in honest-errors-architecture.md §§5–6.
+
+  Scenario: pick
+    Given a flag and two thunks
+    When pick is called
+    Then it calls only the thunk selected by the flag's truth value and returns that value
+
+  Scenario: read_or
+    Given a table, a key and a fallback thunk
+    When read_or is called
+    Then a present key returns its value even if that value is absent, and a missing key alone evaluates the fallback
 
   # --- Normalization (§3) ------------------------------------------------------
 
@@ -91,29 +95,3 @@ Feature: honest-errors — generated, one scenario per function (19 total)
     Given state: CadenceState and report: ExceptionReport and cadence: Cadence and now: str
     When advance_cadence is called
     Then it threads the state through expire_elapsed, release_due and add_display — expiring entries whose until has passed, releasing Pending entries whose due has arrived, and adding the new report's entry per the declaration — collecting their DisplayActions, and returns one AdvanceResult of the next CadenceState and the full action list; it never mutates its argument, and the orchestrator (not this function) writes the returned state, so the state has a single mutator; now is an argument
-
-  # --- The persistence boundary onto honest-persist (§5) -----------------------
-
-  Scenario: load_cadence_state
-    Given no arguments
-    When load_cadence_state is called
-    Then it pulls honest-errors' own CadenceState from honest-persist through its execute query door at the start of a capture, so the orchestrator enacts the cadence against the state as it stood after the previous call; it reads and does nothing else — no compute, no mutate, no write — and takes no argument because the cadence state is the module's single owned blob; its one side effect is reading honest-persist, and it declares no fault because the spec leaves a persistence-read failure undecided
-
-  Scenario: store_cadence_state
-    Given state: CadenceState
-    When store_cadence_state is called
-    Then it writes the next CadenceState to honest-persist through its transaction write door at the end of a capture, so a held or scheduled display survives a restart; only the handle_failure orchestrator calls it, which is what makes the orchestrator the single mutator of the cadence state; it persists state verbatim with no computation and returns the stored CadenceState as an acknowledgement, not data the caller needs; its one side effect is writing honest-persist
-
-  # --- The orchestrator: the success path and each short-circuit fault (§6) -----
-
-  Scenario: handle_failure
-    Given source: str and payload: JSErrorPayload | PythonExceptionPayload and environment: Environment and timestamp: str and cadence: Cadence | PresetName and now: str
-    When handle_failure is called
-    Then it composes the capture as a chain the honest-type §12 executor runs: resolve_cadence resolves the caller's cadence, normalize normalizes the payload for its source, build_response builds the caller's response, load_cadence_state loads the current cadence state, advance_cadence advances that state and collects the actions due now, and store_cadence_state persists the next state; on the success path it assembles and returns one CaptureResult of the report, the response and the actions; because the executor recognizes a link's returned bare Fault and short-circuits, handle_failure writes no guard clause, so an unknown_preset Fault from resolve_cadence, a malformed_payload Fault from a normalizer, or an unknown_source Fault from normalize each stop the chain and are returned as the Fault; it is the single mutator of the cadence state (it writes advance_cadence's returned state through store_cadence_state), threads environment, timestamp and now to the steps that need them without reading a clock or the environment, and never raises
-
-  # --- The door (§6) -----------------------------------------------------------
-
-  Scenario: capture
-    Given source: str and payload: JSErrorPayload | PythonExceptionPayload and environment: Environment and timestamp: str and cadence: Cadence | PresetName and now: str
-    When capture is called
-    Then it is the door a host error hook (a browser's window.onerror, an HTTP framework's error handler, or @catch_at_boundary) calls to hand honest-errors a caught failure; it does no logic itself and forwards the whole call to handle_failure, returning one CaptureResult on the success path or the bare Fault that stopped the chain (malformed_payload, unknown_source or unknown_preset); it never raises — honest-errors returns a fault as data and the host decides what to do with it

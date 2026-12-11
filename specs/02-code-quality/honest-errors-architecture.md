@@ -207,6 +207,8 @@ capture(source, payload, environment, timestamp, cadence, now) -> CaptureResult 
 # CaptureResult { report, response, actions }
 ```
 
+The shipped package provides the pure normalization and cadence functions. The host-facing capture chain, Type executor integration and durable cadence state described here are planned.
+
 `capture` forwards the raw payload to the `handle_failure` orchestrator. `handle_failure` resolves the preset (`resolve_cadence`), then composes the steps — normalize the payload for its `source`, build the caller's `response` from the `respond` spec, and `advance_cadence` to move the owned cadence state and collect the `actions` due now — as a chain the honest-type §12 executor runs. The executor recognizes a link's returned `Fault` (the error branch of its decision table) and short-circuits on it, so `handle_failure` writes no guard clause: a malformed payload (`malformed_payload`), a `source` that matches no normalizer (`unknown_source`), or an unknown preset (`unknown_preset`) stops the chain and is returned as the `Fault`. On success the chain returns the `CaptureResult`. honest-errors never raises; the host decides what to do with a returned `Fault`.
 
 ```
