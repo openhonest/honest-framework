@@ -178,6 +178,43 @@ def law_trace_reaches_a_fixpoint_even_on_a_cycle():
     return out
 
 
+def law_trace_and_attest_select_only_the_reordered_path():
+    items = [
+        _item("a", flows_to=["site"]),
+        _item("b"),
+        _item("c"),
+        _item("alt", flows_to=["site"]),
+        _item("site"),
+    ]
+    judgment_a = {"cause": "a", "effect": "site", "signal": "judgment", "marked": True}
+    judgment_b = {"cause": "b", "effect": "a", "signal": "judgment", "marked": True}
+    judgment_c = {"cause": "c", "effect": "b", "signal": "judgment", "marked": True}
+    cycle = {"cause": "a", "effect": "c", "signal": "judgment", "marked": True}
+    off_path = {"cause": "b", "effect": "alt", "signal": "judgment", "marked": True}
+    symptom = {"id": "s", "description": "d", "site": "site"}
+    method = {"version": "v1", "signals": ["dataflow", "judgment"], "traversal": "u"}
+    evidence = evidence_set(items)
+    judgments = [cycle, off_path, judgment_c, judgment_a, judgment_b, judgment_b]
+    graph = causal_graph(evidence, method, judgments)
+    expected_chain = ["site", "a", "b", "c"]
+    expected_marks = [judgment_b, judgment_c]
+    failures = []
+    for edges in (graph["edges"], list(reversed(graph["edges"]))):
+        ordered_graph = {**graph, "edges": edges}
+        chain = trace(ordered_graph, symptom)
+        if chain != expected_chain:
+            failures.append(f"trace returned {chain}, expected {expected_chain}")
+        result = attest(symptom, evidence, method, ordered_graph, chain, "")
+        if result["marked_edges"] != expected_marks:
+            failures.append(f"attest recorded {result['marked_edges']}, expected {expected_marks}")
+    result = diagnose(symptom, list(reversed(items)), method, list(reversed(judgments)), "")
+    if isinstance(result, list) or (result["chain"], result["terminus"], result["marked_edges"]) != (
+        expected_chain, "c", expected_marks
+    ):
+        failures.append(f"diagnose did not preserve the selected causal path: {result}")
+    return failures
+
+
 def trace_progress_failures():
     """Bound the small no-edge and cycle witnesses before the rest of conformance runs."""
     trace_code = trace.__code__
@@ -225,6 +262,27 @@ def law_bound_always_states_both_modes():
     if bound(evidence, graph) != expected:
         out.append("bound did not distinguish grounded and ungrounded relations")
     return out
+
+
+def law_bound_checks_grounding_per_signal():
+    evidence = evidence_set([
+        _item("a", flows_to=["b"], controls=["b"], precedes=["b"]),
+        _item("b"),
+    ])
+    judgment = {"cause": "a", "effect": "b", "signal": "judgment", "marked": True}
+    cases = (
+        (["judgment"], ["a->b"]),
+        (["dataflow", "judgment"], ["a->b"]),
+        (["dataflow", "controlflow", "temporal", "judgment"], []),
+    )
+    failures = []
+    for signals, invisible in cases:
+        method = {"version": "v1", "signals": signals, "traversal": "u"}
+        graph = causal_graph(evidence, method, [judgment])
+        result = bound(evidence, graph)
+        if result != {"outside_evidence": [], "invisible_to_method": invisible}:
+            failures.append(f"bound for enabled signals {signals}: {result}, expected {invisible}")
+    return failures
 
 
 def law_attest_treats_a_terminus_outside_the_evidence_as_ordinary():
@@ -417,7 +475,9 @@ _LAWS = (
     law_each_deterministic_signal_grounds_its_own_relation,
     law_causal_graph_honours_enabled_signals,
     law_trace_reaches_a_fixpoint_even_on_a_cycle,
+    law_trace_and_attest_select_only_the_reordered_path,
     law_bound_always_states_both_modes,
+    law_bound_checks_grounding_per_signal,
     law_validate_returns_the_fault_for_each_omission,
     law_poka_yoke_matches_the_terminus_category,
     law_fixed_evidence_and_method_reproduce_the_attestation,

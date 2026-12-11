@@ -134,8 +134,8 @@ def causal_graph(evidence, method, judgments):
 def trace(graph, symptom):
     """Follow the graph upstream from the symptom's site, cause by cause, to a fixpoint (spec section
     6). The upstream causes of a node N are the causes of edges whose effect is N. The traversal is
-    deterministic and terminating: it never revisits a node, so a cycle terminates at its entry, and
-    the returned chain runs from the site to the terminus — the node with no unvisited upstream cause.
+    deterministic and terminating: it chooses the smallest unvisited cause id at each step and stops
+    before a revisit. The returned chain runs from the site to the last unique node.
     When the site has no upstream edge at all, the chain is the site alone. Pure; raises nothing."""
     # inherits: hd=python/honest-rca/honest-rca.hd::next_upstream -> feature=specs/features/honest-rca.feature::next_upstream -> test=python/honest-rca/conformance/laws_hr.py::law_trace_reaches_a_fixpoint_even_on_a_cycle
     # hd: next_upstream
@@ -147,7 +147,7 @@ def trace(graph, symptom):
                 graph["edges"],
             )
         ]
-        return next(iter(causes), "")
+        return min(causes, default="")
 
     chain = [symptom["site"]]
     seen = {symptom["site"]}
@@ -169,6 +169,7 @@ def terminus(chain):
 
 
 # inherits: hd=python/honest-rca/honest-rca.hd::bound -> feature=specs/features/honest-rca.feature::bound -> test=python/honest-rca/conformance/laws_hr.py::law_bound_always_states_both_modes
+# inherits: hd=python/honest-rca/honest-rca.hd::bound -> feature=specs/features/honest-rca.feature::bound -> test=python/honest-rca/conformance/laws_hr.py::law_bound_checks_grounding_per_signal
 # hd: bound
 def bound(evidence, graph):
     """Derive the stated limit from fact, never asserted (spec section 7.1). outside_evidence is the
@@ -177,20 +178,20 @@ def bound(evidence, graph):
     grounded — a cause may hide in a signal M did not run, each rendered as a 'cause->effect' string.
     Both lists are always present; an empty bound is a stated empty bound. Pure; raises nothing."""
     item_ids = {item["id"] for item in evidence["items"]}
-    referenced_pairs = [
-        (item["id"], downstream)
+    referenced_edges = [
+        (item["id"], downstream, signal)
+        for signal, detect in by_signal.items()
         for item in evidence["items"]
-        for field in ("flows_to", "controls", "changed_with", "precedes")
-        for downstream in item[field]
+        for downstream in detect(item)
     ]
-    grounded_pairs = {(edge["cause"], edge["effect"]) for edge in graph["edges"]}
+    grounded_edges = {(edge["cause"], edge["effect"], edge["signal"]) for edge in graph["edges"]}
     outside = {
         downstream
-        for _cause, downstream in filter(lambda pair: pair[1] not in item_ids, referenced_pairs)
+        for _cause, downstream, _signal in filter(lambda edge: edge[1] not in item_ids, referenced_edges)
     }
     invisible = {
         f"{cause}->{effect}"
-        for cause, effect in filter(lambda pair: pair not in grounded_pairs, referenced_pairs)
+        for cause, effect, _signal in filter(lambda edge: edge not in grounded_edges, referenced_edges)
     }
     return {"outside_evidence": sorted(outside), "invisible_to_method": sorted(invisible)}
 
@@ -210,13 +211,26 @@ def attest(symptom, evidence, method, graph, chain, poka_yoke):
     terminus_item = {terminus_id: {"category": ""}, **items_by_id}[terminus_id]
     the_bound = bound(evidence, graph)
     category = {True: terminus_item["category"], False: ""}[terminus_is_design_root(terminus_item)]
+    grounded_pairs = {
+        (edge["cause"], edge["effect"])
+        for edge in filter(lambda edge: not edge["marked"], graph["edges"])
+    }
+    judgments = {
+        (edge["cause"], edge["effect"]): edge
+        for edge in filter(lambda edge: edge["marked"], graph["edges"])
+    }
+    steps = zip(chain[1:], chain)
+    marked_edges = [
+        judgments[step]
+        for step in filter(lambda step: step in judgments and step not in grounded_pairs, steps)
+    ]
     return {
         "symptom": symptom,
         "evidence_hash": evidence["hash"],
         "method_version": method["version"],
         "terminus": terminus_id,
         "chain": chain,
-        "marked_edges": list(filter(lambda edge: edge["marked"], graph["edges"])),
+        "marked_edges": marked_edges,
         "bound": the_bound,
         "category": category,
         "poka_yoke": poka_yoke,

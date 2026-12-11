@@ -58,12 +58,12 @@ Feature: honest-rca — generated, one scenario per function (18 total)
   Scenario: next_upstream
     Given a node, visited ids, and the enclosing graph
     When next_upstream is called
-    Then it returns the first unvisited cause of an edge pointing to the node or the empty string
+    Then it returns the lexicographically smallest unvisited cause of an edge pointing to the node or the empty string
 
   Scenario: trace
     Given graph: CausalGraph and symptom: Symptom
     When trace is called
-    Then it follows the graph upstream from the symptom's site, cause by cause, and returns the ordered chain of item ids from the site to the terminus — the node with no upstream cause that satisfies the method; the traversal is deterministic and terminating, never revisiting a node, so a cycle terminates at its entry and it always reaches a fixpoint; when the site has no upstream edge at all, the returned chain is the site alone; it is pure and raises nothing
+    Then it follows the graph upstream from the symptom's site, cause by cause, and returns the ordered chain of item ids from the site to the terminus — the last unique node on the path. At each step it selects the lexicographically smallest unvisited cause and stops before revisiting a node; when the site has no upstream edge at all, the returned chain is the site alone; it is pure and raises nothing
 
   Scenario: terminus
     Given chain: list<str>
@@ -73,12 +73,12 @@ Feature: honest-rca — generated, one scenario per function (18 total)
   Scenario: bound
     Given evidence: EvidenceSet and graph: CausalGraph
     When bound is called
-    Then it returns a Bound whose outside_evidence is the set of item ids the evidence's relations reference but that are not themselves items in the evidence set (a cause may lie in one of them), and whose invisible_to_method is the set of referenced edges that no enabled signal grounded (a cause may hide in a signal the method did not run); the bound is always returned, even when both lists are empty, because an empty bound is stated rather than omitted; it is pure and raises nothing
+    Then it returns a Bound whose outside_evidence is the set of item ids the evidence's relations reference but that are not themselves items in the evidence set (a cause may lie in one of them), and whose invisible_to_method is the distinct cause->effect strings for deterministic relations that the graph did not ground with the same cause, effect and signal; the bound is always returned, even when both lists are empty, because an empty bound is stated rather than omitted; it is pure and raises nothing
 
   Scenario: attest
     Given symptom: Symptom and evidence: EvidenceSet and method: Method and graph: CausalGraph and chain: list<str> and poka_yoke: str
     When attest is called
-    Then it reads the evidence's hash into evidence_hash and the method's version into method_version, reads the marked judgment edges the chain relied on from the graph, calls terminus(chain) for the terminus id and bound(evidence, graph) for the Bound, copies the terminus item's category (empty for an ordinary terminus, the named bug category for a design root), copies the supplied poka_yoke unchanged, and assembles all of these into a draft Attestation; it reads no world and raises nothing, because a construction failure is caught by validate_attestation, not by a raise here
+    Then it reads the evidence's hash into evidence_hash and the method's version into method_version, reads the selected adjacent judgments in chain order, preferring a grounded edge when the same endpoints have both, calls terminus(chain) for the terminus id and bound(evidence, graph) for the Bound, copies the terminus item's category (empty for an ordinary terminus, the named bug category for a design root), copies the supplied poka_yoke unchanged, and assembles all of these into a draft Attestation; it reads no world and raises nothing, because a construction failure is caught by validate_attestation, not by a raise here
 
   Scenario: validate_attestation
     Given attestation: Attestation
