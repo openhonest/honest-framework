@@ -129,3 +129,15 @@ test("scan formats every unprocessed element and skips a processed one", () => {
   assert.equal(fresh.getAttribute("hf-raw"), "1299.99");
   assert.equal(done.textContent, "stale"); // already processed -> skipped, not re-formatted to $50.00
 });
+
+test("the DOM entry uses the public smart path and rejects malformed precision", () => {
+  const smart = el({ "hf-format": "smart" }, { text: "50 euros" });
+  formatElement(smart, 0);
+  assert.equal(smart.textContent, "€50.00");
+  assert.equal(smart.getAttribute("hf-raw"), "50 euros");
+  for (const precision of ["2oops", " ", "101", "1.5"]) {
+    const invalid = el({ "hf-format": "number", "hf-decimals": precision }, { text: "1250" });
+    formatElement(invalid, 0);
+    assert.equal(invalid.textContent, "1250", precision);
+  }
+});

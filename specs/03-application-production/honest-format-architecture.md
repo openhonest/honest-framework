@@ -133,6 +133,8 @@ The vocabulary is closed. Every name below is a member; every other name is a de
 |---|---|
 | `smart` | type auto-detected from the value, then formatted (Section 7) |
 
+Numeric coercion keeps the reference’s leading numeric-prefix behavior and requires a finite result. A failed numeric or date input conversion keeps its original value; text that cannot supply a number never scales to zero or the Unix epoch. Bare time strings require clock fields in range and may use a one-digit hour.
+
 A value that fails its family's parse guard (a numeric format on non-numeric text, a temporal format on an unparseable date) renders **as its own string form** — never as `NaN`, `Invalid Date`, `null`, or a thrown error. This total-fallback rule is normative.
 
 ### 5.2 Input-conversion names (`hf-type`)
@@ -179,7 +181,7 @@ Every formatter is a pure function `(value, opts) → string`. No formatter read
 
 ### 6.3 Totality
 
-`format` returns a string for every input. Parse failure returns the string form of the (converted) value; unknown type returns the string form and emits a diagnostic. No path returns `null`/`undefined` or throws.
+`format` returns a string for every input. Parse failure returns the string form of the (converted) value; unknown type returns the string form and emits a diagnostic. A malformed currency code or decimal precision for a format that consumes the option also falls back to the string form. Precision is an integer from 0 through 100; a valid explicit zero remains distinct from omission. No path returns `null`/`undefined` or throws.
 
 ### 6.4 The one clock read
 
@@ -195,7 +197,7 @@ Every formatter is a pure function `(value, opts) → string`. No formatter read
 
 ### 7.2 Delegation
 
-A detected type delegates to `format` (Section 6) — `smart` adds detection, not a second formatting path. `email` and `url` detection resolve to link/verbatim rendering defined in the reference; every other detected type is an existing format name.
+Both `format("smart", value, options)` and declarative binding share the same delegation. Detection separates recognized currency markers and grouping separators from the amount before calling the currency formatter. The number delegate removes grouping before rendering, with zero minimum and two maximum fraction digits when no precision is supplied. The date delegate defaults to the medium style. Currency, number, date and phone delegate to the existing formatters. Percentages, email addresses, URLs and plain text keep their source text, as in SmartX.
 
 ### 7.3 Low confidence is an event, not an HTTP call
 

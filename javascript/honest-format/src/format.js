@@ -6,8 +6,16 @@
 // smart formats land in the spokes that follow.
 import { toDate, toNumber } from "./coerce.js";
 import { convert } from "./convert.js";
+import { detect } from "./detect.js";
 
 const _DEFAULT_LOCALE = "en-US";
+const _SMART_NUMBER = Symbol();
+const _PRECISION_FORMATS = new Set([
+  "number", "currency", "percent", "scientific", "abbreviated", "compact", "millions",
+  "billions", "trillions", "filesize",
+]);
+const _CURRENCY_FORMATS = new Set(["currency", "accounting"]);
+const _CURRENCY_CODE = /^[A-Za-z]{3}$/;
 
 // The formats that need a parsed number. A value that does not parse renders as its own string.
 const _NUMERIC = new Set([
@@ -39,7 +47,8 @@ const _TIME_OPTS = {
 };
 
 // A bare time of day (`14:30` or `14:30:00`), parsed into 1970-01-01 so a time-only value formats.
-const _TIME_ONLY = /^\d{1,2}:\d{2}(:\d{2})?$/;
+const _CLOCK_TEXT = /^\d{1,2}:\d{2}(?::\d{2})?$/;
+const _TIME_ONLY = /^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
 
 // The relative-past ladder: [max diff-seconds exclusive, seconds per unit, unit label] with a null label
 // for "just now". The relative-future ladder: [min abs-seconds inclusive, seconds per unit, unit label],
@@ -142,7 +151,7 @@ export function formatCustomDate(date, pattern) {
 const _FORMATTERS = {
   number: (num, str, opts) =>
     num.toLocaleString(opts.locale ?? _DEFAULT_LOCALE, {
-      minimumFractionDigits: opts.decimals ?? 2,
+      minimumFractionDigits: opts.decimals ?? (opts[_SMART_NUMBER] ? 0 : 2),
       maximumFractionDigits: opts.decimals ?? 2,
       useGrouping: opts.thousands !== false,
     }),
@@ -235,7 +244,11 @@ const _FORMATTERS = {
     const tf = opts.timeFormat || "short";
     const hour12 = opts.hour12 !== false && !tf.includes("24");
     const style = tf.replace("-24", "");
-    const timeDate = date ?? (_TIME_ONLY.test(str) ? new Date(`1970-01-01T${str}`) : null);
+    const clockDate = {
+      true: () => _TIME_ONLY.test(str) ? toDate(`1970-01-01T${str.replace(/^\d(?=:)/, "0$&")}`) : null,
+      false: () => date,
+    };
+    const timeDate = clockDate[_CLOCK_TEXT.test(str)]();
     return timeDate === null ? str
       : timeDate.toLocaleTimeString(opts.locale ?? _DEFAULT_LOCALE, (_TIME_OPTS[style] ?? _TIME_OPTS.short)(hour12));
   },
@@ -313,10 +326,40 @@ const _FORMATTERS = {
   },
 };
 
+const _SMART_CURRENCIES = {
+  "£": "GBP", pounds: "GBP", pound: "GBP", gbp: "GBP",
+  "€": "EUR", euros: "EUR", euro: "EUR", eur: "EUR",
+  "¥": "JPY", yen: "JPY", jpy: "JPY",
+};
+const _SMART_CURRENCY_MARKER = /[$£€¥]|\b(?:dollars?|usd|euros?|eur|pounds?|gbp|yen|jpy)\b/i;
+const _SMART_FORMATS = {
+  currency: (str, opts) => {
+    const marker = str.match(_SMART_CURRENCY_MARKER)[0].toLowerCase();
+    const currency = opts.currency ?? _SMART_CURRENCIES[marker];
+    const decimals = opts.decimals ?? (currency === "JPY" ? 0 : 2);
+    return format("currency", str.replace(/[^\d.]/g, ""), { ...opts, currency, decimals });
+  },
+  number: (str, opts) => format("number", str.replaceAll(",", ""), { ...opts, [_SMART_NUMBER]: true }),
+  date: (str, opts) => format("date", str, { ...opts, dateFormat: opts.dateFormat ?? "medium" }),
+  phone: (str, opts) => format("phone", str, opts),
+};
+
+function validPrecision(value) {
+  const numeric = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return value == null || (Number.isInteger(numeric) && numeric >= 0 && numeric <= 100);
+}
+
 export function format(type, value, opts = {}) {
   const converted = opts.type ? convert(value, opts.type) : value;
   const str = String(converted);
-  const formatter = _FORMATTERS[type];
+  const isSmart = type === "smart";
+  const resolved = isSmart ? detect(str).type : type;
+  const validOptions = (!_PRECISION_FORMATS.has(resolved) || validPrecision(opts.decimals))
+    && (!_CURRENCY_FORMATS.has(resolved) || _CURRENCY_CODE.test(String(opts.currency || "USD")));
+  for (const detectedFormat of [resolved].filter(() => isSmart && validOptions)) {
+    return _SMART_FORMATS[detectedFormat]?.(str, { ...opts, type: undefined }) ?? str;
+  }
+  const formatter = validOptions && Object.hasOwn(_FORMATTERS, type) ? _FORMATTERS[type] : undefined;
   for (const render of [formatter].filter((candidate) => candidate !== undefined)) {
     const num = toNumber(str);
     for (const validNumber of [num].filter((parsed) => !(_NUMERIC.has(type) && parsed === null))) {
@@ -332,7 +375,7 @@ export function format(type, value, opts = {}) {
 
 // The vocabulary honest-format recognizes, exposed as data for the manifest (spec §5.4). Each set is
 // derived from a dispatch table so it cannot drift from what format() actually handles. `smart` is a
-// valid hf-format value resolved at the bind boundary (detection), not a formatter here; the -24 time
+// valid hf-format value resolved by detection before dispatch; the -24 time
 // styles and the human/compact duration aliases are accepted values that resolve to a base entry.
 export const FORMAT_NAMES = [...Object.keys(_FORMATTERS), "smart"];
 export const PHONE_FORMATS = Object.keys(_PHONE);

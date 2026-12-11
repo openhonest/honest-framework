@@ -181,3 +181,48 @@ test("boundary and precision cases pin the numeric constants (mutation adequacy)
     assert.equal(format(type, "xyz"), "xyz", type);
   }
 });
+
+test("public format falls back on malformed numeric values and consumed options", () => {
+  assert.equal(format("number", "Infinity"), "Infinity");
+  assert.equal(format("number", "n/a", { type: "cents" }), "n/a");
+  assert.equal(format("date", "n/a", { type: "unix", dateFormat: "iso" }), "n/a");
+  assert.equal(format("currency", "12.5", { currency: "US" }), "12.5");
+  assert.equal(format("currency", "12.5", { decimals: 4 }), "$12.5000");
+  assert.equal(format("accounting", "-12.5", { currency: "EURO" }), "-12.5");
+  for (const decimals of [-1, 101, 1.5, NaN, "2oops", "", " "]) {
+    assert.equal(format("percent", "0.25", { decimals }), "0.25");
+  }
+  for (const type of ["number", "currency", "scientific", "abbreviated", "compact", "millions", "billions", "trillions", "filesize"]) {
+    assert.equal(format(type, "1250", { decimals: -1 }), "1250", type);
+  }
+  assert.equal(format("percent", "0.25", { decimals: 0 }), "25%");
+  assert.equal(format("percent", "0.25", { decimals: "2" }), "25.00%");
+  assert.equal(format("percent", "0.25", { decimals: 100 }), `25.${"0".repeat(100)}%`);
+  assert.equal(format("uppercase", "abc", { decimals: -1, currency: "US" }), "ABC");
+  assert.equal(format("constructor", "value"), "value");
+});
+
+test("public smart formatting delegates normalized inputs and keeps textual detections", () => {
+  assert.equal(format("smart", "$1,234.56"), "$1,234.56");
+  for (const [markers, display] of [
+    [["usd", "dollar", "dollars"], "$50.00"],
+    [["eur", "euro", "euros"], "€50.00"],
+    [["gbp", "pound", "pounds"], "£50.00"],
+    [["jpy", "yen"], "¥50"],
+  ]) {
+    for (const marker of markers) assert.equal(format("smart", `50 ${marker}`), display);
+  }
+  assert.equal(format("smart", "50 euros", { currency: "USD", decimals: 0 }), "$50");
+  assert.equal(format("smart", "50 euros", { currency: "US" }), "50 euros");
+  assert.equal(format("smart", "50 euros", { decimals: -1 }), "50 euros");
+  assert.equal(format("smart", "£52"), "£52.00");
+  assert.equal(format("smart", "€50"), "€50.00");
+  assert.equal(format("smart", "¥12"), "¥12");
+  assert.equal(format("smart", "1,234.567"), "1,234.57");
+  assert.equal(format("smart", "1,234"), "1,234");
+  assert.equal(format("smart", "50000", { type: "cents" }), "500");
+  assert.equal(format("smart", "55%"), "55%");
+  assert.equal(format("smart", "a@example.test"), "a@example.test");
+  assert.equal(format("smart", "2024-99-15"), "2024-99-15");
+  assert.equal(format("smart", "2024-03-15"), format("date", "2024-03-15", { dateFormat: "medium" }));
+});

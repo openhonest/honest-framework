@@ -123,3 +123,10 @@ test("time distinguishes 2-digit from numeric on a single-digit hour", () => {
   assert.equal(format("time", T, { timeFormat: "long-24" }), "09:05:03 UTC");
   assert.equal(format("time", T), "9:05 AM"); // numeric short
 });
+
+test("time accepts a one-digit clock hour and preserves impossible clock strings", () => {
+  assert.equal(format("time", "9:08"), "9:08 AM");
+  for (const value of ["24:00", "24:99", "12:60", "09:08:60"]) {
+    assert.equal(format("time", value), value);
+  }
+});

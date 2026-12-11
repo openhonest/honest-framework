@@ -61,7 +61,7 @@ test("date conversions and aliases build a Date, faithfully raw for an unparseab
   assert.equal(convert("1710518400", "epoch").getTime(), 1710518400 * 1000); // -> unix
   assert.equal(convert("1710518400000", "milliseconds").getTime(), 1710518400000);
   assert.equal(convert("1710518400000", "ms").getTime(), 1710518400000); // -> milliseconds
-  assert.ok(Number.isNaN(convert("nope", "date").getTime()));
+  assert.equal(convert("nope", "date"), "nope");
 });
 
 test("boolean conversion forces false-words to false, else reads truthiness", () => {
@@ -76,4 +76,14 @@ test("boolean conversion forces false-words to false, else reads truthiness", ()
 test("null and undefined conversions produce those values", () => {
   assert.equal(convert("x", "null"), null);
   assert.equal(convert("x", "undefined"), undefined);
+});
+
+test("malformed numeric and epoch conversions keep the input", () => {
+  for (const inputType of ["number", "cents", "minutes", "hours", "kilobytes", "megabytes", "gigabytes", "integer", "unix", "milliseconds"]) {
+    assert.equal(convert("n/a", inputType), "n/a", inputType);
+  }
+  assert.equal(convert("1e304", "gigabytes"), "1e304");
+  assert.equal(convert("99999999999999999", "unix"), "99999999999999999");
+  assert.equal(convert("42.5ms", "number"), 42.5);
+  assert.equal(convert("42", "constructor"), "42");
 });

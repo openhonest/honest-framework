@@ -5,7 +5,6 @@
 // document, clock, or observer is read here, so these stay testable over plain element mocks; the app
 // wires the real DOM, the clock, and the honest-DOM observer bridge at its own boundary.
 import { format } from "./format.js";
-import { detect } from "./detect.js";
 
 // The hf-* option attributes mapped to their format() option key. Free-value attributes only; hf-format
 // is the type and hf-raw/hf-value are the source, handled separately.
@@ -18,7 +17,7 @@ const _OPTION_KEY = {
 };
 // Attributes whose value is a whole number, and whose value is a boolean (true only when "true"; format's
 // `?` / `!== false` checks read an absent option as its default). Everything else is a string.
-const _INT = new Set(["hf-decimals", "hf-threshold", "hf-denominator", "hf-length"]);
+const _INT = new Set(["hf-threshold", "hf-denominator", "hf-length"]);
 const _BOOL = new Set(["hf-thousands", "hf-factor", "hf-binary", "hf-mask", "hf-hour12"]);
 
 // The value to format: the recorded hf-raw source, else hf-value, else the element's trimmed text, else
@@ -34,7 +33,8 @@ export function readOptions(el) {
   for (const attr of Object.keys(_OPTION_KEY)) {
     const value = el.getAttribute(attr);
     for (const present of [value].filter((item) => item !== null)) {
-      opts[_OPTION_KEY[attr]] = _INT.has(attr) ? parseInt(present, 10) : _BOOL.has(attr) ? present === "true" : present;
+      opts[_OPTION_KEY[attr]] = attr === "hf-decimals" ? (present.trim() === "" ? NaN : Number(present))
+        : _INT.has(attr) ? parseInt(present, 10) : _BOOL.has(attr) ? present === "true" : present;
     }
   }
   return opts;
@@ -56,8 +56,7 @@ export function formatElement(el, now) {
   const type = el.getAttribute("hf-format");
   for (const requested of [type].filter((name) => name !== null)) {
     const source = readSource(el);
-    const resolved = requested === "smart" ? detect(source).type : requested;
-    writeDisplay(el, format(resolved, source, { ...readOptions(el), now }));
+    writeDisplay(el, format(requested, source, { ...readOptions(el), now }));
     for (const unrecorded of [source].filter(() => el.getAttribute("hf-raw") === null)) {
       el.setAttribute("hf-raw", unrecorded);
     }

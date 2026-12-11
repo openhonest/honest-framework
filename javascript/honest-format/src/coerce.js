@@ -4,16 +4,16 @@
 // total-fallback rule). Pure: no DOM, no clock.
 
 // A value to a number, or null when it does not parse. parseFloat reads a leading numeric prefix and
-// yields NaN for non-numeric text; NaN collapses to null so the caller has one "not a number" signal.
+// yields NaN for non-numeric text; only finite results can be formatted or scaled.
 export function toNumber(value) {
-  const parsed = parseFloat(value);
-  return Number.isNaN(parsed) ? null : parsed;
+  const parsed = parseFloat(String(value));
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 // A value to a Date, or null when it does not parse. `new Date(value)` constructs deterministically from
 // its argument (it is the argument-less `new Date()` that reads the clock); an unparseable value is a
 // Date whose time is NaN, which collapses to null so the caller has one "not a date" signal.
 export function toDate(value) {
-  const date = new Date(value);
+  const date = new Date(typeof value === "number" || value instanceof Date ? value : String(value));
   return Number.isNaN(date.getTime()) ? null : date;
 }

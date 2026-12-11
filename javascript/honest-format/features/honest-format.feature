@@ -69,3 +69,9 @@ Feature: honest-format — declarative value formatting
     Given a root and the current instant
     When scan reads the elements carrying hf-format
     Then it formats each one that lacks hf-raw, leaving the already-processed elements untouched
+
+
+  Scenario: validPrecision checks a formatter precision option
+    Given an optional precision number or numeric string
+    When validPrecision checks it
+    Then it accepts absence or an integer from zero through one hundred and rejects malformed values
