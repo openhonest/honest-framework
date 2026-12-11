@@ -192,6 +192,24 @@ def _unknown_side_kind(module):
     return faults
 
 
+# hd: _required_side_names
+def _required_side_names(module):
+    """HTTP and database sides name a resource or use given."""
+    return [
+        fault(
+            "side_name_required",
+            f"Function '{function['name']}' must name the resource for '{target}' or use '{kind}:given'",
+            "client",
+            {"function": function["name"], "target": target, "kind": kind},
+        )
+        for function in module["functions"]
+        for target, (kind, _, name) in filter(
+            lambda entry: entry[1][0] in {"HTTP", "database"} and not entry[1][2].strip(),
+            ((side["target"], side["target"].partition(":")) for side in function["side_effects"]),
+        )
+    ]
+
+
 def _unknown_envs(module):
     """Every environment read names a declared `env` (the configuration dual of unknown_link).
 
@@ -761,6 +779,7 @@ _CHECKS = (
     _unknown_envs,
     _unknown_layer,
     _unknown_side_kind,
+    _required_side_names,
     _duplicate_names,
     _impure_pure_functions,
     _edge_role_withdrawn,

@@ -52,7 +52,7 @@ def run(suite_path):
     return 0 if failed == 0 else 1
 
 
-_PROBES = ("probe_fault_tagged", "probe_read_hd_tagged_envelope", "probe_validate_tagged_faults", "probe_fault_results", "probe_column_direction")
+_PROBES = ("probe_fault_tagged", "probe_read_hd_tagged_envelope", "probe_validate_tagged_faults", "probe_fault_results", "probe_column_direction", "probe_strict_boundary_contract")
 
 
 def run_probes():

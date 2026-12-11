@@ -46,8 +46,8 @@ def _module(src):
 
 _MODULE = """module m
   layer foundation
-  inputs = { "HTTP", "database" }
-  outputs = { "database", "socket" }
+  inputs = { "HTTP:given", "database:given" }
+  outputs = { "database:given", "socket" }
   env DATABASE_URL : str
   env POOL_SIZE : int | Absent
   type Rec = { a: str
@@ -57,10 +57,10 @@ _MODULE = """module m
   vocabulary v = { s, s2 }
   dispatch d = { "k" -> h, "j" -> g }
   example e of c = "does a thing"
-  boundary_in fn read_it : (r: Request) -> list<str> | Fault side_effect reads "HTTP" invokes run note "test"
-  orchestrator fn run : (t: T) -> M | Fault invokes c, classify raises bad_input note "test"
+  boundary_in fn read_it : (r: Request) -> list<str> | Fault side_effect reads "HTTP:given" invokes run raises bad_input note "test"
+  orchestrator fn run : (t: T) -> M | Fault invokes c, classify note "test"
   fn classify : (t: str) -> T | Fault note "test"
-  boundary_out fn write_it : (t: T) -> Resp raises "io.failed" side_effect reads_writes "database" side_effect writes "socket" note "test"
+  boundary_out fn write_it : (t: T) -> Resp raises "io.failed" side_effect reads_writes "database:given" side_effect writes "socket" note "test"
   chain c = classify -> write_it
   route "POST /orders" -> read_it
   entry "decorator:@h" -> run
@@ -168,11 +168,11 @@ def _probe_functions():
         "write_it": ("boundary_out", 4),
     }:
         bad.append(f"role -> column mapping wrong: {columns}")
-    if fns["read_it"]["side_effects"] != [{"direction": "reads", "target": "HTTP", "module": "", "door": ""}]:
+    if fns["read_it"]["side_effects"] != [{"direction": "reads", "target": "HTTP:given", "module": "", "door": ""}]:
         bad.append(f"boundary_in side_effect wrong: {fns['read_it']['side_effects']}")
-    if fns["write_it"]["side_effects"] != [{"direction": "reads_writes", "target": "database", "module": "", "door": ""}, {"direction": "writes", "target": "socket", "module": "", "door": ""}]:
+    if fns["write_it"]["side_effects"] != [{"direction": "reads_writes", "target": "database:given", "module": "", "door": ""}, {"direction": "writes", "target": "socket", "module": "", "door": ""}]:
         bad.append(f"multiple side_effects / reads_writes wrong: {fns['write_it']['side_effects']}")
-    if fns["run"]["invokes"] != ["c", "classify"] or fns["run"]["raises"] != ["bad_input"]:
+    if fns["run"]["invokes"] != ["c", "classify"] or fns["read_it"]["raises"] != ["bad_input"]:
         bad.append(f"invokes / bare raises wrong: {fns['run']}")
     if fns["write_it"]["raises"] != ["io.failed"]:
         bad.append(f"quoted raises should unquote: {fns['write_it']['raises']}")
@@ -437,9 +437,9 @@ def _probe_handles():
 def _probe_faults():
     """A fault bubbles up through returns, along invokes, dispatch tables and chains; and Fault has a shape."""
     bad = []
-    src = ("module m\n  inputs = { \"HTTP\" }\n  outputs = { \"stdout\" }\n  type Fault = { what_went_wrong: str\n what_to_do_instead: str }\n"
+    src = ("module m\n  inputs = { \"HTTP:given\" }\n  outputs = { \"stdout\" }\n  type Fault = { what_went_wrong: str\n what_to_do_instead: str }\n"
            "  dispatch by_kind = { \"a\" -> fine, \"b\" -> fails }\n"
-           "  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP\" note \"test\"\n"
+           "  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP:given\" note \"test\"\n"
            "  orchestrator fn run : (r: str) -> str invokes by_kind note \"test\"\n"
            "  orchestrator fn run_ok : (r: str) -> str | Fault invokes fails note \"test\"\n"
            "  fn fine : (r: str) -> str note \"test\"\n"
@@ -456,8 +456,8 @@ def _probe_faults():
     # chains, exceptions only at the boundary). Some failures cannot be carried by a return at all,
     # because a caller is free to ignore one: a door that must stop a server starting has to raise,
     # and a server that boots on an ignored return serves requests against nothing.
-    raising = ("module m\n  inputs = { \"HTTP\" }\n  type Fault = { what_went_wrong: str\n what_to_do_instead: str }\n"
-               "  boundary_in fn door : (r: str) -> str raises could_not_open side_effect reads \"HTTP\"\n"
+    raising = ("module m\n  inputs = { \"HTTP:given\" }\n  type Fault = { what_went_wrong: str\n what_to_do_instead: str }\n"
+               "  boundary_in fn door : (r: str) -> str raises could_not_open side_effect reads \"HTTP:given\"\n"
                "  orchestrator fn run : (r: str) -> str | Fault invokes fails\n"
                "  fn fails : (r: str) -> str | Fault\n"
                "  chain c = door -> run\n")
@@ -497,9 +497,9 @@ def _probe_faults():
 def _probe_readers():
     """A door is called by the world only; a reader is called by the program and calls nothing."""
     bad = []
-    src = ("module m\n  inputs = { \"HTTP\", \"clock\", \"file\" }\n  outputs = { \"stdout\" }\n"
-           "  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP\" note \"test\"\n"
-           "  boundary_in fn side_door : (r: str) -> str side_effect reads \"HTTP\" invokes serve note \"test\"\n"
+    src = ("module m\n  inputs = { \"HTTP:given\", \"clock\", \"file\" }\n  outputs = { \"stdout\" }\n"
+           "  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP:given\" note \"test\"\n"
+           "  boundary_in fn side_door : (r: str) -> str side_effect reads \"HTTP:given\" invokes serve note \"test\"\n"
            "  reader fn read_clock : () -> float side_effect reads \"clock\" note \"test\"\n"
            "  reader fn read_dir : (p: str) -> list<str> side_effect reads \"file\" invokes shape note \"test\"\n"
            "  orchestrator fn run : (r: str) -> str invokes read_clock, side_door, shape note \"test\"\n"
@@ -523,10 +523,10 @@ def _probe_readers():
 def _probe_stores():
     """A store holds one pure function's answers, is named by the orchestrator that keeps them, and by nothing else."""
     bad = []
-    src = ("module m\n  inputs = { \"HTTP\" }\n  outputs = { \"stdout\" }\n"
+    src = ("module m\n  inputs = { \"HTTP:given\" }\n  outputs = { \"stdout\" }\n"
            "  store compiled = compile_it \"a statement is built once; render.feature\"\n"
            "  store wrong = door \"held from the world\"\n"
-           "  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP\" side_effect reads_writes \"store:compiled\"\n"
+           "  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP:given\" side_effect reads_writes \"store:compiled\"\n"
            "  orchestrator fn run : (r: str) -> str invokes compile_it side_effect reads_writes \"store:compiled\" side_effect reads \"store:GHOST\"\n"
            "  fn compile_it : (r: str) -> str\n"
            "  boundary_out fn sink : (s: str) -> bool side_effect writes \"stdout\"\n"
@@ -590,7 +590,7 @@ def _probe_surface():
     bad = []
     src = ("module m\n"
            "  inputs = { \"caller\" : \"a library call\", \"clock\", \"idle\" }\n"
-           "  outputs = { \"database\", \"stdout\" }\n"
+           "  outputs = { \"database:given\", \"stdout\" }\n"
            "  env A : str\n  store s = shape \"kept\"\n"
            "  type Models = list<str>\n"
            "  boundary_in fn door : (r: str, models: Models) -> str side_effect reads \"caller\" side_effect reads \"env:A\"\n"
@@ -599,17 +599,17 @@ def _probe_surface():
            "  reader fn read_clock : () -> float side_effect reads \"clock\"\n"
            "  orchestrator fn run : (r: str) -> str invokes shape, read_clock, read_models, sink, peek side_effect reads_writes \"store:s\"\n"
            "  fn shape : (r: str) -> str\n"
-           "  boundary_out fn sink : (s: str) -> bool side_effect reads_writes \"database\"\n"
+           "  boundary_out fn sink : (s: str) -> bool side_effect reads_writes \"database:given\"\n"
            "  boundary_out fn peek : (s: str) -> bool side_effect reads \"stdout\"\n"
            "  boundary_out fn spill : (s: str) -> bool side_effect writes \"network\"\n"
-           "  boundary_in fn back : (r: str) -> str side_effect writes \"database\"\n"
+           "  boundary_in fn back : (r: str) -> str side_effect writes \"database:given\"\n"
            "  chain c = door -> run -> sink\n")
     m = _module(src)
-    if m["inputs"] != [{"value": "caller", "description": "a library call"}, {"value": "clock", "description": ""}, {"value": "idle", "description": ""}] or m["outputs"] != [{"value": "database", "description": ""}, {"value": "stdout", "description": ""}]:
+    if m["inputs"] != [{"value": "caller", "description": "a library call"}, {"value": "clock", "description": ""}, {"value": "idle", "description": ""}] or m["outputs"] != [{"value": "database:given", "description": ""}, {"value": "stdout", "description": ""}]:
         bad.append(f"surface lists wrong: {m['inputs']} {m['outputs']}")
     got = [f for f in validate(m) if f["code"].startswith(("surface", "boundary_without", "door_takes"))]
     want = [{"is_err": True, "code": "surface_unknown", "message": "Function 'read_models' reads 'filesystem', which inputs does not list", "category": "client", "results": [], "detail": {"function": "read_models", "target": "filesystem", "side": "inputs"}},
-            {"is_err": True, "code": "surface_unknown", "message": "Function 'sink' reads 'database', which inputs does not list", "category": "client", "results": [], "detail": {"function": "sink", "target": "database", "side": "inputs"}},
+            {"is_err": True, "code": "surface_unknown", "message": "Function 'sink' reads 'database:given', which inputs does not list", "category": "client", "results": [], "detail": {"function": "sink", "target": "database:given", "side": "inputs"}},
             {"is_err": True, "code": "surface_unknown", "message": "Function 'peek' reads 'stdout', which inputs does not list", "category": "client", "results": [], "detail": {"function": "peek", "target": "stdout", "side": "inputs"}},
             {"is_err": True, "code": "surface_unknown", "message": "Function 'spill' writes 'network', which outputs does not list", "category": "client", "results": [], "detail": {"function": "spill", "target": "network", "side": "outputs"}},
             {"is_err": True, "code": "surface_unused", "message": "inputs lists 'idle', which no boundary reads", "category": "client", "results": [], "detail": {"side": "inputs", "target": "idle"}},
@@ -632,19 +632,19 @@ def _probe_surface():
     a_reader = validate(_module("module m\n  reader fn r : () -> str\n"))
     if [f for f in a_reader if f["code"] == "boundary_without_surface"] != [{"is_err": True, "code": "boundary_without_surface", "message": "Function 'r' is a reader that reads nothing; a boundary touches a side of the world", "category": "server", "results": [], "detail": {"function": "r"}}]:
         bad.append(f"a reader that reads no side faults boundary_without_surface: {a_reader}")
-    open_ = validate(_module("module m\n  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP\" invokes run note \"test\"\n  orchestrator fn run : (r: str) -> str note \"test\"\n"))
+    open_ = validate(_module("module m\n  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP:given\" invokes run note \"test\"\n  orchestrator fn run : (r: str) -> str note \"test\"\n"))
     if open_ != [{"is_err": True, "code": "surface_undeclared", "message": "Module 'm' has 1 boundary and declares no inputs or outputs, so its surface is open", "category": "client", "results": [], "detail": {"module": "m"}}]:
         bad.append(f"an open surface is one fault: {open_}")
-    open2 = validate(_module("module m\n  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP\" invokes run note \"test\"\n  orchestrator fn run : (r: str) -> str invokes sink note \"test\"\n  boundary_out fn sink : (s: str) -> bool side_effect writes \"stdout\" note \"test\"\n"))
+    open2 = validate(_module("module m\n  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP:given\" invokes run note \"test\"\n  orchestrator fn run : (r: str) -> str invokes sink note \"test\"\n  boundary_out fn sink : (s: str) -> bool side_effect writes \"stdout\" note \"test\"\n"))
     if [f["message"] for f in open2] != ["Module 'm' has 2 boundaries and declares no inputs or outputs, so its surface is open"]:
         bad.append(f"an open surface with two boundaries: {open2}")
-    skeleton = validate(_module("module m\n  inputs = { \"HTTP\" }\n  outputs = { \"stdout\" }\n  fn f : (r: str) -> str note \"test\"\n"))
+    skeleton = validate(_module("module m\n  inputs = { \"HTTP:given\" }\n  outputs = { \"stdout\" }\n  fn f : (r: str) -> str note \"test\"\n"))
     if skeleton != []:
         bad.append(f"a surface declared before its boundaries is not a fault: {skeleton}")
     empty = validate(_module("module m\n  inputs = { }\n  env A : str\n  boundary_in fn c : () -> str side_effect reads \"env:A\" invokes run note \"test\"\n  orchestrator fn run : (r: str) -> str note \"test\"\n"))
     if empty != []:
         bad.append(f"an empty surface is declared, and reading the environment is reading: {empty}")
-    clean = validate(_module("module m\n  inputs = { \"HTTP\" }\n  outputs = { \"stdout\" }\n  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP\" invokes run note \"test\"\n  orchestrator fn run : (r: str) -> str invokes sink note \"test\"\n  boundary_out fn sink : (s: str) -> bool side_effect writes \"stdout\" note \"test\"\n"))
+    clean = validate(_module("module m\n  inputs = { \"HTTP:given\" }\n  outputs = { \"stdout\" }\n  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP:given\" invokes run note \"test\"\n  orchestrator fn run : (r: str) -> str invokes sink note \"test\"\n  boundary_out fn sink : (s: str) -> bool side_effect writes \"stdout\" note \"test\"\n"))
     if clean != []:
         bad.append(f"a closed surface should validate clean: {clean}")
     return bad
@@ -653,14 +653,14 @@ def _probe_surface():
 def _probe_awaited():
     """The awaited word is read and propagates up every call whose answer comes back. A pure fn may carry it: it awaits what it is handed."""
     bad = []
-    src = ("module m\n  inputs = { \"HTTP\" }\n  outputs = { \"database\" }\n"
+    src = ("module m\n  inputs = { \"HTTP:given\" }\n  outputs = { \"database:given\" }\n"
            "  dispatch d = { \"a\" -> fine, \"b\" -> waits }\n"
-           "  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP\"\n"
+           "  boundary_in fn door : (r: str) -> str side_effect reads \"HTTP:given\"\n"
            "  orchestrator fn run : (r: str) -> str invokes d, sink\n"
            "  orchestrator fn run_ok : (r: str) -> str awaited invokes sink\n"
            "  fn fine : (r: str) -> str\n"
            "  fn waits : (r: str) -> str awaited\n"
-           "  boundary_out fn sink : (s: str) -> bool awaited side_effect writes \"database\"\n"
+           "  boundary_out fn sink : (s: str) -> bool awaited side_effect writes \"database:given\"\n"
            "  chain c = door -> run_ok -> sink\n")
     m = _module(src)
     if [f["awaited"] for f in m["functions"]] != [False, False, True, False, True, True]:
@@ -710,10 +710,10 @@ def _probe_render():
     expected = {
         "module": "m",
         "columns": [
-            {"index": 1, "title": "Input boundary", "nodes": [{"name": "read_it", "role": "boundary_in", "effects": ["HTTP"]}]},
+            {"index": 1, "title": "Input boundary", "nodes": [{"name": "read_it", "role": "boundary_in", "effects": ["HTTP:given"]}]},
             {"index": 2, "title": "Orchestrators", "nodes": [{"name": "run", "role": "orchestrator", "effects": []}]},
             {"index": 3, "title": "Pure functions", "nodes": [{"name": "classify", "role": "fn", "effects": []}]},
-            {"index": 4, "title": "Output boundary", "nodes": [{"name": "write_it", "role": "boundary_out", "effects": ["database", "socket"]}]},
+            {"index": 4, "title": "Output boundary", "nodes": [{"name": "write_it", "role": "boundary_out", "effects": ["database:given", "socket"]}]},
         ],
         "edges": [{"chain": "c", "src": "classify", "dst": "write_it"}],
     }

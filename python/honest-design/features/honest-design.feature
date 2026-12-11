@@ -879,3 +879,8 @@ Feature: honest-design — reading, checking, drawing and tracing .hd itself
     And every one of those references has the module's declaration_id as referrer_id and the module's name as referrer
     And the name Card appears in the result with the site "Cards, alias" although the module declares Card itself
     And the alias contributes no reference with a site other than "Cards, alias"
+
+  Scenario: _required_side_names requires names on HTTP and database sides
+    Given bare, empty, and named world sides
+    When _required_side_names checks the side effects
+    Then every HTTP or database side with no resource name is reported
