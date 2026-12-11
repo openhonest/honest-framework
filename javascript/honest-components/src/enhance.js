@@ -42,8 +42,12 @@ export function enhance(el, bus, events, handle) {
 // the caller's to hold; nothing is recorded module-side.
 export function scan(root, bus, selector, events, handle) {
   const unsubscribes = [];
-  for (const el of root.querySelectorAll(selector)) {
-    for (const pending of [el].filter((element) => element.getAttribute("hc-enhanced") === null)) {
+  const boundary = "[data-component]";
+  const owner = root.closest?.(boundary) ?? null;
+  const matchingRoot = root.matches?.(selector) ? [root] : [];
+  for (const el of [...matchingRoot, ...root.querySelectorAll(selector)]) {
+    for (const pending of [el].filter((element) =>
+      element.closest(boundary) === owner && element.getAttribute("hc-enhanced") === null)) {
       pending.setAttribute("hc-enhanced", "");
       unsubscribes.push(enhance(pending, bus, events, handle));
     }

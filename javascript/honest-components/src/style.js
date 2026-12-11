@@ -42,11 +42,49 @@ function cssVarReferences(cssText) {
 // (prefixing `@media (...)` with a class is invalid CSS — this is what §6.2 means by "leave @media alone")
 // but the rules inside are still the organism's selectors, so they are scoped; otherwise an author could
 // escape scoping by wrapping a rule in @media. Declared as data, not a branch.
-const GROUP_AT_RULES = new Set(["@media", "@supports", "@container"]);
+const GROUP_AT_RULES = new Set(["@media", "@supports", "@container", "@layer", "@scope", "@starting-style"]);
 
-// The selectors §6.2 leaves global: the page-level elements and the universal selector. A selector led by
-// one of these is intentionally global and is never scoped. Data, not a branch.
-const GLOBAL_LEADERS = new Set(["html", "body", "*", ":root"]);
+const SELECTOR_TOKEN = new RegExp(String.raw`${CSS_COMMENT}|${CSS_QUOTED}|${CSS_ESCAPE}|\|\||\s+|.`, "gis");
+const SELECTOR_CLASS = new RegExp(String.raw`^\.(${CSS_IDENTIFIER})`, "i");
+const AT_RULE = new RegExp(String.raw`^(?:\s|${CSS_COMMENT})*@(${CSS_IDENTIFIER})`, "i");
+const SELECTOR_DEPTH = new Map([["(", 1], ["[", 1], [")", -1], ["]", -1]]);
+const SIBLING_COMBINATORS = new Set(["+", "~", "||"]);
+const GLOBAL_SELECTORS = new Set(["html", "body", "*", ":root"]);
+
+function selectorTokens(selector) {
+  const topLevel = [];
+  let depth = 0;
+  for (const token of selector.matchAll(SELECTOR_TOKEN)) {
+    for (const outer of [token].filter(() => depth === 0)) {
+      topLevel.push(outer);
+    }
+    depth += SELECTOR_DEPTH.get(token[0]) ?? 0;
+  }
+  return topLevel;
+}
+
+function splitSelectors(prelude) {
+  const selectors = [];
+  let start = 0;
+  for (const comma of selectorTokens(prelude).filter(([text]) => text === ",")) {
+    selectors.push(prelude.slice(start, comma.index).trim());
+    start = comma.index + 1;
+  }
+  selectors.push(prelude.slice(start).trim());
+  return selectors;
+}
+
+function scopeSelector(selector, block) {
+  const topLevel = selectorTokens(selector).map(([text]) => text).filter((text) => !text.startsWith("/*"));
+  const edges = topLevel.findIndex((text) => SIBLING_COMBINATORS.has(text) || text === ">" || text.trim() === "");
+  const firstEdge = topLevel.slice(edges).find((text) => text.trim() !== "");
+  const leadingClass = selector.match(SELECTOR_CLASS);
+  const name = leadingClass === null ? "" : decodeCssIdentifier(leadingClass[1]);
+  const owned = name === block || name.startsWith(`${block}__`) || name.startsWith(`${block}--`);
+  const anchored = owned && !SIBLING_COMBINATORS.has(firstEdge);
+  const prefix = SIBLING_COMBINATORS.has(topLevel[0]) ? `.${block} * ` : `.${block} `;
+  return { true: selector, false: prefix + selector }[anchored || GLOBAL_SELECTORS.has(selector)];
+}
 
 // Scope one organism CSS file under its BEM block (§6.2). Every rule the organism owns has its selectors
 // prefixed with `.<block> ` unless the selector is already namespaced or is an intentionally global
@@ -56,24 +94,23 @@ const GLOBAL_LEADERS = new Set(["html", "body", "*", ":root"]);
 export function scopeCss(cssText, block) {
   return splitRules(cssText)
     .map((rule) => {
-      const prelude = rule.prelude.trim();
+      const lastStatement = selectorTokens(rule.prelude).findLast(([text]) => text === ";");
+      const start = lastStatement === undefined ? 0 : lastStatement.index + 1;
+      const statements = rule.prelude.slice(0, start);
+      const prelude = rule.prelude.slice(start).trim();
+      const atRule = prelude.match(AT_RULE);
       const style = {
         true: () => {
-          const atName = prelude.match(/^@[\w-]+/)[0];
+          const atName = `@${decodeCssIdentifier(atRule[1]).toLowerCase()}`;
           const body = GROUP_AT_RULES.has(atName) ? scopeCss(rule.body, block) : rule.body;
           return `${prelude} {${body}}`;
         },
         false: () => {
-          const selectors = prelude.split(",").map((raw) => {
-            const selector = raw.trim();
-            const leader = (selector.match(/^(\*|:root|[a-zA-Z][\w-]*)/) || [""])[0];
-            const global = selector.startsWith(`.${block}`) || GLOBAL_LEADERS.has(leader);
-            return { true: selector, false: `.${block} ${selector}` }[global];
-          });
+          const selectors = splitSelectors(prelude).map((selector) => scopeSelector(selector, block));
           return `${selectors.join(", ")} {${rule.body}}`;
         },
       };
-      return style[prelude.startsWith("@")]();
+      return statements + style[atRule !== null]();
     })
     .join("\n");
 }

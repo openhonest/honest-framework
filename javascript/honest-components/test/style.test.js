@@ -144,3 +144,38 @@ test("escaped invalid CSS scalars cannot masquerade as canonical tokens", () => 
     "CSS references --ht-space-md\uD7FF which is neither block-owned nor a canonical Page token",
   ]);
 });
+
+test("scopeCss preserves nested selector alternatives and exact BEM classes", () => {
+  const css = String.raw`.card-extra, :is(.a, :not([data-x="a,b"])), .escaped\,comma, .card--primary:hover, .card__body, .\63 ard:has(+ .outside) { x: 1 }`;
+  assert.equal(scopeCss(css, "card"),
+    String.raw`.card .card-extra, .card :is(.a, :not([data-x="a,b"])), .card .escaped\,comma, .card--primary:hover, .card__body, .\63 ard:has(+ .outside) { x: 1 }`);
+});
+
+test("scopeCss contains initial sibling combinators and limits deliberate globals", () => {
+  assert.equal(scopeCss("body, body.theme .row, :root .row, *:not(.card), .card /* between */ + .outside, .card~.outside, .card > .a + .b, + .outside, ~ .loose { x: 1 }", "card"),
+    "body, .card body.theme .row, .card :root .row, .card *:not(.card), .card .card /* between */ + .outside, .card .card~.outside, .card > .a + .b, .card * + .outside, .card * ~ .loose { x: 1 }");
+});
+
+test("scopeCss scopes selectors in additional style-rule groups", () => {
+  assert.equal(scopeCss("@layer tabs { @scope (.shell) { @starting-style { .row { x: 1 } } } }", "card"),
+    "@layer tabs {@scope (.shell) {@starting-style {.card .row { x: 1 }}}}");
+});
+
+test("scopeCss preserves statements and handles commented or escaped group preludes", () => {
+  assert.equal(scopeCss(String.raw`@import url("a;b.css"); /* header */ @\6D edia screen { .row { x: 1 } }`, "card"),
+    String.raw`@import url("a;b.css");/* header */ @\6D edia screen {.card .row { x: 1 }}`);
+  assert.equal(scopeCss('@charset "UTF-8";.row { x: 1 }', "card"),
+    '@charset "UTF-8";.card .row { x: 1 }');
+});
+
+test("a column selector cannot bypass the same leading-compound checks as siblings", () => {
+  assert.equal(scopeCss(".card||.outside, || .outside { x: 1 }", "card"),
+    ".card .card||.outside, .card * || .outside { x: 1 }");
+});
+
+test("scopeCss retains adjacent selector text, uppercase CSS escapes and child anchors", () => {
+  assert.equal(scopeCss(".a,.b { x: 1 }", "card"), ".card .a, .card .b { x: 1 }");
+  assert.equal(scopeCss(".card>.child + .peer { x: 1 }", "card"), ".card>.child + .peer { x: 1 }");
+  const escaped = String.raw`.caf\E9 -card:focus { x: 1 }`;
+  assert.equal(scopeCss(escaped, "café-card"), escaped);
+});

@@ -148,7 +148,7 @@ This is visible in rendered HTML:
 
 honest-observe sees two independent instrumentation events: one for `data-component="data-table"` and one for `data-component="button"`. Each component is observable independently, regardless of nesting.
 
-Behavioural enhancement is sovereign in the same way. An `h*-` attribute — a declaration handled by a lazy-loaded client module (framework spec, the `h*-` skill registry) — acts only on the element it sits on, within that element's component; it never reaches across a `data-component` boundary into a nested component. A module enhancing an organism does not enhance an atom composed inside it, and vice versa. Composition does not create confusion about ownership for behaviour any more than it does for CSS.
+Behavioural enhancement is sovereign in the same way. An `h*-` attribute — a declaration handled by a lazy-loaded client module (framework spec, the `h*-` skill registry) — acts only on the element it sits on, within that element's component; it never reaches across a `data-component` boundary into a nested component. A module enhancing an organism does not enhance an atom composed inside it, and vice versa. A scan handles the matching root and descendants whose nearest `data-component` ancestor is the same element as the scan root’s nearest `data-component` ancestor, including the root itself when finding its owner. A scan outside any component handles unowned descendants. Nested components, even with the same name, get their own scan.
 
 ### 2.4 The Client Behaviour Contract
 
@@ -306,18 +306,7 @@ When a molecule's template includes a button atom, the button's classes remain `
 
 **Atoms and molecules:** namespace is declared by convention, not enforced. The CSS file is a static asset. A well-named component author writes only namespaced classes. The convention is simple enough to follow without tooling.
 
-**Organisms:** namespace is enforced at mount time by the component runtime. The algorithm:
-
-```
-scan_css(css_text, block_name):
-    for each selector in css_text:
-        if selector starts with "." + block_name:
-            leave it alone                    ← already namespaced
-        if selector is a global element (html, body, :root, *, @media):
-            leave it alone                    ← intentionally global
-        else:
-            prepend "." + block_name + " "    ← scope to this organism
-```
+**Organisms:** namespace is enforced at mount time by the component runtime. Split selector lists only at top-level commas. An owned selector starts with the exact BEM block class, an element class (`.<block>__name`), or a modifier class (`.<block>--name`). A sibling combinator that can move the match outside the leading owned element requires scoping under the block. Only the bare selectors `html`, `body`, `:root` and `*` are intentionally global. Prefix every other selector with the block and a descendant combinator. At-rule statements and group preludes are preserved. The contained style rules of conditional groups and layers are scoped.
 
 The rewriting is automatic. An organism author who writes `.row` inside `data-table.css` gets `.data-table .row` after the scan. An atom author who writes `.button` inside their own `button.css` is never scanned by the organism — the atom's CSS file is separate and mounted globally before any organism mounts.
 

@@ -20,7 +20,7 @@ Feature: honest-components — interactive component behaviours
   Scenario: scan enhances every unenhanced element matching a component's selector
     Given a root, an event bus, a selector, a component's events, and its handle
     When scan reads the elements matching the selector
-    Then it enhances and marks each one lacking hc-enhanced, skipping the already-enhanced, and returns their unsubscribes
+    Then it enhances and marks unmarked matches with the scan root’s nearest component owner, including a matching root, and returns their unsubscribes
 
   Scenario: toggled reads a switch's next checked state from the DOM
     Given a switch element
@@ -50,7 +50,7 @@ Feature: honest-components — interactive component behaviours
   Scenario: scopeCss scopes an organism's selectors under its BEM block
     Given an organism's CSS file and its block name
     When scopeCss rewrites it
-    Then it prefixes every selector the organism owns with the block, leaving already-namespaced, global, and group at-rule preludes alone
+    Then it scopes each selector alternative, preserving safe BEM anchors, bare global selectors and group at-rule preludes
 
   Scenario: tokenContractViolations checks the style.json to CSS token bijection
     Given an organism manifest with owned tokens and declared Page uses and its CSS
@@ -77,3 +77,18 @@ Feature: honest-components — interactive component behaviours
     Given CSS with comments, quoted strings and nested functions
     When cssVarReferences reads the text
     Then it yields the exact names read by var functions, including fallbacks
+
+  Scenario: selectorTokens preserves only the top-level tokens of a selector
+    Given a selector with functions, attribute values and CSS escapes
+    When selectorTokens reads it
+    Then nested delimiters do not participate in namespace decisions
+
+  Scenario: splitSelectors separates only top-level selector alternatives
+    Given a selector list with top-level and nested commas
+    When splitSelectors reads that list
+    Then each top-level alternative remains whole
+
+  Scenario: scopeSelector keeps only selectors anchored to their owned namespace or intentionally global
+    Given a selector and block name
+    When scopeSelector applies the namespace
+    Then ownership is based on the exact BEM class and does not allow an initial sibling escape

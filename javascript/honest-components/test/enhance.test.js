@@ -10,6 +10,7 @@ import { applyChanges, enhance, scan } from "../src/index.js";
 const el = (attrs = {}) => {
   const store = { ...attrs };
   return {
+    closest: () => null,
     getAttribute: (name) => (name in store ? store[name] : null),
     setAttribute: (name, v) => { store[name] = String(v); },
     _store: store,
@@ -94,4 +95,42 @@ test("scan enhances each unenhanced element matching the selector, marks it, and
 
   bus.fire(fresh, { type: "click", preventDefault: () => {} });
   assert.equal(fresh.getAttribute("aria-checked"), "true"); // the fresh element is live
+});
+
+test("scan respects nearest ownership identity and includes a matching subtree root", () => {
+  const bus = makeBus();
+  const outer = el({ "data-component": "card", "hc-sample": "" });
+  const inner = el({ "data-component": "card", "hc-sample": "" });
+  const own = el({ "hc-sample": "" });
+  const nested = el({ "hc-sample": "" });
+  const owner = (element, boundary) => (selector) => {
+    assert.equal(selector, "[data-component]");
+    return boundary ?? element;
+  };
+  own.closest = owner(own, outer);
+  nested.closest = owner(nested, inner);
+  outer.closest = owner(outer);
+  inner.closest = owner(inner);
+  outer.matches = (selector) => selector === "[hc-sample]";
+  inner.matches = outer.matches;
+  outer.querySelectorAll = () => [own, inner, nested];
+  inner.querySelectorAll = () => [nested];
+  const swap = { ...el(), closest: owner(null, outer), matches: () => false, querySelectorAll: () => [own] };
+  assert.equal(scan(swap, bus, "[hc-sample]", EVENTS, handle).length, 1);
+  assert.equal(scan(outer, bus, "[hc-sample]", EVENTS, handle).length, 1);
+  assert.equal(inner.getAttribute("hc-enhanced"), null);
+  assert.equal(nested.getAttribute("hc-enhanced"), null);
+  assert.equal(scan(inner, bus, "[hc-sample]", EVENTS, handle).length, 2);
+  assert.equal(scan(outer, bus, "[hc-sample]", EVENTS, handle).length, 0);
+  assert.deepEqual(bus.subs.map(({ element }) => element), [own, own, outer, outer, inner, inner, nested, nested]);
+});
+
+test("scan from a Document enhances unowned matches without entering a component", () => {
+  const bus = makeBus();
+  const outside = el({ "hc-sample": "" });
+  const component = el({ "hc-sample": "" });
+  component.closest = () => component;
+  const root = { querySelectorAll: () => [outside, component] };
+  assert.equal(scan(root, bus, "[hc-sample]", EVENTS, handle).length, 1);
+  assert.deepEqual(bus.subs.map(({ element }) => element), [outside, outside]);
 });
