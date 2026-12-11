@@ -249,22 +249,7 @@ on_error = "warn"
 
 ### 3.2 File Discovery
 
-```
-FUNCTION discover_files(paths, exclude):
-    files ← []
-
-    FOR EACH path IN paths:
-        IF path is a file:
-            IF NOT matches_any(path, exclude):
-                APPEND path TO files
-        IF path is a directory:
-            FOR EACH file IN recursive_walk(path):
-                IF honest_parse recognizes file.extension:
-                    IF NOT matches_any(file, exclude):
-                        APPEND file TO files
-
-    RETURN files
-```
+An eligible source falls under an input path, is recognized by honest-parse, and matches none of the exclusion patterns. Directory inputs include eligible descendants recursively.
 
 honest-check takes no language. honest-parse owns the extension-to-grammar table, and the grammar for each file is detected from its extension when honest-parse parses it. Discovery keeps a file when honest-parse recognizes its extension, and the checker requests each file's syntax tree through the declared parser boundary under the grammar honest-parse selects for that file's path. A single run may therefore cover a mixed tree; each file is read under its own grammar, so a Python backend and a browser JavaScript client are checked together, each file under the right rules, with no language named at the boundary.
 
@@ -281,36 +266,15 @@ Extensions honest-parse recognizes:
 
 honest-check must resolve import aliases to identify honest-framework calls regardless of how they are imported.
 
-```
-FUNCTION resolve_aliases(ast):
-    aliases ← {}
+A direct spelling or a resolved import binding identifies the same framework call.
 
-    FOR EACH import_statement IN ast:
-        // Python: from honest_type import vocabulary as v
-        IF import_statement is "from honest_type import X as Y":
-            aliases[Y] ← X
+| Binding form | Resolution |
+| --- | --- |
+| Python named import from `honest_type`, or JavaScript named import from `honest-type` | The local name, including an explicit alias, denotes the imported framework symbol. |
+| Python module import or JavaScript namespace import | A member reached through the local module alias denotes that member of the imported framework module. |
+| Direct call spelling | The exact framework function name is recognized. |
 
-        // Python: import honest_type as ht
-        IF import_statement is "import honest_type as Z":
-            aliases[Z + ".*"] ← "honest_type.*"
-
-        // JavaScript: import { vocabulary as v } from 'honest-type'
-        IF import_statement is "import { X as Y } from 'honest-type'":
-            aliases[Y] ← X
-
-        // JavaScript: import * as ht from 'honest-type'
-        IF import_statement is "import * as Z from 'honest-type'":
-            aliases[Z + ".*"] ← "honest_type.*"
-
-    RETURN aliases
-
-FUNCTION is_honest_call(node, name, aliases):
-    IF node.func.name = name:
-        RETURN true
-    IF node.func.name IN aliases AND aliases[node.func.name] = name:
-        RETURN true
-    RETURN false
-```
+An alias with no matching framework binding supplies no match.
 
 ### 3.4 Declaration Graph
 
@@ -330,11 +294,9 @@ Rules operate on this graph, not on raw ASTs. This separates parsing concerns fr
 
 **Module layout.** The checker keeps three kinds of function apart. The input and output functions are as thin as they can be, and each one talks only to an orchestrator. An orchestrator holds the business and routing logic, and it hands every piece of real processing to a pure function. The pure functions do all of that processing, and they do no input or output.
 
-`check_paths` is the orchestrator at startup, and `run_check` is the orchestrator for command-line checks. An orchestrator does no reading and no parsing itself. It calls the thin reader `read_source` to get the file's bytes, and it calls the thin reader `load_config` to get the project's rule configuration, and each reader hands its result back to the orchestrator. `read_source` returns the raw bytes, not decoded text, because honest-parse parses bytes and reports byte offsets, and a node's span is read by slicing those bytes; a decoded string would misalign the moment the file held a non-ASCII character. The orchestrator obtains the parsed root through the declared honest-parse boundary and hands it, together with the original bytes, to the pure context builder.
+The startup and command-line orchestrators obtain source bytes and configuration through declared readers, and obtain the parsed root through the declared parser boundary. The check context has a single pure construction path. It contains that parsed root, its node inventory, the alias and role maps, the exact source bytes, the source path, and configuration. A source-only context has no declaration roles. When declaration evidence is admitted, the role map carries that evidence. Aliases have one static resolution rule (§3.3).
 
-The public source-taking entry prepares the input for a pure context assembler. The assembler takes the parsed root, the same raw source bytes, the path, and the configuration. It resolves the import aliases by calling `resolve_aliases` on the parsed tree and the source bytes, and walks the syntax-tree nodes. A source-only context has an empty role map. When the caller supplies an admitted declaration, declaration-aware checks use the function roles from that declaration. It calls `resolve_aliases` and not `import_aliases`, because `import_aliases` reads the alias map off a finished context, and the context does not exist yet while the assembler is building it. `resolve_aliases` is the one alias resolver of §3.3 and §3.5, so the assembler reuses it rather than deriving the map a second way. It returns one record that holds the parsed root, the node list, the import-alias map, the declared role map, the source bytes, the path, and the configuration. That record is the check context. Only the assembler builds it, and it runs no rule and does no input or output.
-
-The orchestrator takes the returned context and passes it to `check_source`, the pure function that runs the rules. `check_source` does not build the context. It passes the context to the rule groups, and then it applies suppression and returns the diagnostics. The rule groups pass the context down to the shared helpers they call, so `check_source` reaches the small helpers through the rule groups rather than calling them itself.
+Construction and per-file rules receive the same context. The pure checking entry applies the applicable constructor rules and per-file rules, then suppression, and returns diagnostics. Rule evaluation and helper analysis obtain all evidence through their inputs.
 
 The startup, command-line, and whole-program checks use the same grammar and parser recovery behavior. Put parser calls at declared boundaries and supply parsed inputs to pure crossing checks. Preserve the behavior of existing public source-taking entry points, including direct calls on paths with no recognized extension. Keep each reported path and byte span associated with the source that produced it. Declare pure calls against the module that publishes the called function.
 
@@ -344,17 +306,11 @@ A parser failure that yields no tree stops checking the affected input and carri
 
 When a package has several architecture declarations, a source definition may use a role from a sibling declaration only through an explicit binding to the exact definition and owning card. Validate the binding before using the role. A missing, stale, or conflicting binding grants no role from a sibling declaration. A binding never grants a role to another definition with the same name. Single-declaration packages retain their existing discovery behavior.
 
-Every function that reads the context receives it from the caller above it. No function builds its own context, and no helper does input or output to fetch missing data. So the context has one builder and a clear line of callers. The assembler returns it to the orchestrator, the orchestrator passes it to `check_source`, `check_source` passes it to the rule groups, and the rule groups pass it to the helpers.
-
-Three submodules hold the shared helpers. `nodes` holds the small utilities for the syntax tree, `analysis` holds the heavier analyzers, and `bindings` holds the helpers that read vocabulary and binding data their callers supply. The design declares every helper as a pure function, and every helper takes the context.
-
-The rule groups keep their existing work. `check_construction` runs the construction-time rules and picks the ones that apply by constructor, `check_per_file` runs the per-file HC-P, HC, and HC-HF rules, and `apply_suppression` applies suppression to the diagnostics. The rules stay nested as data inside their rule group, and they do not become separate module-level definitions.
-
-This arrangement spreads the checking engine across modules instead of packing it into one oversized file, which slop-audit L1.17 forbids. It also keeps the roles apart. The thin input and output functions talk only to an orchestrator, the orchestrator routes and delegates, and the context assembler, `check_source`, the rule groups, and the shared helpers do every piece of processing as pure functions.
+The context is supplied through the caller chain. A helper neither reconstructs it nor reads absent evidence from the world. Boundary functions and orchestrators preserve their declared call directions, and rule evaluation remains pure.
 
 ### 3.5 Recognizing the framework's constructs
 
-honest-check recognizes the framework's constructs — chains, state machines, template class references, watchlisted calls — inside the rule that checks each one. The declaration graph the context assembler prepares (§3.4) is honest-check's record of the chains and state machines a file declares, resolved against the import-alias map `resolve_aliases` builds (§3.3), and the rules read it. `resolve_aliases` is honest-check's own internal function: the assembler calls it from inside the core to seed each `CheckContext`'s alias map, and nothing outside honest-check imports it.
+honest-check recognizes the framework's constructs — chains, state machines, template class references, watchlisted calls — inside the rule that checks each one. The declaration graph the context assembler prepares (§3.4) is honest-check's record of the chains and state machines a file declares, resolved against the static import-alias map (§3.3). Rules read that graph without resolving the same binding again.
 
 honest-test recognizes the same constructs by a different mechanism, and the two tools share no recognizer. honest-test loads each module under test and reads its live chains, state machines, components and vocabularies off honest-type's metadata (honest-test §11), rather than extracting them statically from a parse tree. Because it reads the running declarations, it needs no static chain or state-machine recognizer, and no alias resolver of its own.
 
@@ -403,77 +359,29 @@ These rules fire when honest-framework objects are constructed: `vocabulary()`, 
 
 **Trigger:** Two types in the same vocabulary can both match the same token.
 
-```
-FUNCTION check_HC003(vocabulary):
-    type_names ← vocabulary.base_types.keys()
+| Pair of base recognizers | Static outcome |
+| --- | --- |
+| Two Sets | A nonempty intersection is an HC003 error naming both types and their shared members. |
+| Set and predicate | HC003 info identifies possible overlap. Honest Test evaluates the predicate on each Set member and warns on shared matches. |
+| Two predicates | HC003 info identifies overlap as a verification obligation for Honest Test. |
 
-    FOR EACH pair (A, B) IN combinations(type_names, 2):
-        recog_A ← vocabulary.base_types[A]
-        recog_B ← vocabulary.base_types[B]
-
-        IF both are Sets:
-            overlap ← recog_A ∩ recog_B
-            IF overlap not empty:
-                EMIT error(HC003,
-                    f"Types '{A}' and '{B}' share values: {overlap}")
-
-        IF one is Set, one is Predicate:
-            // honest-check never executes application code, so it cannot evaluate the
-            // predicate over the Set's members. It emits an info pointing to honest-test
-            // (section 1.1); honest-test runs the predicate over each Set value at test time
-            // and emits a warning for any value matched by both.
-            EMIT info(HC003,
-                "Set and predicate type may overlap on a Set value — verified by honest-test")
-
-        IF both are Predicates:
-            EMIT info(HC003,
-                "Predicate × predicate overlap cannot be checked statically — verified by honest-test")
-```
+Checker does not execute predicates.
 
 Both predicate-involved overlaps are statically undecidable (the predicate is opaque source), so the static rule emits an `info` directing the developer to the runtime check, exactly as section 1.1 prescribes. The `Error/Warning` severity in the rule table refers to the decidable Set × Set case (error) and the runtime Set × predicate case honest-test performs (warning); the static rule itself emits error (Set × Set) or info (any predicate involved).
 
 #### HC006 — Composed type references unknown base type
 
-```
-FUNCTION check_HC006(vocabulary):
-    FOR EACH comp IN vocabulary.composed_types:
-        FOR EACH req_type IN comp.requires.keys():
-            IF req_type NOT IN vocabulary.base_types:
-                EMIT error(HC006, comp.name,
-                    f"Composed type requires unknown base type '{req_type}'")
-
-        capture_type ← unwrap_maybe(comp.captures)
-        IF capture_type NOT IN vocabulary.base_types:
-            EMIT error(HC006, comp.name,
-                f"Composed type captures unknown base type '{capture_type}'")
-```
+An undeclared base name in a composition's requirements or capture is an HC006 error at the composition. A Maybe capture names the base inside the optional declaration. The finding identifies which requirement or capture name is unknown.
 
 #### HC007 — Empty chain
 
-```
-FUNCTION check_HC007(chain):
-    IF len(chain.links) = 0:
-        EMIT error(HC007, chain.name, "Chain has no links")
-```
+A chain whose declared link list is empty is an HC007 error naming the chain.
 
 #### HC011 — Catch-all recognizer
 
-A recognizer that accepts all (or nearly all) inputs is not a type. Because a predicate is opaque source, deciding this requires *running* the recognizer, so it is a runtime check, not a static one: the `vocabulary()` constructor performs it at construction time — rejecting a catch-all before the vocabulary exists — and honest-test repeats it over the generated suite. The sampling both perform is:
+A recognizer that accepts all (or nearly all) inputs is not a type. Because a predicate is opaque source, deciding this requires *running* the recognizer, so it is a runtime check, not a static one: the `vocabulary()` constructor performs it at construction time — rejecting a catch-all before the vocabulary exists — and honest-test repeats it over the generated suite. Both use the same fixed corpus.
 
-```
-FUNCTION check_HC011(recognizer, type_name):
-    IF recognizer is a Set:
-        // Sets are always bounded — not a catch-all
-        RETURN
-
-    // For predicates: sample 1000 strings from a fixed deterministic corpus
-    sample ← catch_all_corpus(1000)
-    accepted ← COUNT s IN sample WHERE recognizer(s) = true
-
-    IF accepted / 1000 > 0.95:
-        REJECT(HC011, type_name,
-            "Recognizer accepts nearly all inputs — not a discriminating type")
-```
+A bounded Set is exempt. At construction, a predicate that accepts more than 95 percent of the fixed 1,000-string corpus is refused with HC011, naming the type. Exactly 95 percent does not meet the refusal threshold.
 
 **Note:** running the predicate is exactly what honest-check does not do — it is a pure static analyzer that never executes application code. So honest-check does not sample the predicate itself; on each predicate recognizer it emits an `info` (CLI and LSP) directing the developer to the runtime checks that decide it, the same static-emits-info / runtime-decides split HC003 uses for predicate overlaps. The catch-all cannot ship regardless: the `vocabulary()` constructor rejects it at construction, and honest-test rejects it under the generated suite.
 
@@ -481,20 +389,13 @@ FUNCTION check_HC011(recognizer, type_name):
 
 #### HC-SM01, HC-SM02, HC-SM05 — State machine vocabulary violations
 
-```
-FUNCTION check_state_machine_vocab(machine):
-    FOR EACH (state, event) IN machine.transitions.keys():
-        IF state NOT IN machine.states:
-            EMIT error(HC-SM01, machine.name,
-                f"State '{state}' in transition table not in states vocabulary")
-        IF event NOT IN machine.events:
-            EMIT error(HC-SM02, machine.name,
-                f"Event '{event}' in transition table not in events vocabulary")
+| Reference absent from its declared vocabulary | Error |
+| --- | --- |
+| Transition source state | HC-SM01 |
+| Transition event | HC-SM02 |
+| Initial state | HC-SM05 |
 
-    IF machine.initial NOT IN machine.states:
-        EMIT error(HC-SM05, machine.name,
-            f"Initial state '{machine.initial}' not in states vocabulary")
-```
+Each finding names the machine and the undeclared reference.
 
 ### 4.2 Static Analysis Time
 
@@ -542,28 +443,11 @@ These rules require reading and analyzing source files. They fire in CLI and LSP
 
 #### HC001 — Link missing vocabulary
 
-```
-FUNCTION check_HC001(chain):
-    FOR EACH link IN chain.links:
-        IF link has no honest_type metadata:
-            EMIT error(HC001, link.name,
-                "Function in chain has no vocabulary declared. "
-                "Wrap with @link(accepts=..., emits=...) or link() constructor.")
-```
+Each link in a chain must carry honest-type vocabulary metadata. HC001 is an error at a link with no such declaration. The remediation is an explicit link declaration with its accepted and emitted vocabulary.
 
 #### HC002 — Chain type mismatch
 
-```
-FUNCTION check_HC002(chain):
-    FOR i FROM 1 TO len(chain.links) - 1:
-        emits   ← chain.links[i-1].emits.type_names
-        accepts ← chain.links[i].accepts.type_names
-        missing ← accepts - emits
-
-        IF missing is not empty:
-            EMIT error(HC002, chain.links[i].name,
-                f"Accepts types not provided by previous link: {missing}")
-```
+For each adjacent link pair, the downstream accepted types must be a subset of the upstream emitted types. HC002 is an error at the downstream link naming the missing types.
 
 The first link has no predecessor, but its input is not unknown: it receives the manifest `classify()` produces at intake from the request the templates send — the closed, statically-inspectable input boundary (see honest-framework-spec.md, "The input boundary is closed"). So the first link's `accepts` is checked against that **derived** boundary vocabulary, not a separately declared one. The derivation follows the route map (honest-page-architecture.md §9): for a chain, take its `(method, path)` entries; find the templates whose `hx-post`/`hx-get` target those paths; the union of the fields those templates send — the application-state manifest keys (honest-page §5), the form field `name`s, and the `hx-vals` keys, plus the route's path and query parameters — is the boundary vocabulary. A field name that is not statically resolvable (a fully dynamic template expression) makes the boundary unknowable and is itself a violation. A first link declared `boundary=True` is the intake boundary itself and is exempt (it receives the raw request, by design); a first link that declares no vocabulary at all is HC001's concern, exactly as for any other link.
 
@@ -571,15 +455,7 @@ The first link has no predecessor, but its input is not unknown: it receives the
 
 HC002 runs the boundary *route → template* (does a template supply this route's fields?). HC-REF001 runs the dual, *template → route*: every `hx-get`/`hx-post`/`hx-*` action a template emits must target a mounted route. This is the "Every reference resolves, or the gate stops" principle (honest-framework-spec.md, Verification Model) applied to the rendered surface — a template action pointing at a route nothing mounts is a **dead reference**: it renders, passes every shape test, and does nothing.
 
-```
-FUNCTION check_HC_REF001(routes, scanned_templates):
-    route_patterns ← { (r.method, normalize_path(r.path)) FOR r IN routes }
-    FOR EACH site IN scanned_templates.sites:
-        IF (site.method, normalize_path(site.path)) NOT IN route_patterns:
-            EMIT error(HC-REF001, site.location,
-                "Template action targets {site.method} {site.path}, which no route mounts. "
-                "Point it at a mounted route, or add the route.")
-```
+A template action requires a mounted route with the same method and normalized path. A missing pair is an HC-REF001 error at the reference, naming the target method and path.
 
 The route map is the **union across the project** — a template may target a route mounted in another file — the same closed route set HC002 derives its boundary vocabulary from. Path parameters match through `normalize_path`, so an interpolated target (`/items/{{item.id}}`) resolves against its route pattern (`/items/{id}`). Reference kinds beyond the action target extend the same `HC-REF` family as their grammars land in `parse`: a `{% include %}` to a template; a `class` — whether written in a template or emitted at runtime by an `h*-` module, both statically knowable from source — to a stylesheet rule within its component's BEM namespace (honest-components); a behavioural attribute value (`hf-format="currency"`, `hf-phone-format="us"`) to a member of the closed vocabulary its client runtime *declares* — honest-format emits its recognized `hf-*` values (format names, input-type names, enumerated option values) as a data manifest, and the check resolves each authored value against that declared set, never against the runtime's internal dispatch labels (declared, never inferred). An `hf-format="curency"` typo names no formatter, so the span renders raw and silently formats nothing — the same dead reference as an unmounted route, caught before render.
 
@@ -587,17 +463,7 @@ The route map is the **union across the project** — a template may target a ro
 
 A template composes others with `{% include "path" %}` and `{% extends "path" %}` (honest-components mounts `atoms/` and `molecules/` on the template search path; honest-page defines the base-template `extends` contract). HC-REF002 resolves each **literal** target against that search path — the "Every reference resolves, or the gate stops" principle applied to composition. A target naming a template no search root holds is a **dead reference**: the page renders until that branch is reached, then fails.
 
-```
-FUNCTION check_HC_REF002(template_roots, scanned_templates):
-    resolvable ← { relative_path(file, root)
-                   FOR root IN template_roots
-                   FOR file IN html_files_under(root) }
-    FOR EACH ref IN scanned_templates.includes:
-        IF ref.target IS a string literal AND ref.target NOT IN resolvable:
-            EMIT error(HC-REF002, ref.location,
-                "Template {ref.tag} targets '{ref.target}', which no template provides. "
-                "Add the template, or fix the path.")
-```
+Literal include targets are resolved against HTML files relative to the configured template roots. An unresolved literal path is an HC-REF002 error at the reference, naming its tag and target.
 
 The **search path is the union of the roots the application registers with its template engine** — the configured templates directory and, by the honest-components convention, its sibling `atoms/` and `molecules/` directories when they exist. A target resolves if it matches a template file relative to any root, exactly as the loader searches: `{% include "button/button.html" %}` resolves under `atoms/`, `{% include "molecules/card/card.html" %}` under the templates root. A **dynamic** target — a variable or expression with no string literal (`{% include some_var %}`) — is not skipped: honest-check traces it to the closed source that sets the variable (the render call that supplied it, and the closed vocabulary that variable ranges over) and resolves every template the vocabulary admits against the roots; a source that is not closed fails there, at the boundary that admitted an unbounded value (§1.1). honest-parse's Jinja grammar (which the HTML grammar cannot supply, reading `{% %}` as opaque text) surfaces a literal target as a `string` child of the include/extends statement and a dynamic one as none.
 
@@ -605,13 +471,7 @@ The **search path is the union of the roots the application registers with its t
 
 A component's markup references CSS classes; a class no stylesheet defines styles nothing — the element renders unstyled (honest-components: every class a component uses is defined in that component's stylesheet). HC-REF003 resolves each **static** class a template emits against the classes the discovered component stylesheets define — the "Every reference resolves, or the gate stops" principle applied to styling. A class no stylesheet defines is a **dead reference**.
 
-```
-FUNCTION check_HC_REF003(defined_classes, scanned_templates):
-    FOR EACH ref IN scanned_templates.class_refs:
-        IF ref.class NOT IN defined_classes:
-            EMIT error(HC-REF003, ref.location,
-                "Class '{ref.class}' is defined by no stylesheet. Add the rule, or fix the class.")
-```
+Every scanned class reference requires a definition in the stylesheet class inventory. An absent definition is an HC-REF003 error at the reference.
 
 `defined_classes` is the union of the class selectors every discovered component stylesheet defines, read through honest-parse's CSS grammar (a `class_name` under a `class_selector`, so a pseudo-class like `:hover` is not mistaken for a class); a class defined for any component resolves, because the BEM namespace *ownership* is enforced separately, at mount time (honest-components §6.2). A class **value** that carries interpolation (`class="card {{ variant }}"`) is traced to its closed source: the interpolated part is followed to where its value is set and to the closed vocabulary it ranges over, and every class name that vocabulary admits is resolved against the defined classes; a source that is not closed fails there (§1.1). Classes a client `h*-` module adds at runtime are equally statically knowable from the module source: honest-check reads the `.js` modules under the search roots and resolves the string-literal arguments to a `classList` method (`add`/`remove`/`toggle`/`replace`/`contains`) and the tokens of a `className` assignment against the same defined-class set — a class a module *can* add that no stylesheet defines is a dead reference too, caught before the module ever runs. A non-literal argument (a variable or expression) is traced the same way, to the closed source of its value (§1.1). (Which `.js` honest-check reads is the search roots for now; a broader client-JS location is a configuration extension.)
 
@@ -619,15 +479,7 @@ FUNCTION check_HC_REF003(defined_classes, scanned_templates):
 
 An `hf-*` attribute names a behaviour by value: `hf-format="currency"` selects a formatter, `hf-phone-format="us"` a phone style. A value the client runtime does not recognize selects nothing — the element renders raw and silently formats nothing, the styling-family analogue of a class no stylesheet defines. HC-REF004 resolves each authored `hf-*` value whose attribute names an **enumerated** vocabulary against honest-format's declared manifest — the same "Every reference resolves" principle applied to behavioural attributes. A value naming no member is a **dead reference**.
 
-```
-FUNCTION check_HC_REF004(vocabulary, scanned_templates):
-    FOR EACH ref IN scanned_templates.hf_refs:
-        allowed = vocabulary[ref.attr]           # None for a free-value attribute
-        IF allowed IS NOT None AND ref.value NOT IN allowed:
-            EMIT error(HC-REF004, ref.location,
-                "Attribute {ref.attr}=\"{ref.value}\" names no member of honest-format's "
-                "declared vocabulary. Fix the value, or extend the vocabulary.")
-```
+A reference to an attribute with a closed Honest Format vocabulary must name one of its members. A value outside that vocabulary is an HC-REF004 error at its reference. Free-value attributes are exempt.
 
 `vocabulary` maps each checked attribute — `hf-format` to the format names, `hf-type` to the input-type names, and each `hf-*-format` option to its enumerated set — to its allowed values, read from the **manifest honest-format emits** (`manifest.json`), never inferred by scraping the runtime's dispatch tables (declared, never inferred). An attribute carrying a free value — `hf-decimals`, `hf-currency`, a raw prefix — names no enumerated vocabulary, is absent from the map, and is not judged; only the closed-vocabulary attributes are resolved. A value carrying interpolation (`hf-format="{{ kind }}"`) is traced to the closed source that sets it and resolved against the manifest vocabulary; a source that is not closed fails there (§1.1). The manifest is read only where a `format_manifest` path is configured, so HC-REF004 runs only where an application declares which honest-format vocabulary its templates target — exactly as HC002/HC-REF001 run only where templates are configured.
 
@@ -643,35 +495,14 @@ For Python, empty `export_source` bytes mean the caller supplied no initializer.
 
 The explicit initializer bytes are authoritative for direct export bindings. Only Python files may supply exception binding evidence. A same-package from-import can be verified only when exactly one supplied Python `__init__.py` path has bytes identical to `export_source` and the import resolves in one hop to a unique supplied Python file. A mismatched or unrelated initializer supplies no origin, and competing candidates cannot be selected by input order. Direct bindings in the explicit bytes remain eligible without a file path.
 
-```
-FUNCTION check_HC_REF005(hd_module, sources, source_functions, export_source):
-    declared ← { d.name FOR d IN hd_module.fn_declarations }
-    defined  ← { f.name FOR f IN source_functions }
-    exported ← {}
-    exceptions ← {}
+| Evidence | Outcome |
+| --- | --- |
+| Nonempty initializer lacks one unambiguous literal string-list `__all__` | HC-REF005 error at the verified initializer path, known module root, or `__init__.py` in that precedence. |
+| Export has no declaration and is not an admitted exception | HC-REF005 error at the export's source location. |
+| Declared and defined function has mismatched parameter counts | HC-REF005 error at the function source location, naming both counts. |
+| Declaration is ahead of the implementation | No finding for the absent body. |
 
-    IF export_source is not empty bytes:
-        export_declaration ← literal_export_list(export_source)
-        IF export_declaration is absent, ambiguous or not a literal string list:
-            EMIT error(HC-REF005, verified_initializer_path or known_module_root or "__init__.py",
-                "The package initializer requires one literal export list in __all__.")
-        ELSE:
-            exported ← { n FOR n IN export_declaration.names }
-            raised ← { name FOR d IN hd_module.fn_declarations FOR name IN d.raises }
-            exceptions ← statically_resolved_exception_exports(sources, export_source) & raised
-
-    FOR EACH name IN exported - declared - exceptions:
-        EMIT error(HC-REF005, source_location_of(name),
-            f"'{name}' is exported by the module and declared in no .hd. "
-            "Declare it, or stop exporting it.")
-
-    # declared - defined is the allowed lag (the .hd runs ahead of the code) and emits nothing.
-
-    FOR EACH name IN (declared & defined) - exceptions:
-        IF arity(hd_module.declaration(name)) ≠ arity(source_function(name)):
-            EMIT error(HC-REF005, source_location_of(name),
-                f"'{name}' is declared with {n} parameters and defined with {m}.")
-```
+An exception export qualifies only when static resolution establishes that it is an exception and a function's declaration names it in `raises`. Such an export is exempt from function declaration and arity checks.
 
 **Declaring more than you build or export is allowed; building or exporting more than you declare is not.** The two directions are not symmetric, because they answer different questions. Every exported name must be declared, since an unlisted export is surface nobody chose. A declared name need not be exported, because the `.hd` is also the module's architecture diagram, and a module may put its internal structure on the record deliberately. honest-design declares its own private readers and validators, and the diagram is better for it. A declared name also need not yet be defined: the build order writes the `.hd` first, so between declaring a function and implementing it the declaration legitimately names code that does not exist yet. The rule holds the surface to the declaration, not the declaration to the surface.
 
@@ -695,25 +526,15 @@ Measured across the framework on 6 October 2026, before the word existed: 74 dis
 
 The two are separate codes because they call for different repairs. The first is a wrong name and someone corrects it. The second is a name that is right and a shape that is wrong, and correcting it means either giving that module a door or moving the function to something that is a library by design. Reporting both as one finding would hand a reader a repair that fits half the cases.
 
-```
-FUNCTION check_seams(caller, declarations, path):
-    FOR EACH function IN caller.functions:
-        FOR EACH side IN function.side_effects:
-            IF side.module IS "" THEN CONTINUE          // no dot: nothing to resolve
-            IF side.module NOT IN declarations THEN CONTINUE   // a module not in view
+A dotted side-effect target whose module is in the declaration set must name an input boundary.
 
-            callee ← declarations[side.module]
-            target ← callee.function_named(side.door)
+| Target in that module | Outcome at the caller's side effect |
+| --- | --- |
+| No function with the named target | HC-REF006 error. |
+| Function exists with any role other than `boundary_in` | HC-REF007 error naming the actual role. |
+| Declared `boundary_in` | Resolved seam. |
 
-            IF target IS absent:
-                EMIT error(HC-REF006, path, function.location,
-                    f"'{function.name}' {side.direction} '{side.module}.{side.door}', and "
-                    f"{side.module} declares no function of that name.")
-            ELSE IF target.role IS NOT "boundary_in":
-                EMIT error(HC-REF007, path, function.location,
-                    f"'{function.name}' {side.direction} '{side.module}.{side.door}', which "
-                    f"{side.module} declares as a {target.role} and not an entrance.")
-```
+A target without a module qualifier or with a module outside the declaration set has no HC-REF006 or HC-REF007 finding.
 
 **A module not in view is skipped, not assumed absent.** A workspace holds the modules it holds, and a declaration may name one from outside it. Reporting a dead reference because the file was not loaded would make the rule depend on how it was invoked, and a gate whose answer changes with its arguments is not a gate. The caller supplies the declarations and the rule judges only those.
 
@@ -731,16 +552,7 @@ A side effect that names the world is untouched. `reads "HTTP"`, `reads "clock"`
 
 Recognizing the bare module name is honest-design's half of this rule. A target written without a dot parses as a world side effect today, which is how `writes "honest-persist"` passes as though it named no module. honest-design marks a target whose name matches a module as a cross-module seam even when the dot is absent, so the checker can tell a disguised seam from a world read. The `.hd` step records that change before the rule is built.
 
-```
-FUNCTION check_ref008(caller, declarations, path):
-    FOR EACH function IN caller.functions:
-        FOR EACH side IN function.side_effects:
-            IF side.module_name NOT IN declarations THEN CONTINUE   // a world target, or a module not in view
-            IF side.door IS "":
-                EMIT error(HC-REF008, path, function.location,
-                    f"'{function.name}' {side.direction} '{side.module_name}', which names a module "
-                    f"and not a door. Name the function it enters, as '{side.module_name}.<door>'.")
-```
+A side-effect target that names a known module but no function is an HC-REF008 error at the caller. The diagnostic identifies the module and requires the specific door name. World resources and modules outside the declaration set do not qualify.
 
 #### HC-REF009: two modules meet at a resource and neither names the other
 
@@ -752,25 +564,7 @@ A shared bare kind raises nothing, because a bare kind is ambient and every modu
 
 **HC-REF009 answers by meaning once the declarations use the closed world-side vocabulary, and the vocabulary is now closed (honest-framework-j15), so enforcement waits on the migration rather than on a ruling.** Measured across 25 declarations on 22 October 2026, the sides were free strings, so one resource was named two ways and an exact-string match missed the join. provider wrote `data_dir` and renderer read `data`, both the design/data directory, and the rule saw no meeting, which was the motivating case escaping the rule it motivated. The cause was the one the layer list just had: a free string compared against a free string answers by spelling. j15 closes the sides into kinds, so a resource named twice resolves to one side and the join becomes visible: provider writes `file:design/data` and renderer reads the same string. The rule is enforceable against a migrated corpus; it fires on nothing useful against the free strings in place today, so the migration to the vocabulary gates it. The ambient test is no longer a membership list that can misspell. A bare kind is ambient and a named kind is not, decided from the string's own shape.
 
-```
-FUNCTION check_ref009(modules, path):
-    writers ← {}   // resource -> [(module, function)]
-    readers ← {}
-    FOR EACH module IN modules:
-        FOR EACH function IN module.functions:
-            FOR EACH side IN function.side_effects:
-                IF side.module_name IS NOT "" THEN CONTINUE     // a seam; HC-REF006/007/008 own it
-                IF NOT couples_on(side.target) THEN CONTINUE    // honest-design: a bare kind is ambient, and "given" never matches another
-                IF side.direction IN ("writes", "reads_writes"): writers[side.target].add((module, function))
-                IF side.direction IN ("reads", "reads_writes"):  readers[side.target].add((module, function))
-    FOR EACH resource IN writers:
-        FOR EACH (wm, wf) IN writers[resource]:
-            FOR EACH (rm, rf) IN readers.get(resource, []):
-                IF wm IS rm THEN CONTINUE                        // one module meeting itself is not two modules meeting
-                EMIT question(HC-REF009, path, wf.location,
-                    f"'{wm.name}' writes '{resource}' and '{rm.name}' reads it, so the two meet through "
-                    f"'{resource}' and neither names the other. Confirm the coupling is intended.")
-```
+An explicit world resource that qualifies for coupling, shared by a writer in one module and a reader in another, produces an HC-REF009 question at the writer. A read-write side belongs to both sets. Bare ambient kinds, `given`, side-effect seams, and a module's self-pairs are excluded. The question names the resource and both modules.
 
 #### HC-REF010: a module that touches nothing and that one module calls
 
@@ -778,16 +572,7 @@ HC-REF009 asks about two modules that meet at a resource. HC-REF010 asks about o
 
 The rule reads two facts off the declarations and the packaging. A module touches no side of the world when no function of it declares a side whose target is a world kind, counting a seam that names another module and the module's own `store` as not a world side. A caller is a module that reaches one of this module's doors, by a declared seam or by an import the packaging shows, which is why honest-parse reads as three callers even before the three seams are declared. The question fires only on a count of exactly one. Zero callers is a different finding, an unreached module, and two or more is the standing honest-parse answer: a module earns its own file.
 
-```
-FUNCTION check_ref010(module, callers, path):
-    touches_world ← ANY(side.module_name IS "" AND side.target DOES NOT START "store:"
-                        FOR function IN module.functions FOR side IN function.side_effects)
-    IF touches_world THEN RETURN                      // it owns a side; never asked
-    IF count(callers) IS NOT 1 THEN RETURN            // zero is unreached; two or more stands apart
-    EMIT question(HC-REF010, path, module.location,
-        f"'{module.name}' touches no side of the world and only '{callers[0].name}' calls it. "
-        f"Fold it into '{callers[0].name}', or is a second caller coming?")
-```
+A module with exactly one distinct caller and no world side produces an HC-REF010 question at its declaration. An internal `store:` is not a world side. Zero callers, multiple callers, or any world side are outside the predicate. The question names the sole caller and asks whether the module belongs with it.
 
 #### HC-REF011 — Every workspace module declares itself
 
@@ -797,18 +582,7 @@ HC-REF011 turns "Every reference resolves" on the set of modules. Every module t
 
 **A module is a directory carrying a package manifest, and the check reads every language's tree.** A module is a directory that holds its language's manifest: `pyproject.toml`, `package.json`, `Cargo.toml`. The declaration language does not depend on the language a module is written in, so the membership check does not either. Reading only the Python tree is how four JavaScript modules once stayed invisible to it. The walk covers every tree the workspace holds, and a module in any of them owes a declaration the same way.
 
-```
-FUNCTION check_HC_REF011(workspace_roots, exempt):
-    members  ← { d FOR root IN workspace_roots
-                   FOR d IN directories_under(root)
-                   IF d carries a package manifest }            # I/O: the directory walk
-    declared ← { d FOR d IN members IF d carries a .hd }
-
-    FOR EACH module IN (members - declared) - exempt:
-        EMIT error(HC-REF011, module.path,
-            f"'{module.name}' is a workspace module and carries no .hd, so it escapes every "
-            "declaration check. Write its declaration, or exempt it by name with a reason.")
-```
+An inventoried workspace member with a package manifest requires a declaration or a named exemption with its reason. HC-REF011 is an error at a member with neither. Directory and manifest evidence comes from the discovery boundary.
 
 **A member is exempt only by name, with a reason, and the list only shrinks.** The rule subtracts the modules named on an exemption list, each carrying the reason it is not yet declared, the same adoption posture HC-REF005 takes toward a module it has not yet crossed. A module absent from the list owes a declaration. A module on the list is on the record as ungated, with its reason beside it, where a person can read why. Asserting that the rest will follow, without naming them on that list, is how a rule comes to exist in a catalogue and nowhere else. The list does not grow on its own: a new module is written with its declaration, not added to the exemptions.
 
@@ -842,48 +616,15 @@ honest-observe's `pure_call` onto honest-type's `is_fault` is the cross-distribu
 
 The manifest is a second input the rule reads beside the declarations, the same set of workspace module names HC-REF006 through HC-REF011 resolve against.
 
-The pyproject-presence read is a filesystem read, so it is a declared READER at the boundary, not a step inside the pure predicate. The gate calls it before `check_seams`, the same boundary at which it reads each module's `pyproject.toml` to build `manifest_deps`, and hands the resulting set in as data:
+The boundary supplies verified distribution roots and manifest dependencies as data. A distribution contains the declarations that share a parent directory known to contain its package manifest. Each manifest owner's reporting scope includes the admitted declarations in that distribution.
 
-```
-// READER (boundary, side effect: reads "file"). The one declared owner of the pyproject-presence read.
-READER read_pyproject_dirs(dirs):                              // dirs: the .hd parent directories to classify
-    RETURN { d FOR d IN dirs IF file_exists(join(d, "pyproject.toml")) }   // dist_roots: the distribution roots
+| Dependency evidence | Eligibility |
+| --- | --- |
+| Side-effect seam | A declared edge to an existing `boundary_in` in a visible dependency module. |
+| Pure dependency within one verified distribution | An existing plain `fn` with no side effects, named by the caller's pure dependency. No publication is required for the sibling. |
+| Pure dependency across distributions or without verified common ownership | An existing plain `fn` with no side effects and a public entry or export. An internal entry does not publish it beyond its authorized sibling. |
 
-// At the boundary the gate builds dist_roots once and threads it in as data, beside manifest_deps:
-dist_roots ← read_pyproject_dirs({ parent_dir(paths[m]) FOR m IN declarations })
-
-FOR EACH manifest owner in reporting scope:
-    caller_modules ← { module IN declarations IF same_distribution(owner, module, paths, dist_roots) }
-    seam_targets ← { seam.module FOR caller IN caller_modules FOR seam IN declared_seams(caller)
-                     IF seam names an existing boundary_in in declarations }
-    pure_targets ← { call.module FOR caller IN caller_modules FOR call IN resolved_pure_calls(caller) }
-    targets ← seam_targets UNION pure_targets
-    covered ← { dependency IN manifest_deps[owner]
-                IF dependency IN targets OR any target shares the verified dependency distribution }
-    findings ← check_ref012(covered, manifest_deps[owner], workspace_module_names, paths[owner])
-
-FUNCTION pure_target_is_callable(call, declarations, caller, paths, dist_roots):      // PURE: reads data only, no filesystem
-    // call is the string "<module>.<function>": split once on the dot into module and function.
-    // The target must be a plain pure fn with no side effects, not edge. Publication then
-    // depends on distribution: a same-distribution sibling needs no entry or export (the
-    // pure_call is itself the coupling); a cross-distribution target must be published through
-    // a non-internal entry or an export, not an unexported interior function and not an internal
-    // entry (an "internal <caller>" grant publishes only to its named sibling inside the same
-    // distribution, option a of the ruling, the sham, so it is no publication for an outside
-    // cross-distribution caller). dist_roots is handed in as data (read by read_pyproject_dirs
-    // at the boundary); this predicate performs no filesystem read.
-    (target_module, target_fn) ← split_once(call, ".")
-    IF target_module NOT IN declarations: RETURN FALSE
-    fn ← declarations[target_module].function(target_fn)
-    IF NOT (fn EXISTS AND fn.role IS "fn" AND fn.side_effects IS EMPTY): RETURN FALSE
-    // same distribution := both .hd paths known, sharing one parent directory, AND that
-    // directory is a distribution root (holds a pyproject.toml, so it is in dist_roots)
-    IF caller IN paths AND target_module IN paths
-       AND parent_dir(paths[caller]) IS parent_dir(paths[target_module])
-       AND parent_dir(paths[caller]) IN dist_roots:
-        RETURN TRUE                                            // sibling: pure_call is the coupling
-    RETURN published_as_noninternal_entry_or_export(fn, declarations[target_module])  // cross-distribution (incl. no pyproject.toml): strict, internal entry does not count
-```
+For a workspace dependency named by the manifest, the qualifying target can be the dependency itself or a declaration in its verified distribution. HC-REF012 reports each uncovered dependency at the manifest owner. Proof uses the supplied ownership, role and publication evidence. It performs no filesystem reads.
 
 It fails the build, where HC-REF009 only asks. A manifest dependency is a definite coupling, not a resource two modules might share by chance, so an undeclared coupling onto it is a fault the gate refuses rather than a question the reader answers.
 
@@ -893,64 +634,17 @@ HC-REF012 is the rule the other seam rules stand on. It reads the coupling and i
 
 #### HC004 — Dead vocabulary type
 
-```
-FUNCTION check_HC004(vocabulary, binding):
-    IF binding is auto_binding: RETURN
-
-    FOR EACH type_name IN vocabulary.base_types:
-        in_binding  ← type_name IN binding
-        in_composed ← ANY comp IN vocabulary.composed_types
-                       WHERE type_name IN comp.requires
-                       OR type_name = comp.captures
-
-        IF NOT in_binding AND NOT in_composed:
-            EMIT warning(HC004, type_name,
-                "Type defined in vocabulary but never bound or composed")
-```
+For an explicit binding, HC004 warns on a declared base type that has no binding and is neither a composition requirement nor a capture. Automatic identity binding is exempt.
 
 #### HC005 — Unused binding
 
-```
-FUNCTION check_HC005(vocabulary, binding):
-    IF binding is auto_binding: RETURN
-
-    FOR EACH (type_name, slot) IN binding:
-        IF type_name NOT IN vocabulary.base_types
-        AND type_name NOT IN vocabulary.composed_type_names:
-            EMIT warning(HC005, type_name,
-                f"Binding references type '{type_name}' not found in vocabulary")
-```
+For an explicit binding, HC005 warns on each binding key absent from both the base and composed type names. Automatic identity binding is exempt.
 
 #### HC008 — Impure link
 
 The impurity watch list is exhaustive and **conformance-tested**. Every item below must be trapped by a conformant honest-check implementation; if any item is missed, the implementation fails the conformance suite. The list is not "representative examples" — it is the normative set.
 
-```
-FUNCTION check_HC008(link):
-    IF link.boundary = True: RETURN
-
-    ast ← link.function_ast
-    violations ← []
-
-    io_calls ← IO_WATCH_LIST[language]
-
-    FOR EACH call IN ast.all_calls:
-        IF call.name IN io_calls:
-            APPEND call.name TO violations
-
-    FOR EACH name_ref IN ast.name_references:
-        IF name_ref is a global variable (not a function or frozen constant):
-            APPEND name_ref TO violations
-
-    FOR EACH call IN ast.all_calls:
-        IF call.name IN NONDETERMINISTIC_WATCH_LIST[language]:
-            APPEND call.name TO violations
-
-    IF violations not empty:
-        EMIT warning(HC008, link.name,
-            f"Link may be impure: {violations}. "
-            "Add boundary=True if I/O is intentional.")
-```
+A link without a declared boundary produces an HC008 warning when its body contains a watched I/O call, a watched nondeterministic call, or a reference to mutable global data. Functions and frozen constants are not mutable global data. The finding identifies the link and observed sites.
 
 **IO_WATCH_LIST (Python):**
 
@@ -1064,66 +758,20 @@ For `hexdigest()`, resolve the receiver to a hash object created by an imported 
 
 #### HC009 — Predicate may throw
 
-```
-FUNCTION check_HC009(vocabulary):
-    FOR EACH (type_name, recognizer) IN vocabulary.base_types:
-        IF recognizer is a predicate:
-            ast ← recognizer.function_ast
-            risky ← []
-
-            FOR EACH node IN ast:
-                IF node is int(), float(), index_access, division:
-                    APPEND node TO risky
-
-            IF risky not empty:
-                EMIT warning(HC009, type_name,
-                    f"Predicate may throw on non-matching input: {risky}. "
-                    "Wrap in try/except or guard with isinstance().")
-```
+A predicate body containing a potentially throwing conversion to integer or float, index access, or division produces an HC009 warning with the risky sites. Bounded Sets are outside this test.
 
 #### HC010 — Declared emission never produced
 
-```
-FUNCTION check_HC010(link):
-    emitted_types ← link.emits.type_names
-    ast           ← link.function_ast
-    produced_keys ← extract_manifest_assignments(ast)
-    produced_types ← { binding_reverse[key] FOR key IN produced_keys }
-    phantom ← emitted_types - produced_types - link.accepts.type_names
-
-    IF phantom not empty:
-        EMIT warning(HC010, link.name,
-            f"Link declares emission of types never produced: {phantom}")
-```
+HC010 warns on emitted type names that are neither accepted by the link nor produced by assignments to manifest slots, resolved through the binding table. The warning identifies the link and the unsupported emitted types.
 
 #### HC-SM03, HC-SM04 — Unreachable and dead states
 
-```
-FUNCTION check_state_machine_reachability(machine):
-    reachable ← { machine.initial }
-    frontier  ← { machine.initial }
+| State evidence | Warning |
+| --- | --- |
+| No transition path from the initial state to another declared state | HC-SM03, identifying the unreachable state. |
+| No outgoing transition and no terminal declaration | HC-SM04, identifying the dead end. |
 
-    WHILE frontier is not empty:
-        next ← {}
-        FOR EACH state IN frontier:
-            FOR EACH (s, e), target IN machine.transitions:
-                IF s = state AND target NOT IN reachable:
-                    reachable.ADD(target)
-                    next.ADD(target)
-        frontier ← next
-
-    FOR EACH state IN machine.states:
-        IF state NOT IN reachable AND state ≠ machine.initial:
-            EMIT warning(HC-SM03, machine.name,
-                f"State '{state}' is unreachable")
-
-    FOR EACH state IN machine.states:
-        has_outgoing ← ANY (s, e) IN machine.transitions WHERE s = state
-        is_terminal  ← state IN (machine.terminal OR [])
-        IF NOT has_outgoing AND NOT is_terminal:
-            EMIT warning(HC-SM04, machine.name,
-                f"State '{state}' has no outgoing transitions and is not declared terminal")
-```
+The initial state is reachable by definition.
 
 #### HC-P001 — any conditional branch
 
@@ -1131,20 +779,7 @@ A conditional branch written as an `if` is a violation. There is no branch-count
 
 The one exception is the script guard `if __name__ == "__main__":`. It is not business branching: it is Python's module-versus-script boundary, decided by the interpreter, with no value to dispatch on and no table that would express it. An `if` statement whose condition is exactly `__name__ == "__main__"` passes. The exemption is that statement alone: an `elif` on it is a separate node and still fires, as does any `if` whose condition is anything else.
 
-```
-FUNCTION check_HC_P001(ast):
-    forbidden ← { if_statement, elif_clause, conditional_expression, comprehension_if }
-    FOR EACH node IN ast.all_nodes:
-        EMIT_WHEN node.type IN forbidden AND NOT is_main_guard(node):
-            error(HC-P001, node.location,
-                "a branch written as `if` is not data. Compute a key with a pure "
-                "predicate or recognizer and index a dispatch table of functions or "
-                "values. See honest-code-principles.md §3.")
-
-FUNCTION is_main_guard(node):
-    RETURN node.type = if_statement
-       AND node.condition is the equality comparison `__name__ == "__main__"`
-```
+HC-P001 is an error at an if statement, elif clause, conditional expression, or comprehension filter. The entry guard whose exact condition is `__name__ == "__main__"` is exempt. Branch selection belongs to a closed dispatch table.
 
 Detection: any `if` node of the four kinds above, except the single `if __name__ == "__main__":` statement. A loop (`for`, `while`) is not a branch and is not caught. The condition is read only to recognize the `__main__` guard; for every other `if` the keyword itself is the violation and the condition is not analyzed.
 
@@ -1154,19 +789,7 @@ Honest Code principle *Faults as Values, Exceptions Only at a Boundary*: busines
 
 > **Note.** This rule was formerly "class with mutating methods." That rule was redundant: Honest Code admits no classes (HC-P003 permits only TypedDict / Protocol / ABC / Exception / BaseException bases in Python, none of which carry mutating behaviour), so there is no "class with mutating methods" to police. The poka-yoke inventory always assigned HC-P002 to *typed faults at the boundary*; the rule now matches the inventory.
 
-```
-FUNCTION check_HC_P002(ast):
-    FOR EACH function_def IN ast.all_functions:
-        IF function_def is a boundary (decorated @boundary or @link(boundary=True)):
-            CONTINUE
-        FOR EACH try_stmt IN function_def.body:
-            IF try_stmt has an except clause:
-                EMIT error(HC-P002, try_stmt.location,
-                    f"Function '{function_def.name}' catches an exception in business "
-                    "logic. Let the function raise; catch at the boundary (@boundary / "
-                    "route handler), or return a fault as data. A `try`/`finally` with "
-                    "no `except` is permitted for cleanup, but prefer a context manager.")
-```
+A catch clause in the body of a non-boundary function is an HC-P002 error at the catch-bearing statement. Declared boundary roles may catch. Cleanup with a finally clause and no catch is permitted.
 
 A `try` with only a `finally` (cleanup, no `except`) is not a catch and does not fire HC-P002, though Honest Code prefers a context manager (principle *Context Managers Over Instance State*). The rule eliminates the bug category the poka-yoke inventory names under *Typed faults at the boundary*: exception swallowing, control-flow-via-raise, and unchecked exception propagation inside business logic.
 
@@ -1174,26 +797,7 @@ A `try` with only a `finally` (cleanup, no `except`) is not a catch and does not
 
 A class definition is permitted only when it subclasses one of the framework-approved bases of its language (section 5.3). In Python these are `TypedDict`, `Protocol`, `ABC`, `Exception` and `BaseException`. Both inheriting from a non-approved base AND declaring a class with no explicit base (which implicitly inherits from `object` in Python) are violations — `object` is not an approved base.
 
-```
-FUNCTION check_HC_P003(ast):
-    allowed_bases ← approved_bases(ast.language)  // the section 5.3 table
-
-    FOR EACH class_def IN ast.all_classes:
-        IF class_def.bases IS EMPTY:
-            // Bare class: implicit object base in Python; not approved.
-            EMIT error(HC-P003, class_def.location,
-                f"Class '{class_def.name}' has no declared base. "
-                "Honest Code permits class definitions only as subclasses of "
-                "TypedDict, Protocol, ABC, Exception, or BaseException. "
-                "Use a TypedDict for data shapes or a pure function.")
-            CONTINUE
-
-        FOR EACH base IN class_def.bases:
-            IF base NOT IN allowed_bases:
-                EMIT error(HC-P003, class_def.location,
-                    f"Class '{class_def.name}' inherits from '{base}'. "
-                    "Use composition over inheritance.")
-```
+A class with no explicit base, or with a base outside the language's approved list (§5.3), produces an HC-P003 error at the class. Each unapproved base is identified.
 
 **Why this matters.** A bare `class Foo:` is the main way non-honest code sneaks in. It can hold hidden state (class attributes and changeable instance state) and stand in for if/elif/else by dispatching through method lookup. Without the empty-bases check, someone could add a class that slips past HC-P003, hide state in it, and defeat the purity and repeat-run guarantees. With the check, every class that is not a data-shape declaration (TypedDict), an interface (Protocol or ABC), or a raised type (Exception or BaseException subclass) fails test generation and the code is turned away as dishonest.
 
@@ -1203,97 +807,31 @@ Same detection as HC008, elevated from warning to error for the principle tier. 
 
 #### HC-P005 — isinstance() or type() in business logic
 
-```
-FUNCTION check_HC_P005(ast):
-    FOR EACH call IN ast.all_calls:
-        IF call.name IN {"isinstance", "type"}:
-            IF NOT in_boundary_function(call):
-                EMIT warning(HC-P005, call.location,
-                    "isinstance() check in business logic. "
-                    "Consider vocabulary declaration instead.")
-```
+HC-P005 warns at a call to `isinstance` or `type` in a function outside a declared boundary. The diagnostic directs type-dependent business rules to the vocabulary.
 
 #### HC-P006 — Cache without profiling annotation
 
-```
-FUNCTION check_HC_P006(ast):
-    cache_patterns ← {
-        decorators: {"lru_cache", "cache", "memoize", "cached_property"},
-        imports:    {"redis", "memcache"},
-        patterns:   ["if key in _cache"],
-    }
-
-    FOR EACH cache_use IN find_cache_patterns(ast, cache_patterns):
-        IF NOT has_profiling_annotation(cache_use):
-            EMIT warning(HC-P006, cache_use.location,
-                "Cache detected without profiling evidence. "
-                "Add @profiled annotation or # honest: profiled comment.")
-```
+An unprofiled cache use produces an HC-P006 warning at its site. Evidence includes cache decorators `lru_cache`, `cache`, `memoize`, and `cached_property`, Redis and memcache imports, and explicit cache-membership patterns. A profiling declaration or reasoned profiling annotation accounts for the site.
 
 #### HC-P007 — Instance state in a constructor
 
-```
-FUNCTION check_HC_P007(ast):
-    FOR EACH class_def IN ast.all_classes:
-        init ← class_def.get_method("__init__")
-        IF init:
-            FOR EACH assignment IN init.assignments_to_self:
-                IF assignment.name starts with "_":
-                    EMIT warning(HC-P007, assignment.location,
-                        f"Instance state '{assignment.name}'. "
-                        "Pass as parameter or use context manager.")
-```
+An initializer assignment to an instance attribute with a leading underscore produces an HC-P007 warning at the assignment, identifying the state.
 
 #### HC-P010 — Non-serializable return value
 
-```
-FUNCTION check_HC_P010(ast):
-    FOR EACH function_def IN ast.pure_functions:
-        FOR EACH return_stmt IN function_def.return_statements:
-            IF return_stmt.value is class_instance:
-                IF NOT is_typeddict(return_stmt.value)
-                   AND NOT is_immutable_mapping(return_stmt.value):   // MappingProxyType
-                    EMIT error(HC-P010, return_stmt.location,
-                        "Pure function returns non-serializable object. "
-                        "Use TypedDict or dict.")
-```
+A pure return of a behavior-bearing class instance is an HC-P010 error at the return. Plain data records, typed dicts, and immutable read-only mappings are exempt.
 
 An **immutable read-only mapping** (`MappingProxyType`) is accepted alongside `dict` and `TypedDict`. It is serializable-equivalent — it round-trips through `dict()` — and it is *preferable* to a mutable dict for a shared constant, because it cannot be corrupted after construction (the poka-yoke of §7c's state machine). HC-P010 targets opaque, behaviour-bearing objects, not read-only data, so a read-only mapping is honest data, not a class instance to be flagged.
 
 #### HC-P011 — Framework lifecycle hook
 
-```
-FUNCTION check_HC_P011(ast):
-    lifecycle_hooks ← {
-        "useEffect", "useLayoutEffect", "componentDidMount",
-        "componentDidUpdate", "componentWillUnmount",
-        "ngOnInit", "ngOnDestroy",
-        "addEventListener", "removeEventListener",
-    }
-
-    FOR EACH call IN ast.all_calls:
-        IF call.name IN lifecycle_hooks:
-            EMIT error(HC-P011, call.location,
-                f"Lifecycle hook '{call.name}'. "
-                "Use HTMX attributes or server-rendered HTML.")
-```
+A call to a watched lifecycle hook is an HC-P011 error at the call. The watched names include `useEffect`, `useLayoutEffect`, `componentDidMount`, `componentDidUpdate`, `componentWillUnmount`, `ngOnInit`, `ngOnDestroy`, `addEventListener`, and `removeEventListener`.
 
 #### HC-P013 — Unbounded database routing key
 
 A manifest key that routes to a database — `db_id`, `tenant_id`, or `credential` — bound to a predicate recognizer rather than a bounded Set lets an arbitrary identifier reach the pool layer. The vocabulary is the whitelist; a predicate bypasses it. The rule is specified by honest-persist section 8.4 and reproduced here as the canonical HC reference.
 
-```
-FUNCTION check_HC_P013(vocabulary, binding):
-    routing_keys = {"db_id", "tenant_id", "credential"}
-
-    FOR EACH (type_name, slot) IN binding:
-        IF slot IN routing_keys:
-            recognizer = vocabulary.base_types.get(type_name)
-            IF recognizer is a predicate:
-                EMIT error(HC-P013, type_name,
-                    f"Routing key '{slot}' is bound to predicate recognizer "
-                    f"'{type_name}' — use a bounded Set recognizer instead")
-```
+A binding of `db_id`, `tenant_id`, or `credential` to a predicate base recognizer is an HC-P013 error identifying the routing slot and recognizer. These slots require bounded Sets.
 
 **Why this matters.** A connection pool routes on whatever the manifest carries. If the routing key is validated by a predicate (any string the predicate accepts), a caller can name a database the application never declared, and the pool will try to reach it. A bounded Set makes the set of reachable databases a closed, declared list — the type system becomes the access-control list. A ref recognizer is not flagged at the binding site: it names a recognizer defined elsewhere, and resolving it is out of scope for this structural check.
 
@@ -1303,21 +841,7 @@ A module that declares two or more functions whose bodies do the same thing over
 
 Sameness is behavioural, read from the source, never from the values. Two functions are the same behaviour when their bodies are structurally identical once every literal value is blanked: the same calls, the same operators, the same control flow, the same names, differing only in the constants they name. Four `line.strip().startswith(<prefix>)` predicates are one predicate written four times; `deliver_email` and `deliver_sms` that differ only in a channel string are one function written twice. Distinct value domains are the point, not an exemption — the rule exists to collapse same-logic-different-domain copies into one parameterized function. Value-set overlap is never the test: two functions with disjoint value sets still fire when their logic matches, and two functions with overlapping value sets but genuinely different logic do not.
 
-```
-FUNCTION check_HC_P014(module):
-    groups ← {}
-    FOR EACH function IN module.top_level_functions:
-        IF NOT body_has_call(function): CONTINUE        // no call: no behaviour to share
-        key ← canonical_body(function)                  // literals blanked; names, calls, operators, structure kept
-        APPEND function TO groups[key]
-
-    FOR EACH (key, members) IN groups:
-        IF len(members) >= 3 OR (len(members) == 2 AND body_statement_count(members[0]) > 2):
-            EMIT error(HC-P014, members[0].location,
-                f"Functions {member_names} have the same body. Collapse them into one "
-                f"function; pass any value they differ on as a parameter, dispatched "
-                f"through a lookup table (HC-P001).")
-```
+Compare normalized bodies of top-level functions that contain a call. Normalization discards literal values and keeps names, calls, operators, and structure. A group of at least three identical bodies, or a pair with more than two statements per body, yields an HC-P014 error at the first member naming the group.
 
 **Scope.** Top-level functions in one file. A nested helper is the inner scope's own and is not compared, and cross-file duplication is out of this per-file rule's reach. `canonical_body` keeps identifier names, so two functions that call different helpers, or read differently named parameters, do not match; it blanks only literal values, so two functions that differ only in the constants they name do match. `body_has_call` skips a body with no call, which carries no logic worth sharing.
 
@@ -1331,19 +855,7 @@ A default carrying a real value absorbs the caller's omission. After `def f(x, t
 
 Emptiness is not this. A default of None, false, zero, empty text, or an empty list, dict, set or tuple stands for "nothing was given," which is the honest encoding of absence rather than a baked-in choice, so it is left alone. The rule fires only on a default whose value is non-empty — a number, a non-empty string, true, a populated collection, or a name or call that is not an empty constructor. The default and its value are both plain syntactic facts, so the rule is decidable.
 
-```
-FUNCTION check_HC_P015(ast):
-    FOR EACH function_def IN ast.all_functions:
-        FOR EACH parameter IN function_def.parameters:
-            IF parameter has a default value AND that value is not empty:
-                EMIT error(HC-P015, parameter.location,
-                    f"Parameter '{parameter.name}' defaults to a real value. A default "
-                    f"hides whether the caller chose the value or omitted it, and leaves "
-                    f"the omitted-argument path untested. Make the parameter required, or "
-                    f"default it to empty if absence is the honest nothing.")
-
-// empty: None, false, zero, "", [], {}, set(), (), or an empty-constructor call
-```
+A parameter with an explicit nonempty default is an HC-P015 error at that parameter. Nothing, false, zero, empty string, empty list, dict, set, tuple, and empty-constructor calls qualify as empty.
 
 **Resolution.** Make the parameter required and let the caller pass the value, or, when absence is the honest nothing, default it to an empty value. The swallow is a default that stands in for a real choice; an empty default surfaces nothing because there is no choice to surface. Where a function must mirror a host framework's required signature and genuinely cannot drop a real-valued default, a `# honest: disable HC-P015 <reason>` directive suppresses the rule at that definition, naming why.
 
@@ -1362,20 +874,7 @@ FUNCTION check_HC_P015(ast):
 
 A function that captures a name from an enclosing scope via `nonlocal` (or equivalent) and mutates it hides state outside class declarations — closures are the non-class vector for smuggling state into otherwise-pure-looking functions.
 
-```
-FUNCTION check_HC_P016(ast):
-    FOR EACH function_def IN ast.all_functions:
-        FOR EACH inner_function IN function_def.nested_functions:
-            FOR EACH stmt IN inner_function.body:
-                IF stmt is "nonlocal X":
-                    // Does inner_function mutate X?
-                    IF ANY mutation of X in inner_function.body:
-                        EMIT error(HC-P016, inner_function.location,
-                            f"Inner function '{inner_function.name}' captures "
-                            f"'{X}' via nonlocal and mutates it. Closures may "
-                            f"not carry mutable state — use pure parameters "
-                            f"or move state into persist.")
-```
+A nested function that declares an enclosing binding `nonlocal` and mutates it produces an HC-P016 error at the nested function, naming the captured binding.
 
 **Language equivalents:**
 
@@ -1390,22 +889,7 @@ FUNCTION check_HC_P016(ast):
 
 Any function that produces HTTP output (response body, headers, status, cookies) must either be a `@link` with declared `emits` vocabulary covering the full protocol surface, or must compose exclusively with a declared serializer `@link`. Inline serialization inside a non-link function escapes chain contract testing — the serializer's output is not classified by any vocabulary, so mutations in the serializer cannot be detected by auto-generation.
 
-```
-FUNCTION check_HC_P017(ast):
-    http_response_markers ← {"Response", "JSONResponse", "HTMLResponse",
-                              "res.send", "res.json", "res.status",
-                              "render", "ctx.body = ...", ...}  // language-specific
-
-    FOR EACH function_def IN ast.all_functions:
-        IF function_def produces http_response_markers:
-            IF function_def IS NOT @link OR function_def.emits is unset:
-                EMIT error(HC-P017, function_def.location,
-                    f"Function '{function_def.name}' produces HTTP output "
-                    f"without being a declared @link with emits vocabulary. "
-                    f"Declare emits covering status, content-type, headers, "
-                    f"body shape, and cookies; or delegate to a declared "
-                    f"serializer link.")
-```
+A function with a recognized HTTP response operation must be a declared link with an emits vocabulary. An absent link role or emits declaration produces an HC-P017 error at the function. Response evidence includes response constructors, send, JSON, status or render operations, and assignment to a response body, as defined for the source language. The vocabulary covers status, content type, headers, body shape, and cookies.
 
 The `emits` vocabulary for an HTTP-producing link must include at minimum: a status recognizer, a Content-Type recognizer, and a body-shape recognizer. Additional recognizers for individual headers and cookies are required whenever the function sets them.
 
@@ -1430,22 +914,13 @@ The violation is the provably-unbounded target set:
 
 The classifier is three-valued, modelled on the state-bounds classifier (`slop-audit/tools/l1_analyzer/.../state_bounds.py`): prove the target set bounded, prove it unbounded, otherwise report undetermined. Only the **proven-unbounded** case is the rejection; undetermined is reported, never rejected, so the pure-static check never guesses.
 
-```
-FUNCTION check_HC_P018(ast):
-    FOR EACH call_site IN ast.all_calls:
-        bound = target_set_bound(call_site)     # BOUNDED | UNBOUNDED | UNDETERMINED
-        IF bound is UNBOUNDED:
-            EMIT error(HC-P018, call_site.location,
-                f"Call target at '{call_site}' is not bounded to a finite, "
-                f"statically-visible set of callees — the call graph is infinite "
-                f"and cannot be exhaustively tested. Use a declared dict dispatch "
-                f"table (HC-P001), or pass the callable as a parameter from a fixed "
-                f"set of call sites.")
-        ELIF bound is UNDETERMINED:
-            EMIT info(HC-P018, call_site.location,
-                "Call target could not be proven bounded or unbounded; declare the "
-                "dispatch set as data so it can be verified.")
-```
+| Static call-target evidence | Outcome |
+| --- | --- |
+| Proven finite target set | No finding. |
+| Proven unbounded target set | HC-P018 error at the call. |
+| Neither proven finite nor proven unbounded | HC-P018 info at the call, requesting explicit dispatch evidence. |
+
+A declared dispatch table or a callable parameter with a fixed set of visible call sites can establish the finite set.
 
 **Why this matters.** `eval`, a callable rebuilt from a runtime string, or `importlib.import_module(request_value)` can invoke anything, so the set of functions a single line may run is open. No enumeration of test inputs reaches every callee, and a mutation in an unreachable callee is invisible to the generated suite. Bounding the target set to declared data makes the reachable callees a closed, inspectable list — the same move HC-P001 makes for branches and HC-P013 makes for routing keys.
 
@@ -1488,16 +963,7 @@ The `.hd` word `awaited` says a caller gets a promise of the answer and must awa
 
 This rule decides the root from the one fact the source states outright, the `async` keyword. A function written `async def` whose declaration does not say `awaited` hands a caller written from the card a coroutine where the card promised the answer: truthy, not a Fault, not the answer, and the failure lands on a later line that names neither function. A declaration saying `awaited` over a plain `def` has that caller await a value that is not awaitable. Either way the card lies, and the default (absent means false) is verified rather than assumed (P15).
 
-```
-FUNCTION check_HC_R003(source_tree, declaration):
-    awaited ← declared_awaited(declaration)      // name -> true | false
-    FOR EACH function IN source_tree.all_functions:
-        IF function.name NOT IN awaited: CONTINUE   // not a declared function of this module
-        IF function.is_async ≠ awaited[function.name]:
-            EMIT error(HC-R003, function.location,
-                is_async ? f"'{name}' is async def and its declaration does not say awaited. ..."
-                         : f"'{name}' is declared awaited and is a plain def. ...")
-```
+A declared function whose source awaiting mode differs from the declaration's `awaited` marker yields an HC-R003 error at the function. The diagnostic identifies the direction of the mismatch. Functions outside the admitted declaration are excluded.
 
 The rule reads the same named declaration as HC-R002 and runs under the same condition. A function the declaration does not name is `HC-REF005`'s finding where that function is exported, and otherwise an internal helper the author chose not to declare. A host with blocking calls has no `async` keyword and no `awaited` word, and the rule finds nothing there, which is correct: there is nothing to disagree about.
 
@@ -1507,21 +973,7 @@ The `.hd` names an absence as a type atom in a union: a return of `Node | NOTHIN
 
 This rule crosses the two, and it fires only on a disagreement the source *proves*. Each declared function falls into one of three cases. A function that can provably return the host nothing — an explicit `return None`, a bare `return`, or a path that falls off the end — while its card names no absence arm, hands a caller written from the card a `None` where the card promised the answer; the caller reads an attribute of it and fails on a later line that names neither function, the same shape as HC-R003's coroutine. A function that provably never returns the host nothing — every path hands back a value the source shows is not `None` — while its card names an absence arm, tells the opposite lie: the caller tests for an absence that cannot arrive. Between the two sits the function the source cannot decide, because its answer leaves through an expression the checker does not resolve to present-or-absent: a field read like `return registry["provider"]`, a `dict.get(...)`, or a call whose result it does not follow. A pass-through like that can carry the host nothing or a value, so it contradicts neither card, and the rule stays silent rather than invent a disagreement it cannot show. honest-auth's `registered_provider` and honest-observe's `resolve_identity` are this case — each returns a declared `X | NOTHING` through a pass-through — and neither is a defect.
 
-```
-FUNCTION check_HC_R004(source_tree, declaration):
-    optional ← declared_optional(declaration)    // name -> true (card has a NOTHING arm) | false
-    FOR EACH function IN source_tree.all_functions:
-        IF function.name NOT IN optional: CONTINUE   // not a declared function of this module
-        absence ← code_absence(function)             // RETURNS_NOTHING | RETURNS_VALUE | INDETERMINATE
-        IF absence = INDETERMINATE: CONTINUE          // a pass-through contradicts neither card
-        IF (absence = RETURNS_NOTHING) ≠ optional[function.name]:
-            EMIT error(HC-R004, function.location,
-                absence = RETURNS_NOTHING
-                    ? f"'{name}' can return None and its card names no absence arm. "
-                      "Add '| NOTHING' to the return, or stop returning None."
-                    : f"'{name}' is declared to return an absence and provably never returns None. "
-                      "Remove the absence arm, or return None where the answer is absent.")
-```
+A declared function that can return Nothing without a `NOTHING` return arm, or is proved always to return a value despite such an arm, yields an HC-R004 error identifying the mismatch. An indeterminate pass-through supplies no finding. Functions outside the admitted declaration are excluded.
 
 `code_absence` is decided from the source, like `is_async`, but with three values rather than two. A function with an explicit `return None`, a bare `return`, or a path that falls off the end can answer the host nothing (`RETURNS_NOTHING`). A function whose every return hands back a value the source shows is not `None` — a constructed record, a literal — answers a value every time (`RETURNS_VALUE`). A function whose answer leaves through an expression the checker does not resolve — a subscript, a `.get`, an unfollowed call — is `INDETERMINATE`, and the rule skips it. The reading counts only the function's own returns: a `return` inside a function defined within the declared one belongs to that inner function, so the walk stops at a nested definition, the same bound HC-R005 draws for a `yield`. honest-test's `io_monitor` answers a list and holds an inner `_restore` that ends `return None`; that nested `return None` is the inner helper's, not `io_monitor`'s, so it does not make `io_monitor` read as `RETURNS_NOTHING`. The absence atoms the card may name are `NOTHING` and `Absent`, the same word a union uses for an `env` that may be missing, and the host writes that absence as its idiomatic null, Python's `None` (honest-type §5.6). A function the declaration does not name is skipped, as in HC-R002 and HC-R003. The default — an absent arm means the card promises an answer — is verified against the code rather than assumed (P15), and the rule reports only the disagreement the source proves.
 
@@ -1533,17 +985,7 @@ A card says a function answers with a value. A list reads the same twice and say
 
 A stream is also mutable state whose owner changes with every reader, which the framework's third convention forbids. So the format gains no `stream<X>` word. Laziness lives below the declaration line instead: a helper the module does not declare may yield as much as it likes, because the function holding it is its only reader and no second one can arrive.
 
-```
-FUNCTION check_HC_R005(source_tree, declaration):
-    declared ← names the declaration carries
-    FOR EACH function IN source_tree.all_functions:
-        IF function.name NOT IN declared: CONTINUE
-        IF function.body yields AND function is not a context manager:
-            EMIT error(HC-R005, function.location,
-                f"'{name}' is declared and its body yields, so it answers with a stream rather "
-                "than a value. Return a value, or move the laziness into a helper this module "
-                "does not declare.")
-```
+A declared function with a yielding body produces an HC-R005 error unless it is a context manager. The declaration promises a value. A lazy stream can belong to a helper outside that declaration.
 
 Two exemptions, each needed. A context manager yields exactly once and hands back a value for the length of a block, so it is not a stream; a `contextmanager` decorator on the enclosing definition marks it. A yield inside a function defined within the declared one belongs to that inner function, so the search stops at a nested definition. A function the declaration does not name is a private helper whose laziness is its own business, as in HC-R002, HC-R003 and HC-R004.
 
@@ -1553,53 +995,28 @@ A door is a declarative surface. honest-design places a `boundary_in`, a `reader
 
 This rule crosses the declared boundary role with the body. A function the declaration gives a boundary role has a body that does its one declared I/O and then passes the result through: the value read from the world is returned, or handed to the single orchestrator the card names, without being reshaped into the module's records; the value written to the world is the one the caller handed in, not one the body derived. Anything else is a transformation the pure core should own, and the rule fires on it.
 
-```
-FUNCTION check_HC_R006(source_tree, declaration):
-    doors ← declared_boundaries(declaration)   // name -> boundary_in | reader | boundary_out
-    FOR EACH function IN source_tree.all_functions:
-        IF function.name NOT IN doors: CONTINUE
-        residue ← body_minus_io_and_handoff(function)   // what is left after the one I/O and the return or handoff
-        IF residue_builds_a_record_or_representation(residue):
-            EMIT error(HC-R006, function.location,
-                f"'{name}' is a declared {doors[name]} and its body reshapes its data "
-                "(parses into a record, renders, interprets or derives) rather than only touching the "
-                "world and handing off. Move the transformation into a pure function the orchestrator calls.")
-```
+HC-R006 reports an error at a declared input boundary, reader, or output boundary when the body still constructs a record, renders, interprets, or derives a representation after accounting for its declared I/O and return or handoff. The transformation belongs to the pure core.
 
 Two carve-outs draw the line between a door that touches the world and a door doing the core's work. Each is needed, and each is decided from the source.
 
 - **Reading a handle is part of the I/O.** A live object the world just produced — a database connection, an open file, a module freshly imported — can only be read at the boundary, because a pure function that names a handle is refused (honest-design's `handle_read`). So a door that obtains a handle and reads data off it, including through a pure library that reads the handle for it, is touching the world, not reshaping in-memory data. honest-test's `load_under_test`, which imports the modules under test and reads each one's declared vocabulary and link metadata off the live objects, is a door by this carve-out, not a violation.
 - **Encoding to or decoding from a standard data format is part of the I/O.** Turning the world's bytes into the text or the plain values they already are, and turning a value into the bytes a format demands, is the format boundary: a utf-8 decode, a `json.load` of a file just read, a `json.dump` of a record on the way out. It is mechanical and reversible, so it is not the forbidden reshaping. honest-test's `write_coverage`, which dumps the already-measured coverage record as `coverage.json`, is clean by this carve-out. What the rule forbids is the step past the format: building the module's own record from the decoded data, or deriving a new representation from a record the core already holds — a config reader that resolves a parsed table into the module's supplied-values record, or a report sink that renders a result record into the human layout of §11.
 
-The residue test is decided from the source, like `is_async` and `code_returns_nothing`: with the declared I/O call and the single return or handoff removed, a clean door has nothing left but the names flowing through and at most a format encode or decode, while a transforming door has the comprehension, the record it assembles, or the representation it renders. A function the declaration does not name is skipped, as in the rules above.
+The transformation predicate is decided from the source: with the declared I/O call and the single return or handoff removed, a clean door has nothing left but the names flowing through and at most a format encode or decode, while a transforming door has the comprehension, the record it assembles, or the representation it renders. A function the declaration does not name is skipped, as in the rules above.
 
-Checker source routes consume a source or pending stage before processing it. One source cannot be replayed because a continuation is absent. A parser failure returns its provider envelope and leaves subsequent sources untouched. Staged initializer routes recognize completion and original-input stages explicitly, and reject an internal step outside their declared vocabulary. Exception export completion ends the stage loop before calculating the answer, so no completed source can re-enter the binding stage.
+Each source is consumed at most once per check. A parser failure preserves the provider's original failure result and leaves later sources untouched. Completed sources cannot re-enter export or binding analysis. An undeclared internal route is refused.
 
 #### HC-R001 — Orphan function (no role, not reachable from any role)
 
 Every function in source must have exactly one of the declared roles — `@link`, `@recognizer`, `@boundary`, `@helper` — or must be reachable by static call analysis from a function that does. Auto-generation exercises all roled functions through vocabulary enumeration; helpers are exercised transitively via call graphs. A function with no role and no reachable-from-roled caller is an orphan — auto-generation does not reach it, so it has no test coverage, so the code is dishonest.
 
-```
-FUNCTION check_HC_R001(source_tree):
-    roled ← { fn FOR fn IN all_functions IF fn.role IN {link, recognizer, boundary, helper} }
-    call_graph ← build_static_call_graph(source_tree)
-    reachable ← transitive_closure(roled, call_graph)
-
-    orphans ← all_functions - reachable
-
-    FOR EACH orphan IN orphans:
-        EMIT error(HC-R001, orphan.location,
-            f"Function '{orphan.name}' has no declared role and is not called "
-            f"by any roled function. Auto-generation cannot reach it, so no "
-            f"tests will be generated for it. Declare a role with @link, "
-            f"@recognizer, @boundary, or @helper — or remove the function.")
-```
+In active scope, static reachability is the transitive closure from functions with declared roles, including the roots themselves. A function outside that closure is an HC-R001 error at its definition. The diagnostic names the orphan and asks for a declared role, a reachable caller, or removal.
 
 **CLI whole-program ownership.** Base-mode CLI checking carries each parsed source's package root and resolved declaration evidence into this rule. Resolve sibling ownership and fallback to the base declaration as for per-file checks. Exact definition ownership supplies roots only for the selected definition, and a rejected claim supplies no declaration root. A decorator activates its own package, and a static edge that reaches a function in another package brings that package into the connected scope. A disconnected package with no roots does not become adopted because a different package has a root.
 
-Key each function by its source module and definition location. Key dispatch tables by their source module and binding. Local definitions and dispatch tables resolve within their binding scope. Unambiguous same-package recovered P16 references may resolve to a sibling module. A cross-package edge requires a visible Python import binding or an explicit relationship in the caller's owning declaration. Unrelated equal names do not qualify an edge, including colliding dictionaries in different modules. A statically bound function argument to Python's built-in map or filter is a call edge. A named fallback returned by the Checker's read_or is an edge when the result is called directly or through a unique local assignment. A visible function passed positionally to a resolved function is a callback edge when that callee directly calls the corresponding parameter. The reachable bindings of a literal dispatch dictionary include direct calls in its value expressions, including calls in a lambda body or a handler factory. Report unreachable definitions in the active package scope in the existing input order.
+Key each function by its source module and definition location. Key dispatch tables by their source module and binding. Local definitions and dispatch tables resolve within their binding scope. Unambiguous same-package recovered P16 references may resolve to a sibling module. A cross-package edge requires a visible Python import binding or an explicit relationship in the caller's owning declaration. Unrelated equal names do not qualify an edge, including colliding dictionaries in different modules. A statically bound function argument to Python's built-in map or filter is a call edge. A statically named fallback from an open-key lookup is a call edge when the selected result is called directly or through a unique local assignment. A visible function passed positionally to a resolved function is a callback edge when that callee directly calls the corresponding parameter. The reachable bindings of a literal dispatch dictionary include direct calls in its value expressions, including calls in a lambda body or a handler factory. Report unreachable definitions in the active package scope in the existing input order.
 
-Direct low-level calls to `check_parsed_roles` and `_dispatch_tables` without file ownership retain their bare-name contract, including unioning dictionary targets in that mode. No owner information is read from source comments, and whole-program checking does not parse a file a second time to determine reachability.
+Direct analyses without file ownership use bare names and the union of same-named dispatch targets. Whole-program analyses instead use the source-qualified identities above. No owner information is read from source comments, and whole-program checking does not parse a file a second time to determine reachability.
 
 **Role semantics:**
 
@@ -1616,20 +1033,7 @@ This rule unifies the coverage story: no function escapes auto-generation, becau
 
 Orchestrators are the root of a request or operation. They wire input I/O, chain execution, and output I/O. They are **not composable with other orchestrators**. If a function declared `role=orchestrator` (or `@orchestrator`) contains a direct call to another declared orchestrator, it is a structural violation. The intended refactor: extract the shared logic as a pure helper (if side-effect-free) or as a chain (if I/O is involved), and have both orchestrators invoke that.
 
-```
-FUNCTION check_HC_OR001(ast):
-    declared_orchestrators ← { fn FOR fn IN ast.all_functions IF fn.role = "orchestrator" }
-    orch_names ← { fn.name FOR fn IN declared_orchestrators }
-
-    FOR each orchestrator IN declared_orchestrators:
-        FOR each call IN orchestrator.body.all_calls:
-            IF call.name IN orch_names:
-                EMIT error(HC-OR001, call.location,
-                    f"Orchestrator '{orchestrator.name}' calls orchestrator "
-                    f"'{call.name}'. Orchestrators are the root of an operation and "
-                    f"do not compose. Extract the shared logic as a pure helper "
-                    f"(if no I/O) or as a chain (if I/O is involved).")
-```
+An orchestrator calling another declared orchestrator produces an HC-OR001 error at the call, naming both endpoints. Shared behavior belongs to a pure helper or to a chain when it involves I/O.
 
 **Rationale:** Orchestrator composition is the "dispatcher of dispatchers" anti-pattern Honest Code explicitly rejects. It re-introduces the invisible nesting the 4-column architecture model is built to prevent. The single-root constraint keeps I/O accounting visible and the wire-up layer auditable at a glance.
 
@@ -1641,21 +1045,7 @@ Soft rule. Static AST-based duplication detection across orchestrator bodies. Wh
 
 The framework ships `min_run = 3` in `honest-check.toml`. The configuration reader supplies the project’s explicit settings to the check context. A project without an explicit `min_run` does not enable this rule. The diagnostic callback is still unwired, so setting `min_run` does not yet produce an HC-OR003 warning.
 
-```
-FUNCTION check_HC_OR003(ast, min_run):        # required: see above
-    orchestrators ← [fn FOR fn IN ast.all_functions IF fn.role = "orchestrator"]
-    normalized ← { orch.name: normalize_ast(orch.body) FOR orch IN orchestrators }
-
-    FOR each pair (a, b) IN combinations(orchestrators, 2):
-        lcs ← longest_common_subsequence(normalized[a.name], normalized[b.name])
-        IF len(lcs) >= min_run:
-            EMIT warning(HC-OR003,
-                f"Orchestrators '{a.name}' and '{b.name}' share {len(lcs)} "
-                f"consecutive operations. Consider extracting the shared sequence "
-                f"as a pure helper (if side-effect-free) or as a chain (if I/O is "
-                f"involved). Orchestrators are not composable (HC-OR001); "
-                f"reusable orchestration logic belongs in helpers or chains.")
-```
+For each pair of declared orchestrators, the rule compares normalized operation sequences. An equivalent consecutive run at least as long as the explicit `min_run` threshold is an HC-OR003 warning naming the pair and the run length. The finding suggests a pure helper or a chain when the shared behavior involves I/O.
 
 **Threading the configuration.** Only some rules read configuration, and the shape must not tax the ones that do not. A registry names each configurable rule beside the settings it takes, and `check_source` binds those settings to the named rules before running the set; every other rule is run unchanged. The alternative — passing the whole configuration to all rules — makes one uniform signature at the cost of a parameter most of them never read, and an argument a function ignores is indistinguishable from one it forgot to use.
 
@@ -1669,20 +1059,7 @@ FUNCTION check_HC_OR003(ast, min_run):        # required: see above
 
 #### HC-A001 — No AuthProvider registered
 
-```
-FUNCTION check_HC_A001(application_context):
-    provider ← get_registered_auth_provider()
-
-    IF provider IS NONE:
-        actor_using_ops ← [O FOR O IN all_operations IF O acts on behalf of an actor]
-        IF actor_using_ops IS NOT EMPTY:
-            EMIT warning(HC-A001,
-                "No AuthProvider registered. "
-                f"These operations act on behalf of an actor but no boundary "
-                f"validator resolves one: {actor_using_ops}. "
-                f"Register a provider (e.g., example-auth-pro), or remove the "
-                f"actor dependency.")
-```
+An application with no registered AuthProvider and at least one operation acting on behalf of an actor produces an HC-A001 warning naming those operations. A registered provider or no actor-dependent operations leaves this predicate false.
 
 **Severity:** Warning. An application with no authentication may be intentional (read-only public applications, local development). The warning surfaces the gap without blocking honest-check from passing. HC-A002 (below) is the blocking rule for an operation that takes its actor from request input.
 
@@ -1690,17 +1067,7 @@ FUNCTION check_HC_A001(application_context):
 
 A link declared `authorizes=True` must use the actor resolved at the boundary (honest-auth `resolve_actor`), which the framework passes inward as `actor`. A link that does not reference `actor` is sourcing identity from request input (body, query string, form fields, the manifest) — forgeable. Identity is established once, at the boundary, and flows inward as data.
 
-```
-FUNCTION check_HC_A002(link, provider_registered):
-    IF NOT provider_registered: RETURN          // HC-A001 handles the no-provider case
-    IF link.authorizes = False: RETURN
-
-    IF "actor" NOT referenced_in link.body:
-        EMIT error(HC-A002, link.location,
-            f"Link '{link.name}' declares authorizes=True but does not use the "
-            f"boundary-resolved actor ('actor'). Actor identity must come from the "
-            f"boundary, not be trusted from request input.")
-```
+A link that declares authorization, in an application with a registered provider, must reference the boundary-resolved actor. Its absence produces an HC-A002 error at the link. A missing provider is handled by HC-A001.
 
 #### HC-HF001 / HC-HF002 — Feature-flag references
 
@@ -1709,14 +1076,7 @@ The two feature-flag rules are specified in full in honest-features §7; honest-
 - **HC-HF001 (error)** — a `feature_state(state, "flag")` call whose flag (the second positional, a string literal) is not a key in `FEATURES`. An undeclared flag raises `KeyError` at runtime.
 - **HC-HF002 (warning)** — a handler table dispatched as `TABLE[feature_state(state, "flag")]` whose dict literal is missing an entry for one of `FEATURES["flag"]["states"]`. A missing entry raises `KeyError` when the flag enters that state.
 
-```
-FUNCTION check_HC_HF001(features, calls):
-    IF features is empty: RETURN          // no readable FEATURES to verify against
-    FOR EACH (flag, call) IN calls:
-        IF flag NOT IN features:
-            EMIT error(HC-HF001, call.location,
-                f"feature_state references '{flag}', which is not a declared flag in FEATURES.")
-```
+With a readable nonempty FEATURES declaration, a literal flag reference outside the declared names produces an HC-HF001 error at the call. An empty or unavailable declaration supplies no findings from this predicate.
 
 ### 4.3 Test Time (Deferred to honest-test)
 
@@ -1738,18 +1098,7 @@ Two honest forms replace it. If the empty or absent case is itself a real, expec
 
 The violation is the fallback argument, and it sits in the call the way a parameter default sits in a signature: a `.get` with a second positional argument. The rule fires on every such call, not only on a handler-dispatch table, because no lookup is allowed to come up empty by falling back.
 
-```
-FUNCTION check_HC_P019(ast):
-    FOR EACH call IN ast.all_calls:
-        IF call.func is an attribute access named "get"
-           AND call has two or more positional arguments:
-            EMIT error(HC-P019, call.location,
-                "This lookup falls back to a default for a key the table does not hold, "
-                "so an unknown key is served as a known one and the miss is lost. If the "
-                "absent case is real, give it its own row with its own key. If the key can "
-                "be unknown, read without a fallback and report the miss, naming the "
-                "expected keys.")
-```
+An attribute call named `get` with at least two positional arguments is an HC-P019 error at the call because it supplies a fallback. An absent case requires an explicit key. An unknown key requires a reported miss that names the expected keys.
 
 **Severity.** HC-P019 emits an error. A fallback lookup files a miss as a hit and loses the unknown key, so the module does not pass until each one is given its own row or read without a fallback and reports the miss.
 
@@ -1780,19 +1129,7 @@ A proof does not enter a loop, a `with` block, an exception handler or a `finall
 
 The violation is a subscript whose object is a name bound to a dict literal and whose key is a variable, where the read is not proved. A string or other constant key is a fixed row, not a dispatch on an unknown value, and is left alone, the decidable line HC-P019 draws from the other side.
 
-```
-FUNCTION check_HC_P020(ast):
-    tables = names assigned a dict literal with at least one entry
-    FOR EACH subscript TABLE[key] IN ast:
-        IF TABLE IN tables
-           AND key is a variable, not a constant
-           AND NOT guarded_read(subscript, key, TABLE):   // proved on every reaching path
-            EMIT error(HC-P020, subscript.location,
-                "This dispatch read raises a bare KeyError for a key the table does not "
-                "hold, or no guard proves it cannot. Before the read, test this key against "
-                "this table, so that only a member reaches the read, "
-                "or give the absent case its own row.")
-```
+A subscript of a named nonempty literal dispatch table with a variable key produces an HC-P020 error unless membership of that key in that table is proved on every reaching path. The diagnostic identifies the unguarded read.
 
 **Severity.** HC-P020 emits an error. A bare dispatch read stops the program on an unknown key and names neither the expected keys nor a fault, so the module does not pass until each one is a guarded read.
 
@@ -1808,15 +1145,7 @@ FUNCTION check_HC_P020(ast):
 
 **Severity: Warning.** A step definition longer than the threshold signals hidden dependencies in the code under test. When the function under test is pure, the step definition calls it and checks the result, which takes one to three lines. A long step definition is almost always mock configuration, and mock configuration is the shape of a function with dependencies it does not declare.
 
-```
-FUNCTION check_HC_P008(step_files, max_lines):      # required: see HC-OR003 on threading
-    FOR EACH step_file IN step_files:
-        FOR EACH step_def IN step_file.step_definitions:
-            IF line_count(step_def.body) > max_lines:
-                EMIT warning(HC-P008, step_def.location,
-                    f"Step '{step_def.name}' is {line_count} lines against a threshold "
-                    f"of {max_lines}. An honest function needs a one-to-three-line step.")
-```
+A step body longer than the explicitly supplied `max_lines` limit produces an HC-P008 warning at the step, naming its length and the threshold.
 
 The documented threshold is 10 lines, resolved at the boundary and passed in, never defaulted inside the rule. `[rules.HC-P008] max_lines` overrides it.
 
@@ -1824,16 +1153,7 @@ The documented threshold is 10 lines, resolved at the boundary and passed in, ne
 
 **Severity: Warning.** Every roled function carries at least one gherkin scenario stating its behaviour (honest-test-architecture.md §8.3); a function that branches carries more, one per branch or decision path, and an orchestrator one per routing path. One is the floor. The live enforcer is `feature-gate.sh`, which reads the function names from `src/` and the scenario subjects from the `.feature` files and fails a written function with no scenario; the function count, not the gherkin count, is the function-point measure (honest-gherkin §9.2). A roled function with no scenario is behaviour that is neither specified nor counted.
 
-```
-FUNCTION check_HC_P009(roled_functions, feature_files):
-    subjects ← { scenario.subject FOR f IN feature_files FOR scenario IN f.scenarios }
-
-    FOR EACH fn IN roled_functions:
-        IF fn.name NOT IN subjects:
-            EMIT warning(HC-P009, fn.location,
-                f"'{fn.name}' carries a role and no gherkin scenario. "
-                "Add a scenario naming it, or remove the role.")
-```
+A roled function with no scenario whose subject names that function produces an HC-P009 warning at the function.
 
 Chain-level gherkins are filed one `.feature` file per chain, named after the chain, so `create_user_pipeline` expects `features/create_user_pipeline.feature`. Function-level gherkins are filed alongside their function. honest-test reads the mapping from `coverage.json` (honest-test §9.5).
 
@@ -1841,17 +1161,7 @@ Chain-level gherkins are filed one `.feature` file per chain, named after the ch
 
 **Severity: Warning.** More than the threshold number of doubles in one test function means the code under test has that many dependencies it did not declare. The fix is to extract the pure logic and assert against it directly, then test the wiring separately.
 
-```
-FUNCTION check_HC_P012(test_files, max_mocks):      # required: see HC-OR003 on threading
-    double_patterns ← {"Mock", "MagicMock", "patch", "jest.fn", "sinon.stub", "double"}
-
-    FOR EACH test_function IN test_files.all_tests:
-        count ← count_double_usages(test_function, double_patterns)
-        IF count > max_mocks:
-            EMIT warning(HC-P012, test_function.location,
-                f"{count} test doubles in '{test_function.name}' against a threshold of "
-                f"{max_mocks}. Extract the pure logic and assert on it directly.")
-```
+A test with more double usages than its explicitly supplied `max_mocks` limit produces an HC-P012 warning at the test, naming the count and threshold. The recognized evidence includes Mock, MagicMock, patch, jest.fn, sinon.stub, and double.
 
 The documented threshold is 2. `[rules.HC-P012] max_mocks` overrides it.
 
