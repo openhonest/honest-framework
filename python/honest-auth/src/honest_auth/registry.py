@@ -8,6 +8,8 @@ The single-use helpers each declared function needs nest inside it, so the modul
 functions are exactly the four the .hd declares.
 """
 
+from collections.abc import Mapping, Set
+
 from honest_type import is_fault
 
 from honest_auth._util import _pick
@@ -49,13 +51,38 @@ def validate_provider(provider):
     auth_fault with code invalid_provider whose detail names the malformed fields (§3). Pure: it
     builds no registry, performs no I/O and reads no world."""
 
+    # inherits: hd=python/honest-auth/honest-auth.hd::_status_table -> feature=specs/features/honest-auth.feature::_status_table validates status keys and range -> test=python/honest-auth/conformance/laws_ha_adjudicated.py::_validate
+    # hd: _status_table
+    def _status_table(table):
+        return isinstance(table, Mapping) and all(map(
+            lambda pair: isinstance(pair[0], str) and isinstance(pair[1], int) and 400 <= pair[1] <= 599,
+            table.items(),
+        ))
+
+    # inherits: hd=python/honest-auth/honest-auth.hd::_provider_problems -> feature=specs/features/honest-auth.feature::_provider_problems reports invalid provider fields -> test=python/honest-auth/conformance/laws_ha_adjudicated.py::_validate
+    # hd: _provider_problems
+    def _provider_problems():
+        required_shapes = {
+            "name": lambda name: isinstance(name, str) and bool(name.strip()),
+            "actor_recognizer": lambda recognizer: callable(recognizer) or isinstance(recognizer, Set),
+            "resolve_actor": callable,
+            "test_token_generator": callable,
+            "fault_mapping": _status_table,
+            "actor_contract": callable,
+            "expected_status_override": _status_table,
+        }
+        malformed = list(filter(
+            lambda field: field not in provider or not required_shapes[field](provider[field]),
+            REQUIRED_FIELDS,
+        ))
+        return malformed + _mapping_problems(malformed) + _override_problems(malformed)
+
     # inherits: hd=python/honest-auth/honest-auth.hd::_mapping_problems -> feature=specs/features/honest-auth.feature::_mapping_problems reports missing reserved and incorrect mapping keys -> test=python/honest-auth/conformance/laws_ha_adjudicated.py::check
     # hd: _mapping_problems
-    def _mapping_problems():
-        # Read only when fault_mapping is present — an absent mapping is already a missing field, and
-        # defaulting the read would file a missing mapping under a present one (P16).
+    def _mapping_problems(malformed):
+        # Missing or malformed mappings have already been reported by the shape check.
         return _pick(
-            "fault_mapping" in provider,
+            "fault_mapping" not in malformed,
             lambda: list(filter(lambda key: key not in provider["fault_mapping"], REQUIRED_CATEGORIES))
             + list(filter(lambda key: key == PROVIDER_ERROR, provider["fault_mapping"]))
             # An absent key is already reported above, so only a present one is compared.
@@ -68,15 +95,14 @@ def validate_provider(provider):
 
     # inherits: hd=python/honest-auth/honest-auth.hd::_override_problems -> feature=specs/features/honest-auth.feature::_override_problems reports an unsupported token class override -> test=python/honest-auth/conformance/laws_ha_adjudicated.py::_validate
     # hd: _override_problems
-    def _override_problems():
+    def _override_problems(malformed):
         return _pick(
-            "expected_status_override" in provider,
+            "expected_status_override" not in malformed,
             lambda: list(filter(lambda key: key not in OVERRIDE_CLASSES, provider["expected_status_override"])),
             lambda: [],
         )
 
-    missing = list(filter(lambda field: field not in provider, REQUIRED_FIELDS))
-    problems = missing + _mapping_problems() + _override_problems()
+    problems = _pick(isinstance(provider, Mapping), _provider_problems, lambda: ["provider"])
     return _pick(
         not problems,
         lambda: provider,

@@ -76,15 +76,41 @@ def _validate(api):
     good = provider()
     if api.validate_provider(good) is not good:
         out.append("a seven-field provider was not returned unchanged")
+    def uncalled(*args):
+        raise AssertionError("validation executed a provider callable")
+
+    edge = {
+        **good, "actor_recognizer": uncalled, "actor_contract": uncalled,
+        "resolve_actor": uncalled, "test_token_generator": uncalled,
+        "fault_mapping": {**MAPPING, "minimum": 400, "maximum": 599},
+    }
+    if api.validate_provider(edge) is not edge:
+        out.append("validation refused valid failure-status range endpoints")
     broken = [(f"without {key}", {k: v for k, v in good.items() if k != key}) for key in good]
     broken += [(f"mapping without {key}", provider(mapping={k: v for k, v in MAPPING.items() if k != key}))
                for key in ("unauthenticated", "expired", "revoked", "forged")]
     broken += [("mapping declares provider_error", provider(mapping={**MAPPING, "provider_error": 500}))]
     broken += [(f"override key {key}", provider(override={key: 401})) for key in ("valid", "malformed", "typo")]
+    broken += [(f"not a provider record: {value!r}", value) for value in (None, [], "provider")]
+    for field, value in (
+        ("name", " "), ("name", 10), ("actor_recognizer", None),
+        ("resolve_actor", "resolve"), ("actor_contract", True), ("test_token_generator", []),
+        ("fault_mapping", []), ("fault_mapping", {**MAPPING, 1: 500}), ("expected_status_override", None),
+        ("fault_mapping", {**MAPPING, "custom": 399}), ("fault_mapping", {**MAPPING, "custom": "500"}),
+        ("expected_status_override", {"expired": 600}), ("expected_status_override", {"expired": True}),
+    ):
+        broken.append((field, {**good, field: value}))
     for name, candidate in broken:
-        got = _shape(api.validate_provider(candidate))
+        try:
+            validated = api.validate_provider(candidate)
+            got = _shape(validated)
+        except TypeError as error:
+            out.append(f"validate_provider {name} raised {error!s}")
+            continue
         if got != refusal:
             out.append(f"validate_provider {name}: {str(got)[:80]}")
+        elif not isinstance(candidate, dict) and validated["detail"] != {"malformed_fields": ["provider"]}:
+            out.append(f"invalid provider record did not name the provider field: {validated!r}")
     return out
 
 

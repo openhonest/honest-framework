@@ -122,8 +122,8 @@ module honest-auth
   fn empty_registry : () -> Registry
     note "returns a fresh Registry with no provider — its provider field is NOTHING (§3). The registry is a value, not module state, so a run threads it rather than reading a global; empty_registry is the seed register_auth_provider extends (§3). Pure: it takes nothing and reads no world."
 
-  fn validate_provider : (provider: AuthProvider) -> AuthProvider | Fault invokes _mapping_problems, _override_problems, auth_fault
-    note "checks a provider before registration (§3, §9.1): all seven fields present; fault_mapping holds unauthenticated, expired, revoked and forged, maps unauthenticated to 401 and no other value, and does not declare provider_error; expected_status_override has no key outside revoked, expired, missing and forged. Returns the provider unchanged, or invalid_provider with category server and auth_category provider_error, naming what to fix."
+  fn validate_provider : (provider: any) -> AuthProvider | Fault invokes _provider_problems, auth_fault
+    note "checks a provider before registration (§3, §9.1): a provider record with all seven fields present and correctly shaped, a nonblank name, callable injection fields, and integer HTTP failure statuses; fault_mapping holds unauthenticated, expired, revoked and forged, maps unauthenticated to 401 and no other value, and does not declare provider_error; expected_status_override has no key outside revoked, expired, missing and forged. Returns the provider unchanged, or invalid_provider with category server and auth_category provider_error, naming what to fix."
 
   fn register_auth_provider : (registry: Registry, provider: AuthProvider) -> Registry | Fault invokes _register_validated, validate_provider, auth_fault
     pure_call "honest-type.is_fault" note "registers the single active provider, returning a new Registry carrying it on success or an auth_fault on failure, recognized by is_fault — no envelope (§3). It faults with code already_registered when the registry already holds a provider, since exactly one provider is active per application (§3), and with code invalid_provider — via validate_provider — when the provider is malformed (§3). Both faults carry category server and auth_category provider_error. It never mutates its argument: it returns a new Registry, so two runs never collide (the honest-gherkin step-registry pattern, §3). Pure: it reads no world; registration happens at application startup, before any request is served (§3)."
@@ -131,7 +131,7 @@ module honest-auth
   fn registered_provider : (registry: Registry) -> AuthProvider | NOTHING
     note "returns the registry's active provider, or NOTHING when none is registered (§3, §3.2). Having no provider is a valid state — a bounded absence, not a failure — so the empty case is NOTHING: it carries no is_err tag and is never recognized by is_fault, keeping it disjoint from a Fault (§3.2). The application's startup holds the registry and the request boundary reads the active provider with this (§3). Pure: a field read, no world, no fault."
 
-  fn authenticate : (provider: AuthProvider, token: Token) -> Actor | Fault invokes _resolved, auth_fault
+  fn authenticate : (provider: AuthProvider, token: Token) -> Actor | Fault invokes _recognizes_token, _resolved, auth_fault
     pure_call "honest-type.is_fault" note "the boundary flow (§2.2, §2.3). A token the recognizer rejects returns malformed_token, category client, auth_category unauthenticated, and resolve_actor is not called. An accepted token goes to resolve_actor. A returned fault comes back unchanged. A return that meets the Actor membership rule comes back unchanged. Any other return becomes provider_contract_violation, category server, auth_category provider_error. An exception from the recognizer or resolver propagates to the boundary."
 
   fn fault_status : (provider: AuthProvider, fault: Fault) -> HttpStatus
@@ -149,11 +149,11 @@ module honest-auth
   fn _expect_recognizer_reject : (cls: TokenClass, provider: AuthProvider, accepted: bool, result: Actor | Fault) -> bool invokes fault_status
     pure_call "honest-type.is_fault" note "malformed passes when the recognizer rejected the token, result is the malformed_token fault and its status is 401."
 
-  fn authentication_honesty : (provider: AuthProvider, context: TestContext) -> AuthProvider | Fault invokes _class_wrong, authenticate, class_outcome, auth_fault
+  fn authentication_honesty : (provider: AuthProvider, context: TestContext) -> AuthProvider | Fault invokes _class_wrong, _recognizes_token, authenticate, class_outcome, auth_fault
     note "the executable authentication-honesty verifier (§4.7). For each of the six token classes it generates a token with test_token_generator against the supplied context, runs the recognizer to learn whether it accepted, sends the token through authenticate and applies the class_outcome checker. Returns the provider unchanged, or dishonest_provider with category server and auth_category provider_error and the failed classes in detail. Exceptions from provider callables propagate."
 
   fn resolve_actor_deterministic : (provider: AuthProvider, token: Token) -> bool invokes _determinism_key
-    pure_call "honest-type.is_fault" note "the Full-level determinism check — it resolves the same token twice under the same backing state and reports whether the two results agree (§4.4, §4.7). It calls the provider's injected resolve_actor twice on token and compares the two returns — two Actors that match, or two faults of the same auth_category — returning true when they agree and false when they differ, which is what honest-test's determinism monitor and honest-check's static analysis require (§4.4). It calls resolve_actor as an injected record field, not a named module function, so no honest-auth fault propagates through it; pure over the injected resolver, it reads no world of its own."
+    pure_call "honest-type.is_fault" note "the Full-level determinism check — it resolves the same token twice under the same backing state and reports whether the two results agree (§4.4, §4.7). It calls the provider's injected resolve_actor twice on token and compares the two returns — two Actors that match, or two Faults carrying equal full values — returning true when they agree and false when they differ, which is what honest-test's determinism monitor and honest-check's static analysis require (§4.4). It calls resolve_actor as an injected record field, not a named module function, so no honest-auth fault propagates through it; pure over the injected resolver, it reads no world of its own."
 
   # ------------------------------------------------------------------------------------------------
   # The world arrives here. An application imports the registration and boundary functions; honest-test
@@ -173,7 +173,13 @@ module honest-auth
   fn _is_member : (value: any) -> bool note "Rejects absent, empty, or legacy envelope values before using the provider membership predicate."
   fn _resolved : () -> Actor | Fault invokes _is_member, auth_fault pure_call "honest-type.is_fault" note "Resolves the token captured by authenticate, preserving a valid Actor or Fault and naming a resolver contract violation otherwise."
   fn _class_wrong : (cls: TokenClass, checker: any, accepted: bool, result: Actor | Fault) -> bool note "Reports whether the token-class checker rejects the supplied authentication observation."
-  fn _determinism_key : (result: Actor | Fault) -> tuple<str, any> pure_call "honest-type.is_fault" note "Separates an Actor key from a Fault key and compares Faults by auth category."
-  fn _mapping_problems : () -> list<str> note "Lists missing required, reserved, and incorrect fixed mapping keys of the provider being checked."
-  fn _override_problems : () -> list<str> note "Lists forbidden expected-status override keys of the provider being checked."
+  fn _determinism_key : (result: Actor | Fault) -> tuple<bool, any> pure_call "honest-type.is_fault" note "Separates Actor and Fault keys and observes the complete result before the next resolution, taking a structural copy of mutable data."
+  fn _mapping_problems : (malformed: list<str>) -> list<str> note "Lists missing required, reserved, and incorrect fixed mapping keys of the provider being checked."
+  fn _override_problems : (malformed: list<str>) -> list<str> note "Lists forbidden expected-status override keys of the provider being checked."
   fn _register_validated : () -> Registry | Fault invokes validate_provider pure_call "honest-type.is_fault" note "Validates the captured provider for an empty registry and propagates its fault or constructs the new registry."
+
+  fn _status_table : (table: any) -> bool note "Accepts a mapping from string keys to integer HTTP failure statuses in the inclusive range 400 to 599."
+
+  fn _provider_problems : () -> list<str> invokes _status_table, _mapping_problems, _override_problems note "Lists missing or malformed fields of the admitted record, then checks the categories and override keys of structurally sound status tables. Does not call a provider callable."
+
+  fn _recognizes_token : (recognizer: Recognizer, token: Token) -> bool note "Runs a predicate recognizer or tests membership in a finite Set. A value other than an opaque string or Nothing is not an eligible Set token."
