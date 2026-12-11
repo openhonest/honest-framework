@@ -61,6 +61,12 @@ def probe_test_adversarial_state_machine():
         if f.get("kind") != "failure":
             bad.append(f"an adversarial finding should be a failure, got kind {f.get('kind')!r}")
             break
+    overlapping = state_machine(
+        {"bat", "cat"}, {"go", "no"}, {("bat", "go"): "cat"}, "bat",
+    )
+    overlap_findings = test_adversarial_state_machine(overlapping, transition)
+    if overlap_findings:
+        bad.append(f"declared neighbors are valid inputs: {overlap_findings!r}")
     return bad
 
 

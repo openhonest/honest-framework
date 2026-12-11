@@ -288,16 +288,16 @@ def probe_run_suite():
         module = Path(src_dir) / "overlap_machine.py"
         module.write_text(
             "from honest_type import state_machine\n"
-            "order_machine = state_machine({'bat', 'cat'}, {'go'}, "
+            "order_machine = state_machine({'bat', 'cat'}, {'go', 'no'}, "
             "{('bat', 'go'): 'cat'}, 'bat')\n",
             encoding="utf-8",
         )
         overlap = _run_in(src_dir)
-    total_neighbors = sum(len(adversarial_neighbors(name)) for name in ("bat", "cat", "go"))
-    expected_overlap = (2, total_neighbors - 2)
+    total_neighbors = sum(len(adversarial_neighbors(name)) for name in ("bat", "cat", "go", "no"))
+    expected_overlap = (0, total_neighbors - 4)
     actual_overlap = (overlap.get("failures"), overlap.get("adversarial_rejected"))
     if actual_overlap != expected_overlap:
-        bad.append(f"overlapping states: got {actual_overlap!r}, expected {expected_overlap!r}")
+        bad.append(f"overlapping states and events: got {actual_overlap!r}, expected {expected_overlap!r}")
 
     # run_suite must drive the boundary-isolation check (§4.4): a non-boundary link that
     # performs I/O raises an io_detected warning. The dishonest adopter opens a file, so it

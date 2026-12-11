@@ -647,7 +647,11 @@ def run_suite(src_dir):
     # inherits: hd=python/honest-test/honest-test.hd::_machine_adversarial_total -> feature=specs/features/honest-test.feature::_machine_adversarial_total counts the adversarial neighbors generated for states and events -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
     # hd: _machine_adversarial_total
     def _machine_adversarial_total(machine):
-        return sum(len(adversarial_neighbors(name)) for name in machine["states"]) + sum(len(adversarial_neighbors(name)) for name in machine["events"])
+        return sum(
+            len(set(adversarial_neighbors(name)).difference(members))
+            for members in (machine["states"], machine["events"])
+            for name in members
+        )
 
     # inherits: hd=python/honest-test/honest-test.hd::_machine_adversarial_failures -> feature=specs/features/honest-test.feature::_machine_adversarial_failures counts unexpected adversarial transition results for one machine -> test=python/honest-test/conformance/probe_run_suite.py::probe_run_suite
     # hd: _machine_adversarial_failures

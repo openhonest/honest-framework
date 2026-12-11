@@ -1,0 +1,21 @@
+# Ownership: this declaration owns python/honest-test/src/honest_test/machines.py.
+module honest-test-machines
+
+  layer tooling
+
+  note "Pure state-machine conformance checks over declared states, events and transitions."
+
+  fn test_valid_transitions : (machine: StateMachine, run_transition: Callable) -> list<Finding> invokes _check_declared_transition note "exhaustively tests every declared transition (section 5.1): for each (state, event) to next_state in the machine's transition table, it applies the event and returns a transition_incorrect failure when the result is not ok of the expected next state. machine is the state machine under test; run_transition is honest-type's transition applied to the machine, passed in as a callable. It returns one failure per wrong transition, empty when every declared transition is correct, driving transition coverage to 100 by construction. It performs no I/O of its own."
+  fn test_invalid_transitions : (machine: StateMachine, run_transition: Callable) -> list<Finding> invokes _check_undeclared_transition note "exhaustively tests every (state, event) pair the table does not declare (section 5.2): for each state and each event with no declared transition, it applies the event and returns an invalid_transition_accepted failure when the result is not a no_transition fault, because an undeclared pair must be refused. machine is the machine under test; run_transition is honest-type's transition, passed in. It returns one failure per undeclared pair that was accepted, empty when every undeclared pair faults correctly. It performs no I/O of its own."
+  fn test_adversarial_state_machine : (machine: StateMachine, run_transition: Callable) -> list<Finding> invokes _state_failures, _event_failures note "tests adversarial neighbors of the machine's states and events (section 5.3): for each state, it feeds each adversarial neighbor of that state with the first valid event and returns an invalid_state failure when the neighbor is accepted; for each event, it feeds the first valid state each adversarial neighbor of that event and returns an invalid_event failure when the neighbor is accepted. machine is the machine under test; run_transition is honest-type's transition, passed in. The neighbors come from adversarial_neighbors, the same five classes used for Set members. Declared members of the corresponding state or event set are excluded. It returns one failure per accepted neighbor, empty when every neighbor is rejected. It performs no I/O of its own."
+  entry "export honest_test" -> test_adversarial_state_machine
+  entry "export honest_test" -> test_invalid_transitions
+  entry "export honest_test" -> test_valid_transitions
+
+  fn _check_declared_transition : (item: any) -> list<Finding> note "Checks one declared transition and reports a wrong next state."
+
+  fn _check_undeclared_transition : (pair: any) -> list<Finding> note "Checks one undeclared pair and reports a result other than no_transition."
+
+  fn _state_failures : () -> list<Finding> pure_call "honest-test-pure.adversarial_neighbors" note "Tests generated states outside the declared state set against the first event."
+
+  fn _event_failures : () -> list<Finding> pure_call "honest-test-pure.adversarial_neighbors" note "Tests generated events outside the declared event set against the first state."

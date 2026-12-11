@@ -4,6 +4,7 @@
 # inherits: hd=python/honest-test/honest-test.hd::run_cli -> feature=specs/features/honest-test.feature::run_cli exits successfully after a completed run
 """Exercise the real honest-test command and its exit status."""
 
+import importlib
 import os
 import runpy
 import subprocess
@@ -11,6 +12,7 @@ import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+from importlib.metadata import entry_points
 from pathlib import Path
 
 TIMEOUT_SECONDS = 60
@@ -25,8 +27,8 @@ FAULT_EXIT_STATUS = 2
 SUCCESS_EXIT_STATUS = 0
 
 
-def _run_honest_test(src_dir: Path, work_dir: Path) -> subprocess.CompletedProcess:
-    if os.environ.get("HONEST_MUTATION") == "1":
+def _run_honest_test(src_dir: Path, work_dir: Path, *, in_process=False) -> subprocess.CompletedProcess:
+    if in_process or os.environ.get("HONEST_MUTATION") == "1":
         # The mutation worker installs its source loader in this interpreter.
         # A fresh interpreter would execute the unchanged host file from disk.
         stdout, stderr = StringIO(), StringIO()
@@ -55,48 +57,90 @@ def _run_honest_test(src_dir: Path, work_dir: Path) -> subprocess.CompletedProce
     )
 
 
-def _run_against_source(source_text: str) -> subprocess.CompletedProcess:
+def _run_against_source(source_text: str, *, in_process=False) -> subprocess.CompletedProcess:
     with tempfile.TemporaryDirectory() as work:
         work_dir = Path(work)
         src_dir = work_dir / "src"
         src_dir.mkdir()
         (src_dir / "target_module.py").write_text(source_text, encoding="utf-8")
-        return _run_honest_test(src_dir, work_dir)
+        return _run_honest_test(src_dir, work_dir, in_process=in_process)
 
 
 # hd: python/honest-test/honest-test.hd::run_cli
 # Scenario: run_cli reports its returned Fault as an unsuccessful process exit
 def probe_fault_exits_unsuccessfully() -> list[str]:
-    result = _run_against_source(MALFORMED_SOURCE)
     failures = []
-    if result.returncode != FAULT_EXIT_STATUS:
-        failures.append(
-            f"expected exit status {FAULT_EXIT_STATUS}, got {result.returncode}; "
-            f"stderr={result.stderr!r}"
-        )
-    if PARSE_PROBLEM not in result.stderr:
-        failures.append(f"stderr lacks the Fault problem; stderr={result.stderr!r}")
-    if PARSE_REMEDY not in result.stderr:
-        failures.append(f"stderr lacks the Fault remedy; stderr={result.stderr!r}")
+    for in_process in (False, True):
+        result = _run_against_source(MALFORMED_SOURCE, in_process=in_process)
+        if result.returncode != FAULT_EXIT_STATUS:
+            failures.append(
+                f"expected exit status {FAULT_EXIT_STATUS}, got {result.returncode}; "
+                f"stderr={result.stderr!r}"
+            )
+        if PARSE_PROBLEM not in result.stderr:
+            failures.append(f"stderr lacks the Fault problem; stderr={result.stderr!r}")
+        if PARSE_REMEDY not in result.stderr:
+            failures.append(f"stderr lacks the Fault remedy; stderr={result.stderr!r}")
     return failures
 
 
 # hd: python/honest-test/honest-test.hd::run_cli
 # Scenario: run_cli exits successfully after a completed run
 def probe_completed_run_exits_successfully() -> list[str]:
-    result = _run_against_source(VALID_SOURCE)
     failures = []
-    if result.returncode != SUCCESS_EXIT_STATUS:
-        failures.append(
-            f"expected exit status {SUCCESS_EXIT_STATUS}, got {result.returncode}; "
-            f"stderr={result.stderr!r}"
-        )
-    if result.stderr != "":
-        failures.append(f"expected empty stderr, got {result.stderr!r}")
+    for in_process in (False, True):
+        result = _run_against_source(VALID_SOURCE, in_process=in_process)
+        if result.returncode != SUCCESS_EXIT_STATUS:
+            failures.append(
+                f"expected exit status {SUCCESS_EXIT_STATUS}, got {result.returncode}; "
+                f"stderr={result.stderr!r}"
+            )
+        if result.stderr != "":
+            failures.append(f"expected empty stderr, got {result.stderr!r}")
+    return failures
+
+
+def probe_invalid_source_path_exits_unsuccessfully() -> list[str]:
+    failures = []
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        file_path = root / "source.py"
+        file_path.write_text(VALID_SOURCE, encoding="utf-8")
+        for path in (root / "missing", file_path):
+            for in_process in (False, True):
+                result = _run_honest_test(path, root, in_process=in_process)
+                if result.returncode != FAULT_EXIT_STATUS or str(path) not in result.stderr:
+                    failures.append(f"invalid input {path}: {result.returncode}, {result.stderr!r}")
+                if "Pass an existing source directory" not in result.stderr:
+                    failures.append(f"diagnostic lacks path advice: {result.stderr!r}")
+                if result.stdout or (root / "coverage.json").exists():
+                    failures.append("invalid path must fail before the run emits its report")
+    return failures
+
+
+def probe_host_entries_are_importable() -> list[str]:
+    from honest_test import check_test_body
+
+    failures = []
+    cwd = Path.cwd()
+    with tempfile.TemporaryDirectory() as work, redirect_stdout(StringIO()) as output:
+        try:
+            os.chdir(work)
+            importlib.import_module("honest_test.__main__")
+            if output.getvalue() or (Path(work) / "coverage.json").exists():
+                failures.append("importing the CLI entry must not run the suite")
+        finally:
+            os.chdir(cwd)
+
+    (plugin,) = entry_points(group="pytest11", name="honest_test")
+    if plugin.load().check_test_body is not check_test_body:
+        failures.append("the installed pytest entry must expose the public collection verdict")
     return failures
 
 
 PROBES = (
+    probe_host_entries_are_importable,
+    probe_invalid_source_path_exits_unsuccessfully,
     probe_fault_exits_unsuccessfully,
     probe_completed_run_exits_successfully,
 )

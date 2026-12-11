@@ -620,12 +620,12 @@ FUNCTION test_invalid_transitions(machine):
 ```
 FUNCTION test_adversarial_state_machine(machine):
     FOR EACH state IN machine.states:
-        FOR EACH adversarial IN adversarial_neighbors(state):
+        FOR EACH adversarial IN adversarial_neighbors(state) excluding machine.states:
             result ← transition(machine, adversarial, first_valid_event(machine))
             ASSERT result = err({ code: "invalid_state" })
 
     FOR EACH event IN machine.events:
-        FOR EACH adversarial IN adversarial_neighbors(event):
+        FOR EACH adversarial IN adversarial_neighbors(event) excluding machine.events:
             result ← transition(machine, first_valid_state(machine), adversarial)
             ASSERT result = err({ code: "invalid_event" })
 ```
@@ -1348,7 +1348,7 @@ auto_generate_scaffolding = true
 
 ## 11. Runner and Output Format
 
-When a command-line run cannot complete, the command exits unsuccessfully and reports the problem and remedy to its diagnostic stream. A completed run exits successfully.
+When a command-line run cannot complete, the command exits unsuccessfully and reports the problem and remedy to its diagnostic stream. A completed run exits successfully. A supplied source path must name a directory; a missing path or a file is an unsuccessful invocation.
 
 The runner is honest-test's own boundary. The host starts a run two ways: the pytest plugin at collection time, and the CLI `python -m honest_test.cli [src_dir]`, which the gate invokes over the source tree the way it invokes honest-check. The two readers differ in what they take from a module, and this is the one way honest-test's boundary is wider than honest-check's. One reader reads each source file under `src/` as text, which feeds the checks decidable from source alone: predicate classification, case generation, mutation, and coverage. A second reader **loads** each module under test — it imports the module to obtain its live vocabularies, links, chains, and state machines — which feeds the checks that must call real functions: vocabulary permutations, honesty (purity, mutation, idempotency, boundary isolation, non-determinism), chain contracts, state machines, honest-persist contracts, and component isolation. Loading runs the module's own code, so it is a boundary, not pure analysis, and is declared as one. An orchestrator drives the pure core over both readers' results; a pure function renders the finished result into the report layout below, and two sinks write it out, one printing that rendered report to stdout and one writing the measured coverage record as `coverage.json` (§9.5). The sinks only write: the rendering is the pure function's work, because a door does not transform its input (honest-check-architecture.md HC-R006), while encoding the coverage record to its JSON file form is the write's own format boundary and stays in the sink. Classification, generation, measurement, and rendering are pure and return data; only the two readers and the two sinks touch the world.
 
