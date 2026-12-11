@@ -86,9 +86,11 @@ class EnvValues(TypedDict):
 
 
 class Fault(TypedDict):
+    is_err: bool
     code: str
     message: str
     category: str
+    results: list
     detail: dict
 
 
@@ -210,7 +212,7 @@ def resolve_env(declarations, raw):
             False: lambda: {
                 True: lambda: {"outcome": "fail", "name": name, "reason": "value will not coerce"},
                 False: lambda: {"outcome": "value", "name": name, "value": coerced},
-            }[isinstance(coerced, dict) and "code" in coerced](),  # honest: ignore HC-P005: bare-union recognizer for the scalar|Fault seam — isinstance is the arm discriminant, guarding "code" from raising on a scalar coerced value
+            }[_is_tagged_fault(coerced)](),
         }[rawval is NOTHING]()
         resolutions.append(resolution)
     failures = list(filter(lambda resolution: resolution["outcome"] == "fail", resolutions))
@@ -230,8 +232,8 @@ def resolve_env(declarations, raw):
 
 # ---------------------------------------------------------------------------
 # The six coercers (Appendix B), one per by_target_type row. Each returns the
-# coerced value or a Fault; none raises. Validation is a regex or a closed word
-# table, so no coercer catches an exception.
+# coerced value or a Fault. Validation uses regexes and closed word tables.
+# Integer conversion also maps the interpreter digit-limit refusal to a Fault.
 # ---------------------------------------------------------------------------
 
 _INT_RE = re.compile(r"[+-]?[0-9]+")
@@ -253,16 +255,32 @@ def coerce_str(raw):
     return raw
 
 
-# inherits: hd=python/honest-utilities/honest-utilities.hd::coerce_int -> feature=specs/features/honest-utilities.feature::coerce_int -> test=python/honest-utilities/conformance/run_conformance.py::_check_coerce
+# inherits: hd=python/honest-utilities/honest-utilities.hd::_is_tagged_fault -> feature=specs/features/honest-utilities.feature::_is_tagged_fault recognizes only a complete canonical Fault -> test=python/honest-utilities/conformance/laws_hu.py::_probe_tagged_outcomes
+# hd: _is_tagged_fault
+def _is_tagged_fault(value):
+    match value:
+        case {"is_err": True, "code": str(), "message": str(), "category": str(),
+              "results": list(), "detail": dict()}:
+            return True
+        case _:
+            return False
+
+
+# inherits: hd=python/honest-utilities/honest-utilities.hd::coerce_int -> feature=specs/features/honest-utilities.feature::coerce_int -> test=python/honest-utilities/conformance/laws_hu.py::_probe_integer_limit
 # hd: coerce_int
 def coerce_int(raw):
-    """int (Appendix B): the raw string parses as a whole number, else a Fault."""
-    return {
-        True: lambda: int(raw),
-        False: lambda: fault(
-            "uncoercible_value", "value does not coerce to int; expected a whole number",
-            "server", [], {"target_type": "int", "expected": "a whole number"}),
-    }[_INT_RE.fullmatch(raw) is not None]()
+    """int (Appendix B): a whole number the host accepts, else a fault without the raw value."""
+    uncoercible = lambda: fault(
+        "uncoercible_value", "value does not coerce to int; expected a whole number",
+        "server", [], {"target_type": "int", "expected": "a whole number"},
+    )
+    match _INT_RE.fullmatch(raw):
+        case None:
+            return uncoercible()
+    try:  # honest: ignore HC-P002: the host integer converter can refuse a lexically valid input
+        return int(raw)
+    except ValueError:
+        return uncoercible()
 
 
 # inherits: hd=python/honest-utilities/honest-utilities.hd::coerce_bool -> feature=specs/features/honest-utilities.feature::coerce_bool -> test=python/honest-utilities/conformance/run_conformance.py::_check_coerce
@@ -413,7 +431,7 @@ def build_attempt(state, outcome, overran):
     consecutive = {
         True: lambda: state["consecutive_faults"] + 1,
         False: lambda: 0,
-    }[isinstance(outcome, dict) and "code" in outcome]()  # honest: ignore HC-P005: bare-union recognizer for the opaque outcome|Fault seam — isinstance guards "code" from raising on a non-dict success value
+    }[_is_tagged_fault(outcome)]()
     return {
         "consecutive_faults": consecutive,
         "attempted": state["attempted"] + 1,
@@ -576,7 +594,7 @@ async def drive_schedule(spec, stop):
         }[kind]()
         faulted = {
             "wait": lambda: False,
-            "fire": lambda: isinstance(result, dict) and "code" in result,  # honest: ignore HC-P005: bare-union recognizer for the opaque outcome|Fault seam — isinstance guards "code" from raising on a non-dict success value
+            "fire": lambda: _is_tagged_fault(result),
             "halt": lambda: False,
         }[kind]()
         attempt = {

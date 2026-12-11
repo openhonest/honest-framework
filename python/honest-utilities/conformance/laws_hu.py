@@ -16,6 +16,7 @@ and a fault is recognized by its own shape (it carries a "code").
 
 import asyncio
 import os
+import sys
 from unittest.mock import patch
 from uuid import UUID
 
@@ -47,7 +48,7 @@ def _probe_public_records():
         "LawRun": "passed total violations",
         "EnvRequest": "name type_name required",
         "EnvValues": "values",
-        "Fault": "code message category detail",
+        "Fault": "is_err code message category results detail",
         "Cadence": "interval_seconds deadline_seconds",
         "ScheduleSpec": "key work cadence decide",
         "ScheduleState": "next_due consecutive_faults attempted last_overran stopping",
@@ -323,7 +324,7 @@ def _disposition(kind, delay=NOTHING):
 # A work outcome is opaque to the scheduler, which reads only whether it is a fault.
 # The fault carries both honest-type's is_err tag and a code, so whichever tag the
 # scheduler reads, _FAULT is a fault and _DONE is not.
-_FAULT = {"is_err": True, "code": "refresh_failed", "message": "the refresh query failed", "category": "conflict", "detail": {}}
+_FAULT = {"is_err": True, "code": "refresh_failed", "message": "the refresh query failed", "category": "conflict", "results": [], "detail": {}}
 _DONE = {"ok": "refreshed"}
 
 
@@ -569,6 +570,61 @@ def _probe_schedule_boundaries():
     return failures
 
 
+def _probe_tagged_outcomes():
+    """The scheduler consumes only complete tagged Faults."""
+    canonical = {"is_err": True, "code": "refresh_failed", "message": "failed", "category": "conflict",
+                 "results": [], "detail": {}}
+    incomplete = [{key: value for key, value in canonical.items() if key != missing} for missing in canonical]
+    malformed = [{**canonical, key: None} for key in canonical]
+    ordinary = [{"code": "USD"}, {**canonical, "is_err": False}, {**canonical, "is_err": 1}, "success"]
+    outputs = [*ordinary, *incomplete, *malformed, canonical]
+    expected_faults = [0] * (len(outputs) - 1) + [1]
+    for outcome, expected in zip(outputs, expected_faults):
+        history = build_attempt(_state(), outcome, False)
+        if history["consecutive_faults"] != expected:
+            return [f"expected {expected} fault for {outcome!r}, got {history!r}"]
+
+    async def run():
+        outcomes = iter(outputs)
+
+        async def work():
+            return next(outcomes)
+
+        def decide(outcome, attempt):
+            return _disposition("stop" if attempt["attempted"] == len(outputs) else "continue")
+
+        return await schedule(work, _cadence(0), decide, asyncio.Event())
+
+    report = _bounded_schedule(run)
+    if (report["attempted"], report["succeeded"], report["faulted"]) != (len(outputs), len(outputs) - 1, 1):
+        return [f"tagged-outcome schedule tallied {report!r}"]
+    return []
+
+
+def _probe_integer_limit():
+    """An over-limit integer and a missing variable appear in the same aggregate Fault."""
+    previous = sys.get_int_max_str_digits()
+    try:
+        sys.set_int_max_str_digits(640)
+        value = "+" + "9" * 641
+        requests = [
+            {"name": "BIG", "type_name": "int", "required": True},
+            {"name": "MISSING", "type_name": "str", "required": True},
+        ]
+        result = resolve_env(requests, {"BIG": value, "MISSING": None})
+        largest = honest_utilities.coerce_int("+" + "9" * 640)
+        underscore = honest_utilities.coerce_int("1_000")
+    finally:
+        sys.set_int_max_str_digits(previous)
+    expected = [{"name": "BIG", "reason": "value will not coerce"},
+                {"name": "MISSING", "reason": "missing required variable"}]
+    if result["code"] != "env_unresolved" or result["detail"]["variables"] != expected or value in repr(result):
+        return [f"aggregate Fault did not name both variables without leaking the value: {result!r}"]
+    if largest != 10**640 - 1 or not _is_fault(underscore):
+        return ["integer coercion must accept the host boundary and still reject out-of-grammar literals"]
+    return []
+
+
 def _probe_already_set_stop():
     """An already-set signal must stop a due zero-interval schedule before work."""
     called = []
@@ -675,6 +731,8 @@ def run():
         "schedule_boundaries": _probe_schedule_boundaries(),
         "wait_stop_is_final": _probe_wait_stop_is_final(),
         "already_set_stop": _probe_already_set_stop(),
+        "tagged_outcomes": _probe_tagged_outcomes(),
+        "integer_limit": _probe_integer_limit(),
         "run_schedules": _probe_run_schedules(),
     }
     violations = [(name, messages) for name, messages in probes.items() if messages]

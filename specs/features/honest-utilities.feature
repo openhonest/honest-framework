@@ -149,3 +149,13 @@ Feature: honest-utilities — generated, one scenario per function (25 total)
     When the schedule starts
     Then its report records signalled_stop with zero attempts and no work in flight
     And neither work nor decide is called
+
+  Scenario: _is_tagged_fault recognizes only a complete canonical Fault
+    Given a code-only success, malformed tagged records and a complete canonical Fault
+    When the schedule counts outcomes
+    Then only the complete canonical Fault increments the fault count
+
+  Scenario: resolve_env aggregates an over-limit integer
+    Given a whole-number string the integer conversion refuses and a missing required variable
+    When resolve_env resolves them together
+    Then the aggregate Fault names both variables without disclosing their values
