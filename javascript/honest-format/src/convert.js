@@ -59,11 +59,14 @@ export function convert(value, inputType) {
   // converter table carries "null" and "undefined" keys, so an absent inputType would otherwise collide
   // with the "undefined" converter. "auto" and any unknown name need no guard — they miss the table and
   // fall through to the identity return.
-  if (!inputType) {
-    return value;
-  }
-  const converter = _CONVERTERS[_ALIAS[inputType] ?? inputType];
-  return converter === undefined ? value : converter(String(value), value);
+  const byInput = {
+    false: () => value,
+    true: () => {
+      const converter = _CONVERTERS[_ALIAS[inputType] ?? inputType];
+      return converter === undefined ? value : converter(String(value), value);
+    },
+  };
+  return byInput[Boolean(inputType)]();
 }
 
 // The hf-type names convert recognizes, exposed as data for the manifest (spec §5.4). Derived from the

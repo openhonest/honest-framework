@@ -8,16 +8,23 @@ import { parseVerbose, parseColon, parseClass, parseMagic, parseJson } from "./n
 
 export function readConfig(element, vocabulary) {
   const prefix = resolvePrefix(element, vocabulary);
-  if (!prefix) return null;
-  // Merge the notations in precedence order: verbose is the base; the positional colon/class and the
-  // unordered Type-Magic notations override it; JSON options are the most explicit and win last.
-  const config = {
-    ...parseVerbose(element, prefix),
-    ...parseColon(element, prefix, vocabulary),
-    ...parseClass(element, prefix, vocabulary),
-    ...parseMagic(element, prefix, vocabulary),
-    ...parseJson(element, prefix),
+  const byPrefix = {
+    false: () => null,
+    true: () => {
+      // Verbose is the base. Positional and Type-Magic notations override it, and JSON wins last.
+      const config = {
+        ...parseVerbose(element, prefix),
+        ...parseColon(element, prefix, vocabulary),
+        ...parseClass(element, prefix, vocabulary),
+        ...parseMagic(element, prefix, vocabulary),
+        ...parseJson(element, prefix),
+      };
+      const byEmptyConfig = {
+        true: () => null,
+        false: () => ({ module: vocabulary.prefixes[prefix], config }),
+      };
+      return byEmptyConfig[Object.keys(config).length === 0]();
+    },
   };
-  if (Object.keys(config).length === 0) return null;
-  return { module: vocabulary.prefixes[prefix], config };
+  return byPrefix[Boolean(prefix)]();
 }

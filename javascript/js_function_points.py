@@ -12,27 +12,32 @@ python workspace for the shared tree-sitter boundary. Not itself under the hones
 
 import sys
 
-from honest_parse import node_text, parse_javascript, walk
+from honest_parse import parse, walk
 
 _FUNCTION_VALUES = ("arrow_function", "function_expression", "generator_function")
 _FUNCTION_DECLARATIONS = ("function_declaration", "generator_function_declaration")
 
 
 def function_points(source):
-    root = parse_javascript(source.encode("utf-8")).root_node
+    source_bytes = source.encode("utf-8")
+    root = parse(source_bytes, "javascript").root_node
     names = []
     for node in walk(root):
         if node.type in _FUNCTION_DECLARATIONS:
             name = node.child_by_field_name("name")
             if name is not None:
-                names.append(node_text(name, source.encode("utf-8")))
+                names.append(node_text(name, source_bytes))
         elif node.type in ("lexical_declaration", "variable_declaration"):
             for declarator in node.named_children:
                 value = declarator.child_by_field_name("value")
                 name = declarator.child_by_field_name("name")
                 if value is not None and value.type in _FUNCTION_VALUES and name is not None and name.type == "identifier":
-                    names.append(node_text(name, source.encode("utf-8")))
+                    names.append(node_text(name, source_bytes))
     return names
+
+
+def node_text(node, source_bytes):
+    return source_bytes[node.start_byte : node.end_byte].decode("utf-8", "replace")
 
 
 def main(paths):

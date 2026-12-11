@@ -52,10 +52,11 @@ export function onHtmxEvent(name, detail, deps) {
 // A stable descriptor for an element in a browser event: its `#id` when it has one, else its tag name.
 // An absent element is the empty string. Pure.
 export function describeElement(el) {
-  if (el === null || el === undefined) {
-    return "";
-  }
-  return el.id ? `#${el.id}` : el.tagName.toLowerCase();
+  const describe = {
+    true: () => "",
+    false: () => (el.id ? `#${el.id}` : el.tagName.toLowerCase()),
+  };
+  return describe[el === null || el === undefined]();
 }
 
 // The manifest keys a request carries, for the browser.request payload: the keys of the collected state
@@ -97,8 +98,8 @@ export function registerInstrumentation(htmx, deps) {
   htmx.defineExtension("domx-observe", {
     onEvent(name, evt) {
       const adapt = _ADAPT[name];
-      if (adapt !== undefined) {
-        adapt(evt, deps);
+      for (const handler of [adapt].filter((candidate) => candidate !== undefined)) {
+        handler(evt, deps);
       }
     },
   });
@@ -110,9 +111,9 @@ export function stateDiff(previous, current) {
   const changedKeys = [];
   const to = {};
   for (const key of Object.keys(current)) {
-    if (JSON.stringify(current[key]) !== JSON.stringify(previous[key])) {
-      changedKeys.push(key);
-      to[key] = current[key];
+    for (const changed of [key].filter((name) => JSON.stringify(current[name]) !== JSON.stringify(previous[name]))) {
+      changedKeys.push(changed);
+      to[changed] = current[changed];
     }
   }
   return { changed_keys: changedKeys, to };
@@ -129,8 +130,8 @@ export function instrumentChanges(manifest, deps) {
       const current = collect(manifest, deps.query);
       const cached = deps.getItem(STATE_KEY);
       const { changed_keys, to } = stateDiff(cached === null ? {} : cached.state, current);
-      if (changed_keys.length > 0) {
-        emitBrowserEvent(domChanged(changed_keys, to, deps.requestId()), deps);
+      for (const keys of [changed_keys].filter((names) => names.length > 0)) {
+        emitBrowserEvent(domChanged(keys, to, deps.requestId()), deps);
         deps.setItem(STATE_KEY, { state: current, timestamp: deps.now() });
       }
     }),
@@ -141,7 +142,7 @@ export function instrumentChanges(manifest, deps) {
 // the cached state over the freshly rendered page — unless the cache is absent or past its time bound.
 export function restoreState(manifest, deps) {
   const cached = deps.getItem(STATE_KEY);
-  if (cached !== null && deps.now() - cached.timestamp <= STATE_TTL_MS) {
-    apply(manifest, cached.state, deps.query);
+  for (const snapshot of [cached].filter((entry) => entry !== null && deps.now() - entry.timestamp <= STATE_TTL_MS)) {
+    apply(manifest, snapshot.state, deps.query);
   }
 }

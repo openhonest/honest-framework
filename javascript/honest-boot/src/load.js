@@ -7,16 +7,21 @@ export async function loadModules(needed, importer, alreadyLoaded) {
   const loaded = new Set(alreadyLoaded);
   const fresh = {};
   for (const name of needed) {
-    if (!loaded.has(name)) {
-      fresh[name] = await importer(name);
-      loaded.add(name);
+    for (const missing of [name].filter((candidate) => !loaded.has(candidate))) {
+      fresh[missing] = await importer(missing);
+      loaded.add(missing);
     }
   }
   return { loaded: [...loaded].sort(), fresh };
 }
 
 export function initModule(module, root) {
-  if (module.autoInit) return module.autoInit(root);
-  if (module.init) return module.init();
-  return null;
+  const initialize = {
+    true: () => module.autoInit(root),
+    false: () => {
+      const fallback = { true: () => module.init(), false: () => null };
+      return fallback[Boolean(module.init)]();
+    },
+  };
+  return initialize[Boolean(module.autoInit)]();
 }

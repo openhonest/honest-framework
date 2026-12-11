@@ -14,41 +14,35 @@ export function splitRules(cssText) {
   let depth = 0;
   let braceOpen = -1;
   let ruleStart = 0;
-  for (let i = 0; i < cssText.length; i++) {
-    const char = cssText[i];
-    const next = cssText[i + 1];
-    if (mode === "comment") {
-      if (char === "*" && next === "/") {
-        mode = "code";
-        i++;
-      }
-    } else if (mode === "single") {
-      if (char === "'") {
-        mode = "code";
-      }
-    } else if (mode === "double") {
-      if (char === '"') {
-        mode = "code";
-      }
-    } else if (char === "/" && next === "*") {
-      mode = "comment";
-      i++;
-    } else if (char === "'") {
-      mode = "single";
-    } else if (char === '"') {
-      mode = "double";
-    } else if (char === "{") {
-      if (depth === 0) {
-        braceOpen = i;
-      }
+  const code = {
+    "/*": () => { mode = "comment"; return true; },
+    "'": () => { mode = "single"; },
+    '"': () => { mode = "double"; },
+    "{": (index) => {
+      braceOpen = depth === 0 ? index : braceOpen;
       depth++;
-    } else if (char === "}") {
+    },
+    "}": (index) => {
       depth--;
-      if (depth === 0) {
-        rules.push({ prelude: cssText.slice(ruleStart, braceOpen), body: cssText.slice(braceOpen + 1, i) });
-        ruleStart = i + 1;
+      for (const close of [index].filter(() => depth === 0)) {
+        rules.push({ prelude: cssText.slice(ruleStart, braceOpen), body: cssText.slice(braceOpen + 1, close) });
+        ruleStart = close + 1;
       }
-    }
+    },
+  };
+  const consume = {
+    comment: (char, next) => {
+      const closes = char === "*" && next === "/";
+      mode = closes ? "code" : mode;
+      return closes;
+    },
+    single: (char) => { mode = char === "'" ? "code" : mode; },
+    double: (char) => { mode = char === '"' ? "code" : mode; },
+    code: (char, next, index) => code[char === "/" && next === "*" ? "/*" : char]?.(index),
+  };
+  for (let i = 0; i < cssText.length; i++) {
+    // Only a two-character comment delimiter consumes an extra character.
+    i += Number(Boolean(consume[mode](cssText[i], cssText[i + 1], i)));
   }
   return rules;
 }

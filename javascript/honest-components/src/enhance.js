@@ -12,12 +12,10 @@ export const ACTIVATION_KEYS = new Set(["Enter", " "]);
 // The `_preventDefault` marker is not an attribute — it tells the boundary to suppress the default; a
 // null change set is a no-op.
 export function applyChanges(el, changes) {
-  if (changes === null) {
-    return;
-  }
-  for (const name of Object.keys(changes)) {
-    if (name !== "_preventDefault" && el.getAttribute(name) !== changes[name]) {
-      el.setAttribute(name, changes[name]);
+  const attributeNames = { true: () => [], false: () => Object.keys(changes) };
+  for (const name of attributeNames[changes === null]()) {
+    for (const changed of [name].filter((key) => key !== "_preventDefault" && el.getAttribute(key) !== changes[key])) {
+      el.setAttribute(changed, changes[changed]);
     }
   }
 }
@@ -29,8 +27,8 @@ export function enhance(el, bus, events, handle) {
   const unsubscribes = events.map((type) =>
     bus.onEvent(el, type, (event) => {
       const changes = handle(el, event);
-      if (changes !== null && changes._preventDefault) {
-        event.preventDefault();
+      for (const handled of [event].filter(() => changes !== null && changes._preventDefault)) {
+        handled.preventDefault();
       }
       applyChanges(el, changes);
     }),
@@ -45,9 +43,9 @@ export function enhance(el, bus, events, handle) {
 export function scan(root, bus, selector, events, handle) {
   const unsubscribes = [];
   for (const el of root.querySelectorAll(selector)) {
-    if (el.getAttribute("hc-enhanced") === null) {
-      el.setAttribute("hc-enhanced", "");
-      unsubscribes.push(enhance(el, bus, events, handle));
+    for (const pending of [el].filter((element) => element.getAttribute("hc-enhanced") === null)) {
+      pending.setAttribute("hc-enhanced", "");
+      unsubscribes.push(enhance(pending, bus, events, handle));
     }
   }
   return unsubscribes;

@@ -8,25 +8,28 @@
 import { collect } from "./collect.js";
 
 export function nearestManifest(elt) {
-  if (elt === null) {
-    return null;
-  }
-  const name = elt.getAttribute("dx-manifest");
-  return name !== null ? name : nearestManifest(elt.parentElement);
+  const resolve = {
+    true: () => null,
+    false: () => {
+      const name = elt.getAttribute("dx-manifest");
+      return name !== null ? name : nearestManifest(elt.parentElement);
+    },
+  };
+  return resolve[elt === null]();
 }
 
 export function configureRequest(detail, deps) {
   const name = nearestManifest(detail.elt);
-  if (name !== null) {
-    detail.parameters._state = JSON.stringify(collect(deps.resolveManifest(name), deps.query));
+  for (const manifest of [name].filter((candidate) => candidate !== null)) {
+    detail.parameters._state = JSON.stringify(collect(deps.resolveManifest(manifest), deps.query));
   }
 }
 
 export function registerExtension(htmx, deps) {
   htmx.defineExtension("domx", {
     onEvent(name, evt) {
-      if (name === "htmx:configRequest") {
-        configureRequest(evt.detail, deps);
+      for (const event of [evt].filter(() => name === "htmx:configRequest")) {
+        configureRequest(event.detail, deps);
       }
     },
   });

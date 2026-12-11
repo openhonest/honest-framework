@@ -14,8 +14,9 @@ export async function activate(root, deps) {
     initModule(fresh[name], root);
   }
   for (const element of elements) {
-    const config = readConfig(element, deps.vocabulary);
-    if (config) deps.emit(element, config);
+    for (const config of [readConfig(element, deps.vocabulary)].filter(Boolean)) {
+      deps.emit(element, config);
+    }
   }
   return loaded;
 }

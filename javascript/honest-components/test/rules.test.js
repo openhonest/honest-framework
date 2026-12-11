@@ -65,6 +65,28 @@ test("splitRules keeps an unterminated comment open, swallowing the rest of the 
   assert.deepEqual(splitRules("a { color: red } /*/ b { x: 1 }"), [{ prelude: "a ", body: " color: red " }]);
 });
 
+test("splitRules consumes exactly the two characters of a comment opener", () => {
+  assert.deepEqual(splitRules("/**/a{x}"), [{ prelude: "/**/a", body: "x" }]);
+});
+
+test("splitRules processes the character immediately after each brace", () => {
+  assert.deepEqual(splitRules("a{'}'}{b}"), [
+    { prelude: "a", body: "'}'" },
+    { prelude: "", body: "b" },
+  ]);
+});
+
+test("splitRules reads adjacent quote transitions without skipping either quote or the closing brace", () => {
+  assert.deepEqual(splitRules("a{''}b{\"\"}"), [
+    { prelude: "a", body: "''" },
+    { prelude: "b", body: '\"\"' },
+  ]);
+  assert.deepEqual(splitRules("a{'}'}b{\"}\"}"), [
+    { prelude: "a", body: "'}'" },
+    { prelude: "b", body: '\"}\"' },
+  ]);
+});
+
 test("splitRules does not restart a comment at the slash it just consumed to close one", () => {
   // After `*/` closes a comment, the standalone `*` that follows must stay inert code; if the closing `/`
   // were re-examined it would pair with that `*` into a new `/*`. This pins the skip of the closing slash.

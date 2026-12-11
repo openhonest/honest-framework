@@ -125,7 +125,8 @@ test("bestDenominator returns the coarsest matching power of two, up to the guar
   assert.equal(bestDenominator(0.0625), 16);
   assert.equal(bestDenominator(0.03125), 32);
   assert.equal(bestDenominator(0.333), 64); // no coarser grid within a hundredth -> the fallback
-  assert.equal(bestDenominator(0.51), 64); // error exactly 0.01 at the coarse grids must not match (strict <)
+  assert.equal(bestDenominator(0.51), 64);
+  assert.equal(bestDenominator(0.01), 64); // an error equal to the tolerance must not select the coarser denominator
 });
 
 test("boundary and precision cases pin the numeric constants (mutation adequacy)", () => {

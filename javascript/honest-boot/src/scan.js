@@ -12,14 +12,20 @@ export function buildSelector(vocabulary) {
 
 export function resolvePrefix(element, vocabulary) {
   for (const attr of element.attributes) {
-    for (const prefix of Object.keys(vocabulary.prefixes)) {
-      // A dashed attribute (hf-format) or the bare Type-Magic attribute (hf="currency USD 2").
-      if (attr.name === prefix || attr.name.startsWith(`${prefix}-`)) return prefix;
+    // A dashed attribute (hf-format) or the bare Type-Magic attribute (hf="currency USD 2").
+    const match = Object.keys(vocabulary.prefixes).find(
+      (prefix) => attr.name === prefix || attr.name.startsWith(`${prefix}-`),
+    );
+    for (const prefix of [match].filter((candidate) => candidate !== undefined)) {
+      return prefix;
     }
   }
   for (const cls of element.classList) {
-    for (const [classPrefix, prefix] of Object.entries(vocabulary.classPrefixes)) {
-      if (cls.startsWith(`${classPrefix}-`)) return prefix;
+    const match = Object.entries(vocabulary.classPrefixes).find(
+      ([classPrefix]) => cls.startsWith(`${classPrefix}-`),
+    );
+    for (const [, prefix] of [match].filter((candidate) => candidate !== undefined)) {
+      return prefix;
     }
   }
   return null;
@@ -28,8 +34,9 @@ export function resolvePrefix(element, vocabulary) {
 export function neededModules(elements, vocabulary) {
   const modules = new Set();
   for (const element of elements) {
-    const prefix = resolvePrefix(element, vocabulary);
-    if (prefix) modules.add(vocabulary.prefixes[prefix]);
+    for (const prefix of [resolvePrefix(element, vocabulary)].filter(Boolean)) {
+      modules.add(vocabulary.prefixes[prefix]);
+    }
   }
   return [...modules].sort();
 }

@@ -8,9 +8,9 @@ import { writeShortcut } from "./shortcuts.js";
 export function apply(manifest, state, query) {
   for (const key of Object.keys(manifest)) {
     const entry = manifest[key];
-    if (entry.write !== undefined && Object.hasOwn(state, key)) {
-      const writer = writeShortcut(entry.write) ?? entry.write;
-      for (const el of query(entry.selector)) {
+    for (const target of [entry].filter((item) => item.write !== undefined && Object.hasOwn(state, key))) {
+      const writer = writeShortcut(target.write) ?? target.write;
+      for (const el of query(target.selector)) {
         writer(el, state[key]);
       }
     }

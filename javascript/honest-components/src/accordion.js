@@ -21,8 +21,9 @@ export function accordionExpanded(el) {
 // The attribute change an event produces, or null for a no-op. A click always toggles; a keydown toggles
 // only on an activation key (and signals the default should be prevented). Pure over (element, event).
 export function accordionHandle(el, event) {
-  if (event.type === "keydown" && !ACTIVATION_KEYS.has(event.key)) {
-    return null;
-  }
-  return { "aria-expanded": String(accordionExpanded(el)), _preventDefault: event.type === "keydown" };
+  const byActivation = {
+    true: () => null,
+    false: () => ({ "aria-expanded": String(accordionExpanded(el)), _preventDefault: event.type === "keydown" }),
+  };
+  return byActivation[event.type === "keydown" && !ACTIVATION_KEYS.has(event.key)]();
 }

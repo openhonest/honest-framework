@@ -9,8 +9,9 @@ export function parseVerbose(element, prefix) {
   const config = {};
   for (const attr of element.attributes) {
     const name = attr.name;
-    if (name.startsWith(`${prefix}-`) && !name.endsWith("-opts") && !name.endsWith("-raw")) {
-      config[name.slice(prefix.length + 1)] = element.getAttribute(name);
+    const verbose = name.startsWith(`${prefix}-`) && !name.endsWith("-opts") && !name.endsWith("-raw");
+    for (const key of [name].filter(() => verbose)) {
+      config[key.slice(prefix.length + 1)] = element.getAttribute(key);
     }
   }
   return config;
@@ -34,20 +35,39 @@ function zipSlots(tokens, slots) {
 
 export function parseColon(element, prefix, vocabulary) {
   const slots = (vocabulary.slots || {})[prefix];
-  if (slots === undefined) return {};
-  const value = element.getAttribute(`${prefix}-${slots[0]}`);
-  if (value === null || !value.includes(":")) return {};
-  return zipSlots(value.split(":"), slots);
+  const parse = {
+    true: () => ({}),
+    false: () => {
+      const value = element.getAttribute(`${prefix}-${slots[0]}`);
+      const byColon = {
+        true: () => zipSlots(value.split(":"), slots),
+        false: () => ({}),
+      };
+      return byColon[value !== null && value.includes(":")]();
+    },
+  };
+  return parse[slots === undefined]();
 }
 
 export function parseClass(element, prefix, vocabulary) {
   const slots = (vocabulary.slots || {})[prefix];
-  if (slots === undefined) return {};
-  const classPrefix = Object.keys(vocabulary.classPrefixes).find((cp) => vocabulary.classPrefixes[cp] === prefix);
-  if (classPrefix === undefined) return {};
-  const cls = Array.from(element.classList).find((name) => name.startsWith(`${classPrefix}-`));
-  if (cls === undefined) return {};
-  return zipSlots(cls.slice(classPrefix.length + 1).split("-"), slots);
+  const parse = {
+    true: () => ({}),
+    false: () => {
+      const classPrefix = Object.keys(vocabulary.classPrefixes).find((cp) => vocabulary.classPrefixes[cp] === prefix);
+      const read = {
+        true: () => undefined,
+        false: () => Array.from(element.classList).find((name) => name.startsWith(`${classPrefix}-`)),
+      };
+      const cls = read[classPrefix === undefined]();
+      const byClass = {
+        true: () => ({}),
+        false: () => zipSlots(cls.slice(classPrefix.length + 1).split("-"), slots),
+      };
+      return byClass[cls === undefined]();
+    },
+  };
+  return parse[slots === undefined]();
 }
 
 // Type Magic (spec §10): the bare-prefix attribute (hf="currency USD 2") carries unordered tokens. Each
@@ -67,16 +87,23 @@ const TOKEN_RECOGNIZERS = {
 
 export function parseMagic(element, prefix, vocabulary) {
   const value = element.getAttribute(prefix);
-  if (value === null) return {};
-  const slots = (vocabulary.slots || {})[prefix] || [];
-  const recognizers = (vocabulary.recognizers || {})[prefix] || {};
-  const config = {};
-  for (const token of value.trim().split(/\s+/)) {
-    const slot = slots.find((name) => {
-      const recognizer = recognizers[name];
-      return recognizer !== undefined && !(name in config) && TOKEN_RECOGNIZERS[recognizer.kind](token, recognizer);
-    });
-    if (slot !== undefined) config[slot] = token;
-  }
-  return config;
+  const parse = {
+    true: () => ({}),
+    false: () => {
+      const slots = (vocabulary.slots || {})[prefix] || [];
+      const recognizers = (vocabulary.recognizers || {})[prefix] || {};
+      const config = {};
+      for (const token of value.trim().split(/\s+/)) {
+        const slot = slots.find((name) => {
+          const recognizer = recognizers[name];
+          return recognizer !== undefined && !(name in config) && TOKEN_RECOGNIZERS[recognizer.kind](token, recognizer);
+        });
+        for (const name of [slot].filter((candidate) => candidate !== undefined)) {
+          config[name] = token;
+        }
+      }
+      return config;
+    },
+  };
+  return parse[value === null]();
 }

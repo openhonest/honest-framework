@@ -35,20 +35,23 @@ export function scopeCss(cssText, block) {
   return splitRules(cssText)
     .map((rule) => {
       const prelude = rule.prelude.trim();
-      if (prelude.startsWith("@")) {
-        const atName = prelude.match(/^@[\w-]+/)[0];
-        const body = GROUP_AT_RULES.has(atName) ? scopeCss(rule.body, block) : rule.body;
-        return `${prelude} {${body}}`;
-      }
-      const selectors = prelude.split(",").map((raw) => {
-        const selector = raw.trim();
-        const leader = (selector.match(/^(\*|:root|[a-zA-Z][\w-]*)/) || [""])[0];
-        if (selector.startsWith(`.${block}`) || GLOBAL_LEADERS.has(leader)) {
-          return selector;
-        }
-        return `.${block} ${selector}`;
-      });
-      return `${selectors.join(", ")} {${rule.body}}`;
+      const style = {
+        true: () => {
+          const atName = prelude.match(/^@[\w-]+/)[0];
+          const body = GROUP_AT_RULES.has(atName) ? scopeCss(rule.body, block) : rule.body;
+          return `${prelude} {${body}}`;
+        },
+        false: () => {
+          const selectors = prelude.split(",").map((raw) => {
+            const selector = raw.trim();
+            const leader = (selector.match(/^(\*|:root|[a-zA-Z][\w-]*)/) || [""])[0];
+            const global = selector.startsWith(`.${block}`) || GLOBAL_LEADERS.has(leader);
+            return { true: selector, false: `.${block} ${selector}` }[global];
+          });
+          return `${selectors.join(", ")} {${rule.body}}`;
+        },
+      };
+      return style[prelude.startsWith("@")]();
     })
     .join("\n");
 }
@@ -63,16 +66,14 @@ export function tokenContractViolations(manifest, cssText) {
   const used = new Set([...cssText.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1]));
   const violations = [];
   for (const token of Object.keys(manifest.tokens)) {
-    if (!token.startsWith(prefix)) {
-      violations.push(`declared token ${token} is not namespaced under ${prefix}`);
-    } else if (!used.has(token)) {
-      violations.push(`declared token ${token} is never referenced via var() in the CSS`);
-    }
+    const messages = {
+      true: () => used.has(token) ? [] : [`declared token ${token} is never referenced via var() in the CSS`],
+      false: () => [`declared token ${token} is not namespaced under ${prefix}`],
+    };
+    violations.push(...messages[token.startsWith(prefix)]());
   }
-  for (const token of used) {
-    if (token.startsWith(prefix) && !Object.hasOwn(manifest.tokens, token)) {
-      violations.push(`CSS references ${token} but style.json does not declare it`);
-    }
+  for (const token of [...used].filter((name) => name.startsWith(prefix) && !Object.hasOwn(manifest.tokens, name))) {
+    violations.push(`CSS references ${token} but style.json does not declare it`);
   }
   return violations;
 }
@@ -86,11 +87,14 @@ export function mergeTokenContracts(manifests) {
   const owner = {};
   for (const manifest of manifests) {
     for (const token of Object.keys(manifest.tokens)) {
-      if (Object.hasOwn(merged, token)) {
-        throw new Error(`token ${token} is declared by both ${owner[token]} and ${manifest.block}; every token must be unique across components`);
-      }
-      merged[token] = manifest.tokens[token];
-      owner[token] = manifest.block;
+      const merge = {
+        true: () => { throw new Error(`token ${token} is declared by both ${owner[token]} and ${manifest.block}; every token must be unique across components`); },
+        false: () => {
+          merged[token] = manifest.tokens[token];
+          owner[token] = manifest.block;
+        },
+      };
+      merge[Object.hasOwn(merged, token)]();
     }
   }
   return merged;

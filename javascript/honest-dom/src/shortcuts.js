@@ -22,10 +22,8 @@ const PARAMETRIC = {
 export function readShortcut(shortcut) {
   const key = String(shortcut);
   const build = PARAMETRIC[key.slice(0, 5)];
-  if (build !== undefined) {
-    return build(key.slice(5));
-  }
-  return READERS[key];
+  const resolve = { true: () => build(key.slice(5)), false: () => READERS[key] };
+  return resolve[build !== undefined]();
 }
 
 // Write shortcuts (honest-DOM spec §2.2): the mirror of the readers. A shortcut name resolves to a
@@ -44,8 +42,6 @@ const PARAMETRIC_WRITERS = {
 export function writeShortcut(shortcut) {
   const key = String(shortcut);
   const build = PARAMETRIC_WRITERS[key.slice(0, 5)];
-  if (build !== undefined) {
-    return build(key.slice(5));
-  }
-  return WRITERS[key];
+  const resolve = { true: () => build(key.slice(5)), false: () => WRITERS[key] };
+  return resolve[build !== undefined]();
 }

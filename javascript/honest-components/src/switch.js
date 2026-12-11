@@ -21,8 +21,9 @@ export function toggled(el) {
 // toggles only on an activation key (and signals the default should be prevented). Pure over
 // (element, event): same element state and event, same changes.
 export function handle(el, event) {
-  if (event.type === "keydown" && !ACTIVATION_KEYS.has(event.key)) {
-    return null;
-  }
-  return { "aria-checked": String(toggled(el)), _preventDefault: event.type === "keydown" };
+  const byActivation = {
+    true: () => null,
+    false: () => ({ "aria-checked": String(toggled(el)), _preventDefault: event.type === "keydown" }),
+  };
+  return byActivation[event.type === "keydown" && !ACTIVATION_KEYS.has(event.key)]();
 }

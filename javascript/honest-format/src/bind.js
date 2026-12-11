@@ -33,8 +33,8 @@ export function readOptions(el) {
   const opts = {};
   for (const attr of Object.keys(_OPTION_KEY)) {
     const value = el.getAttribute(attr);
-    if (value !== null) {
-      opts[_OPTION_KEY[attr]] = _INT.has(attr) ? parseInt(value, 10) : _BOOL.has(attr) ? value === "true" : value;
+    for (const present of [value].filter((item) => item !== null)) {
+      opts[_OPTION_KEY[attr]] = _INT.has(attr) ? parseInt(present, 10) : _BOOL.has(attr) ? present === "true" : present;
     }
   }
   return opts;
@@ -43,12 +43,9 @@ export function readOptions(el) {
 // Write the display to the element only when it differs (idempotency, §8.2): an input's value, else the
 // text content.
 export function writeDisplay(el, display) {
-  if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
-    if (el.value !== display) {
-      el.value = display;
-    }
-  } else if (el.textContent !== display) {
-    el.textContent = display;
+  const field = el.tagName === "INPUT" || el.tagName === "TEXTAREA" ? "value" : "textContent";
+  for (const changed of [field].filter((name) => el[name] !== display)) {
+    el[changed] = display;
   }
 }
 
@@ -57,24 +54,22 @@ export function writeDisplay(el, display) {
 // `now` is the injected instant a `relative` format reads. A non-hf-format element is left untouched.
 export function formatElement(el, now) {
   const type = el.getAttribute("hf-format");
-  if (type === null) {
-    return;
-  }
-  const source = readSource(el);
-  const resolved = type === "smart" ? detect(source).type : type;
-  writeDisplay(el, format(resolved, source, { ...readOptions(el), now }));
-  if (el.getAttribute("hf-raw") === null) {
-    el.setAttribute("hf-raw", source);
+  for (const requested of [type].filter((name) => name !== null)) {
+    const source = readSource(el);
+    const resolved = requested === "smart" ? detect(source).type : requested;
+    writeDisplay(el, format(resolved, source, { ...readOptions(el), now }));
+    for (const unrecorded of [source].filter(() => el.getAttribute("hf-raw") === null)) {
+      el.setAttribute("hf-raw", unrecorded);
+    }
   }
 }
 
 // Restore an element to its recorded source, or nothing when it was never formatted.
 export function unformatElement(el) {
   const raw = el.getAttribute("hf-raw");
-  if (raw === null) {
-    return null;
+  for (const recorded of [raw].filter((value) => value !== null)) {
+    writeDisplay(el, recorded);
   }
-  writeDisplay(el, raw);
   return raw;
 }
 
@@ -83,8 +78,8 @@ export function unformatElement(el) {
 // initial scan formats on the next pass.
 export function scan(root, now) {
   for (const el of root.querySelectorAll("[hf-format]")) {
-    if (el.getAttribute("hf-raw") === null) {
-      formatElement(el, now);
+    for (const unprocessed of [el].filter((element) => element.getAttribute("hf-raw") === null)) {
+      formatElement(unprocessed, now);
     }
   }
 }

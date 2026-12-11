@@ -17,13 +17,14 @@ export function send(url, manifest, opts, deps) {
 
 export async function replay(deps) {
   const entry = deps.getItem(CACHE_KEY);
-  if (entry === null) {
-    return null;
-  }
-  if (deps.now() - entry.timestamp > CACHE_TTL_MS) {
-    return null;
-  }
-  return deps.fetch(entry.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(entry.state) });
+  const unusable = entry === null || deps.now() - entry.timestamp > CACHE_TTL_MS;
+  const byExpiry = {
+    true: () => null,
+    false: () => deps.fetch(entry.url, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(entry.state),
+    }),
+  };
+  return byExpiry[unusable]();
 }
 
 export function clearCache(deps) {

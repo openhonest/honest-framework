@@ -52,12 +52,9 @@ export function detect(value) {
   // value is the string form of the element's content (the bind boundary supplies it). No empty-value
   // guard is needed: an empty string matches no pattern and so falls through to the text result below.
   const normalized = value.trim();
-  const scores = [];
-  for (const [type, pattern] of Object.entries(_PATTERNS)) {
-    if (pattern.regex.test(normalized)) {
-      scores.push({ type, confidence: pattern.confidence(normalized) });
-    }
-  }
+  const scores = Object.entries(_PATTERNS).flatMap(([type, pattern]) =>
+    pattern.regex.test(normalized) ? [{ type, confidence: pattern.confidence(normalized) }] : [],
+  );
   scores.sort((a, b) => b.confidence - a.confidence);
   return scores.length > 0 ? scores[0] : { type: "text", confidence: 100 };
 }
