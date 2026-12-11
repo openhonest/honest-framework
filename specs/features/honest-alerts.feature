@@ -756,3 +756,14 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     And unlike the event log these tables are not append-only: alert_deliveries rows move from pending to delivered or failed and alert_registered_types accepts a byte-identical re-registration as a no-op; the manifest declares the mutable table shape honest-persist enforces
     And it is pure: it returns the manifest as data, reads no world and takes no argument, because the schema is fixed; the return is any because honest-persist owns the manifest type
     And it is reached by import so honest-persist's migration can create the three tables from one declared shape, and the module's table-touching functions read their table name and columns from this manifest rather than hardcoding them
+
+  Scenario: append_owned_send rolls back its transaction when the append is cancelled
+    Given a send that owns the transaction and has reached its event append
+    When the pending append is cancelled
+    Then the owned transaction is rolled back before the cancellation propagates
+    And a rollback refusal remains visible on the cancellation
+
+  Scenario: _read decodes a row from an existing registered-types table
+    Given an existing registry table and a message type
+    When _read checks the row for that type
+    Then it returns the decoded registered type or NOTHING for an absent row
