@@ -284,7 +284,7 @@ Each implementation maps to its language's idiomatic nullable/optional represent
 classify(tokens, vocabulary, binding) → manifest
 ```
 
-**Binding is optional.** If omitted, the framework generates an automatic 1:1 binding — every type name becomes its own slot name. The programmer only provides a binding table when they want to rename types to something more meaningful in their application context.
+**Binding is optional.** If omitted, the framework generates an automatic 1:1 binding — every type name becomes its own slot name, and every base type is required. The programmer only provides a binding table when they want to rename types to something more meaningful in their application context.
 
 ```
 classify(tokens, vocabulary)            // auto binding: type names = slot names
@@ -330,95 +330,18 @@ Pass 1 produces a list of tickets and rejections. No binding happens yet.
 
 The token scan carries its first matched type until it finishes or stops with a rejection or Fault. A predicate hit on a reserved token stops with a rejection. Otherwise a second hit stops with an overlap Fault that preserves both names in match order. A recognizer exception stops with a predicate Fault. A stopped scan does not call later recognizers. A completed scan with a match returns one ticket. A completed scan without a match returns an unrecognized rejection.
 
-The input scan appends tickets and rejections in arrival order. A null or empty token is a rejection, while another nonstring token stops with a Fault carrying its runtime type and original value. A Fault stops the scan without processing later tokens. For a composed requirement, the ticket index may be zero. The indexed ticket's value must equal the required value.
+The input scan appends tickets and rejections in arrival order. A null or empty token is a rejection, while another nonstring token stops with a Fault carrying its runtime type and original value. A Fault stops the scan without processing later tokens. A composed requirement is met when any ticket of the required type has the exact required value.
 
 ### Pass 2: Composition and Binding Resolution
 
-With all tickets classified, resolve composed types, then bind all slots.
+With all tickets classified, collect the proposed bindings before writing any manifest slot.
 
-```
-FUNCTION resolve_bindings(tickets, vocabulary, binding):
-    manifest ← {}
-    rejections ← []
-    captured ← {}    // tracks which tickets are captured by composed types
+- **Phase 2a, compositions.** A composition can fire if it has a binding, every requirement has a matching typed ticket, and its capture is present or explicitly Maybe. Submit every ticket of the captured type as a concrete writer for the composed slot. Remove those tickets from the base-binding pass. A firing Maybe capture with no ticket proposes Nothing for the composed slot.
+- **Phase 2b, binding.** Submit the remaining bound tickets as concrete writers grouped by destination slot. Report unbound tickets as `unbound_type`. Write a slot only when it has exactly one concrete writer. When it has multiple writers, omit the slot and report `duplicate_slot` for each writer's token, including repeated tokens. Report collision rejections in slot order, then token order within a slot.
+- **Phase 2c, Maybe.** Fill an explicit Maybe slot or a firing empty Maybe capture with Nothing only when no concrete writer proposed that slot. A colliding slot stays absent.
+- **Phase 2d, required bindings.** Report `missing_required` for an absent required base type whose slot is unfilled. Skip composed names and base types already claimed by a firing composition. A present token rejected for a collision is not a missing token.
 
-    // Collect all classified tickets (for composition lookup)
-    ticket_by_type ← GROUP tickets BY type (excluding rejections)
-
-    // --- Phase 2a: Resolve composed types ---
-    FOR EACH comp IN vocabulary.composed_types:
-
-        // Check if all requirements are met
-        requirements_met ← true
-        FOR EACH (req_type, req_value) IN comp.requires:
-            IF req_type NOT IN ticket_by_type:
-                requirements_met ← false
-                BREAK
-            IF ticket_by_type[req_type].value ≠ req_value:
-                requirements_met ← false
-                BREAK
-
-        IF NOT requirements_met:
-            // If captures is maybe, slot gets Nothing
-            IF comp.captures is maybe:
-                // Only emit Nothing if requirements COULD match
-                // (i.e., if the capture is missing, not the requires)
-                SKIP — see detailed rule below
-            CONTINUE
-
-        // Check if captured type is present
-        capture_type ← comp.captures.type   // unwrap maybe if present
-        IF capture_type IN ticket_by_type:
-            captured_ticket ← ticket_by_type[capture_type]
-            captured[captured_ticket] ← comp.name
-            // Bind composed type's slot
-            slot ← binding[comp.name]
-            manifest[slot] ← captured_ticket.value
-        ELSE IF comp.captures is maybe:
-            slot ← binding[comp.name]
-            manifest[slot] ← Nothing
-        ELSE:
-            // Required capture not present — no match
-            CONTINUE
-
-    // --- Phase 2b: Bind remaining tickets (not captured) ---
-    FOR EACH item IN tickets:
-        IF item is a rejection:
-            APPEND item TO rejections
-            CONTINUE
-
-        IF item IN captured:
-            CONTINUE    // already bound by composed type
-
-        IF item.type IN binding:
-            slot_or_maybe ← binding[item.type]
-            slot ← unwrap_maybe(slot_or_maybe)
-
-            IF slot ∈ manifest:
-                APPEND rejection(item.value, "duplicate_slot", slot) TO rejections
-                CONTINUE
-
-            manifest[slot] ← item.value
-        ELSE:
-            APPEND rejection(item.value, "unbound_type", item.type) TO rejections
-
-    // --- Phase 2c: Fill in Nothing for unmatched maybe bindings ---
-    FOR EACH (type_name, slot_or_maybe) IN binding:
-        IF slot_or_maybe is maybe:
-            slot ← unwrap_maybe(slot_or_maybe)
-            IF slot NOT IN manifest:
-                manifest[slot] ← Nothing
-
-    // --- Phase 2d: Check required bindings ---
-    FOR EACH (type_name, slot_or_maybe) IN binding:
-        IF slot_or_maybe is NOT maybe:
-            slot ← slot_or_maybe
-            IF slot NOT IN manifest AND type_name NOT IN vocabulary.composed_types:
-                APPEND rejection(null, "missing_required", type_name) TO rejections
-
-    manifest["_rejections"] ← rejections IF rejections is not empty ELSE absent
-    RETURN manifest
-```
+Add `_rejections` when there are rejections.
 
 ### Full Algorithm
 
@@ -1064,11 +987,7 @@ honest-check (the checker) should warn about predicates that can throw for commo
 
 ### 11.7 Duplicate Tokens
 
-**Duplicate tokens are handled by the existing `duplicate_slot` rejection.**
-
-If two tokens classify to the same type and bind to the same slot, the second token produces a `"duplicate_slot"` rejection. No special-case logic is needed — the algorithm catches this naturally in Phase 2b.
-
-This applies equally to required and maybe slots. A maybe slot filled by one token cannot be filled again by a second token of the same type.
+When two or more concrete writers target the same slot, report a `duplicate_slot` rejection for every writer's token and leave the slot absent. This applies to required and Maybe slots, and to base and composed bindings.
 
 ### 11.8 Empty Token List
 
@@ -1675,7 +1594,12 @@ Exactly one of `manifest`, `fault`, or `rejected_tokens` appears in `expected` �
             "format_name": "currency",
             "_rejections": [{
                 "token":  "XYZ",
-                "reason": "unrecognized"
+                "reason": "unrecognized",
+                "detail": null
+            }, {
+                "token":  null,
+                "reason": "missing_required",
+                "detail": "currency_code"
             }]
         }
     }

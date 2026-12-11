@@ -382,9 +382,7 @@
         "currency",
         "number"
       ],
-      "expect_manifest": {
-        "format_name": "currency"
-      },
+      "expect_manifest": {},
       "expect_rejections": [
         "duplicate_slot"
       ]

@@ -214,7 +214,7 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
   Scenario: auto_binding makes every type its own slot
     Given a vocabulary
     When auto_binding builds the identity binding
-    Then every base and composed type name maps to a slot of the same name
+    Then every base and composed type name maps to a slot of the same name and every base type is required
 
   # chains.py
 
@@ -316,10 +316,11 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
   Scenario: _resolve_bindings binds tickets to slots across the composition passes
     Given the tickets, rejections, vocabulary, and binding
     When _resolve_bindings runs
-    Then a satisfied composed type captures its token and binds it to the composed slot, overriding the base binding
-    And remaining tickets bind to their slots, with an unbound type or a duplicate slot recorded as a rejection
-    And an unmatched optional slot is filled with nothing
-    And a required type with no token provided is recorded as a missing-required rejection
+    Then a satisfied composed type submits every matching capture ticket to its composed slot
+    And the remaining tickets submit to their base slots or produce unbound type rejections
+    And a slot with multiple concrete writers stays absent and every colliding token is rejected
+    And an optional vacancy produces Nothing only when there are no concrete writers
+    And required base types with no token or slot value are rejected unless claimed by a firing composition
 
   Scenario: classify turns tokens into a manifest against a vocabulary
     Given a list of tokens, a vocabulary, and an optional binding
@@ -529,9 +530,9 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
 
   # hd: python/honest-type/honest-type.hd::_requirement_met
   Scenario: _requirement_met checks one required ticket value
-    Given comp_requirement: tuple<str, str>, ticket_index_by_type: dict<str, int>, tickets: list<Ticket>
+    Given comp_requirement: tuple<str, str>, ticket_indices_by_type: dict<str, list<int>>, tickets: list<Ticket>
     When _requirement_met is called
-    Then it returns true only when that type is indexed and the indexed ticket has the exact required value. Index zero is valid.
+    Then it returns true when any indexed ticket of that type has the exact required value.
 
   # hd: python/honest-type/honest-type.hd::_non_string_fault
   Scenario: _non_string_fault reports the nonstring token and its runtime type

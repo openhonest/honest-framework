@@ -109,86 +109,80 @@ def _classify_token(token, vocab):
     )
 
 
-def _requirement_met(comp_requirement, ticket_index_by_type, tickets) -> bool:
-    """True if one (req_type, req_value) of a composed type's requires is present with that value."""
+def _requirement_met(comp_requirement, ticket_indices_by_type, tickets) -> bool:
+    """Check whether any ticket of the required type has the required value."""
     required_type, required_value = comp_requirement
-    index = _read_or(ticket_index_by_type, required_type, None)
-    return _pick(
-        index is None,
-        lambda: False,
-        lambda: tickets[index]["value"] == required_value,
+    return any(
+        tickets[index]["value"] == required_value
+        for index in _read_or(ticket_indices_by_type, required_type, [])
     )
 
 
-def _requirements_met(comp, ticket_index_by_type, tickets):
+def _requirements_met(comp, ticket_indices_by_type, tickets):
     """True if every (req_type, req_value) in a composed type's requires is present."""
     return all(
-        _requirement_met(item, ticket_index_by_type, tickets)
+        _requirement_met(item, ticket_indices_by_type, tickets)
         for item in comp["requires"].items()
     )
 
 
 def _resolve_bindings(tickets, rejections, vocab, bind):
-    """Pass 2 (section 6): composition (2a), binding (2b), Maybe (2c), required (2d)."""
-    manifest = {}
+    """Collect concrete slot writers, reject every collision, then fill vacancies."""
     out_rejections = list(rejections)
-    ticket_index_by_type = {tk["type"]: i for i, tk in enumerate(tickets)}
-    captured = set()
-    claimed_types = set()  # capture types of a composed that fired — base binding suppressed
-    composed_names = {comp["name"] for comp in vocab["composed_types"]}
+    ticket_indices_by_type = {}
+    for index, tk in enumerate(tickets):
+        ticket_indices_by_type.setdefault(tk["type"], []).append(index)
 
-    # Phase 2a — composed types: a met composition captures its token and binds it to the
-    # composed slot, overriding the captured type's base binding.
+    writers = {}
+    captured = set()
+    claimed_types = set()
+    composed_names = {comp["name"] for comp in vocab["composed_types"]}
+    vacant_maybe_slots = {unwrap_maybe(slot) for slot in filter(is_maybe, bind.values())}
+
     firing = filter(
-        lambda comp: comp["name"] in bind and _requirements_met(comp, ticket_index_by_type, tickets),
+        lambda comp: comp["name"] in bind and _requirements_met(comp, ticket_indices_by_type, tickets),
         vocab["composed_types"],
     )
     for comp in firing:
         slot = unwrap_maybe(bind[comp["name"]])
         capture_type = unwrap_maybe(comp["captures"])
-        capture_index = _read_or(ticket_index_by_type, capture_type, None)
+        capture_indices = _read_or(ticket_indices_by_type, capture_type, [])
+        for index in capture_indices:
+            captured.add(index)
+            writers.setdefault(slot, []).append(tickets[index]["value"])
         _pick(
-            capture_index is not None,
-            lambda: (captured.add(capture_index), claimed_types.add(capture_type),
-                     manifest.update({slot: tickets[capture_index]["value"]})),
-            lambda: _pick(
-                is_maybe(comp["captures"]),
-                lambda: (claimed_types.add(capture_type), manifest.update({slot: None})),
-                lambda: None,
-            ),
+            not capture_indices and is_maybe(comp["captures"]),
+            lambda: (claimed_types.add(capture_type), vacant_maybe_slots.add(slot)),
+            lambda: None,
         )
 
-    # Phase 2b — bind remaining (uncaptured) tickets to their slots.
-    uncaptured = filter(lambda index_tk: index_tk[0] not in captured, enumerate(tickets))
-    for index, tk in uncaptured:
+    uncaptured = filter(lambda pair: pair[0] not in captured, enumerate(tickets))
+    for _, tk in uncaptured:
         type_name = tk["type"]
         _pick(
-            type_name not in bind,
+            type_name in bind,
+            lambda: writers.setdefault(unwrap_maybe(bind[type_name]), []).append(tk["value"]),
             lambda: out_rejections.append(rejection(tk["value"], "unbound_type", type_name)),
-            lambda: _pick(
-                unwrap_maybe(bind[type_name]) in manifest,
-                lambda: out_rejections.append(rejection(tk["value"], "duplicate_slot", unwrap_maybe(bind[type_name]))),
-                lambda: manifest.update({unwrap_maybe(bind[type_name]): tk["value"]}),
-            ),
         )
 
-    # Phase 2c — fill Nothing for unmatched maybe slots.
-    unmatched_maybe = filter(
-        lambda slot_or_maybe: is_maybe(slot_or_maybe) and unwrap_maybe(slot_or_maybe) not in manifest,
-        bind.values(),
+    manifest = {
+        slot: value
+        for slot, (value,) in filter(lambda item: len(item[1]) == 1, writers.items())
+    }
+    out_rejections.extend(
+        rejection(value, "duplicate_slot", slot)
+        for slot, values in filter(lambda item: len(item[1]) > 1, sorted(writers.items()))
+        for value in sorted(values)
     )
-    for slot_or_maybe in unmatched_maybe:
-        manifest[unwrap_maybe(slot_or_maybe)] = None  # Nothing
+    for slot in sorted(vacant_maybe_slots.difference(writers)):
+        manifest[slot] = None
 
-    # Phase 2d — a required type with NO token provided (and not a composed name) is missing.
-    # A captured base type DID have a token, so it is not "missing" even though its base slot
-    # is empty.
     missing = filter(
         lambda item: (not is_maybe(item[1]) and item[0] not in composed_names and item[0] not in claimed_types)
-        and (item[1] not in manifest and item[0] not in ticket_index_by_type),
+        and (item[1] not in manifest and item[0] not in ticket_indices_by_type),
         bind.items(),
     )
-    for type_name, slot_or_maybe in missing:
+    for type_name, _ in missing:
         out_rejections.append(rejection(None, "missing_required", type_name))
 
     _pick(bool(out_rejections), lambda: manifest.update({"_rejections": out_rejections}), lambda: None)
