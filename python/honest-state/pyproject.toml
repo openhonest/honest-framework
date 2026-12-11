@@ -3,10 +3,7 @@ name = "honest-state"
 version = "0.1.0"
 description = "The single-mutator law and the taxonomy of state kinds, as data. No primitives — the mechanics live in honest-DOM (user state) and honest-type (state machines); honest-state states the law and names each kind's mutator."
 requires-python = ">=3.11"
-dependencies = ["honest-type"]
-
-[tool.uv.sources]
-honest-type = { workspace = true }
+dependencies = []
 
 [build-system]
 requires = ["hatchling"]

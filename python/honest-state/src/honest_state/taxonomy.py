@@ -17,6 +17,8 @@ class StateKind(TypedDict):
     mutator: str
 
 
+# inherits: hd=python/honest-state/honest-state.hd::state_kinds -> feature=specs/features/honest-state.feature::state_kinds -> test=python/honest-state/conformance/laws_hs.py::_law_state_kinds
+# hd: state_kinds
 def state_kinds() -> list[StateKind]:
     """Return the whole §1.2 taxonomy as data: one row per state kind, ten rows, each naming its
     kind, its home store and its single mutator. Takes no argument and reads nothing — the taxonomy
@@ -25,7 +27,7 @@ def state_kinds() -> list[StateKind]:
         {"kind": "individual_user",   "store": "manifest-declared regions of the DOM",                                         "mutator": "the user (any user-initiated action)"},
         {"kind": "server_sse",        "store": "non-declared regions of the DOM (alerts/notifications)",                       "mutator": "the server / alert source (honest-alerts)"},
         {"kind": "shared_session",    "store": "a shared store (scale-out)",                                                   "mutator": "the auth provider"},
-        {"kind": "persisted_domain",  "store": "the database",                                                                "mutator": "an ordinary boundary write (honest-persist insert/update/delete at the I/O boundary)"},
+        {"kind": "persisted_domain",  "store": "the database",                                                                "mutator": "a declared honest-persist write boundary"},
         {"kind": "cache",             "store": "at / preferably across an I/O boundary",                                       "mutator": "refresh-from-source (only write)"},
         {"kind": "transient_request", "store": "the chain (the manifest), in-memory",                                         "mutator": "a link's return value (functional threading)"},
         {"kind": "static_config",     "store": "process memory, frozen at startup",                                           "mutator": "startup (then read-only)"},
@@ -35,9 +37,11 @@ def state_kinds() -> list[StateKind]:
     ]
 
 
+# inherits: hd=python/honest-state/honest-state.hd::mutator_of -> feature=specs/features/honest-state.feature::mutator_of -> test=python/honest-state/conformance/laws_hs.py::_law_mutator_of
+# hd: mutator_of
 def mutator_of(kind: str) -> str:
     """Map a state-kind name to the one mutator allowed to change that kind of state (§1.2). kind is
-    one of the ten StateKindName words, so the lookup resolves to exactly one row — no miss, no fault.
+    one of the ten StateKindName words. A Python call with another word raises KeyError.
     Reads the taxonomy through state_kinds rather than keeping a second copy of it; the lookup is a
     dict built from the rows, not an if/elif ladder."""
     return {row["kind"]: row["mutator"] for row in state_kinds()}[kind]

@@ -12,8 +12,9 @@ Feature: honest-state — generated, one scenario per function (8 total)
     Given kind: StateKindName
     When mutator_of is called
     Then it finds the StateKind row in the taxonomy whose kind equals the argument and returns that row's mutator prose
-    And kind is one of the ten StateKindName words, so every value resolves to exactly one row with no miss and no fault
-    And for 'persisted_domain' it returns the ordinary-boundary-write mutator and for 'composed_value' it returns the orchestrator, and so on for each of the ten
+    And kind is one of the ten StateKindName words, so every declared word resolves to exactly one row
+    And an input outside the vocabulary raises KeyError
+    And for 'persisted_domain' it returns a declared honest-persist write boundary and for 'composed_value' it returns the orchestrator, and so on for each of the ten
     And it invokes state_kinds to read the table rather than keeping a second copy of it
 
   Scenario: second_mutator_legitimate
@@ -38,7 +39,8 @@ Feature: honest-state — generated, one scenario per function (8 total)
     And a 'manifest_declared' region returns user_state, whose single mutator is the user
     And a 'server_driven' region returns server_state, whose single mutator is the server / alert source, a legitimate second mutator of the DOM
     And any 'other' region returns side_effect, a derived projection with no mutator of its own
-    And source is one of the three RegionSource words, so it is pure with no fault and no side effect
+    And source is one of the three RegionSource words, so declared words classify with no side effect
+    And the dispatch is immutable and an input outside the vocabulary raises KeyError
 
   Scenario: user_state_region
     Given no arguments

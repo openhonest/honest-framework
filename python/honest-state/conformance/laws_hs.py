@@ -25,7 +25,7 @@ _EXPECTED_KINDS = [
     {"kind": "individual_user",   "store": "manifest-declared regions of the DOM",                                         "mutator": "the user (any user-initiated action)"},
     {"kind": "server_sse",        "store": "non-declared regions of the DOM (alerts/notifications)",                       "mutator": "the server / alert source (honest-alerts)"},
     {"kind": "shared_session",    "store": "a shared store (scale-out)",                                                   "mutator": "the auth provider"},
-    {"kind": "persisted_domain",  "store": "the database",                                                                "mutator": "an ordinary boundary write (honest-persist insert/update/delete at the I/O boundary)"},
+    {"kind": "persisted_domain",  "store": "the database",                                                                "mutator": "a declared honest-persist write boundary"},
     {"kind": "cache",             "store": "at / preferably across an I/O boundary",                                       "mutator": "refresh-from-source (only write)"},
     {"kind": "transient_request", "store": "the chain (the manifest), in-memory",                                         "mutator": "a link's return value (functional threading)"},
     {"kind": "static_config",     "store": "process memory, frozen at startup",                                           "mutator": "startup (then read-only)"},
@@ -60,6 +60,9 @@ def _law_state_kinds():
         bad.append("every kind must name exactly one mutator")
     if len(state_kinds()) != 10:
         bad.append(f"the taxonomy has exactly ten kinds: {len(state_kinds())}")
+    from honest_state.taxonomy import StateKind
+    if StateKind.__required_keys__ != {"kind", "store", "mutator"}:
+        bad.append("each typed taxonomy row requires its kind, store and mutator")
     return bad
 
 
@@ -76,6 +79,13 @@ def _law_mutator_of():
     for row in _EXPECTED_KINDS:
         if mutator_of(row["kind"]) != row["mutator"]:
             bad.append(f"mutator_of('{row['kind']}') should be {row['mutator']!r}: {mutator_of(row['kind'])}")
+    try:
+        mutator_of("unknown_kind")
+    except KeyError as error:
+        if error.args != ("unknown_kind",):
+            bad.append(f"unknown state-kind error lost the key: {error!r}")
+    else:
+        bad.append("an unknown state-kind word must raise KeyError")
     return bad
 
 
@@ -123,6 +133,21 @@ def _law_classify_dom_region():
         bad.append(f"server_state_region is the constant server_state: {server_state_region()}")
     if side_effect_region() != "side_effect":
         bad.append(f"side_effect_region is the constant side_effect: {side_effect_region()}")
+    from honest_state.dom_region import dom_region_dispatch
+    try:
+        dom_region_dispatch["manifest_declared"] = side_effect_region
+    except TypeError:
+        pass
+    else:
+        dom_region_dispatch["manifest_declared"] = user_state_region
+        bad.append("the module's DOM dispatch must reject mutation")
+    try:
+        classify_dom_region("unknown_region")
+    except KeyError as error:
+        if error.args != ("unknown_region",):
+            bad.append(f"unknown region error lost the key: {error!r}")
+    else:
+        bad.append("an unknown region source must raise KeyError")
     return bad
 
 

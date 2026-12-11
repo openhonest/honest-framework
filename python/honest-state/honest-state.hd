@@ -42,7 +42,7 @@ module honest-state
     "individual_user"   : "individual user state: the manifest-declared regions of the DOM; the single mutator is the user, meaning any user-initiated action (§1.2, §1.3)",
     "server_sse"        : "server (SSE) state: the non-declared DOM regions that carry alerts and notifications; the single mutator is the server / alert source in honest-alerts (§1.2, §1.3)",
     "shared_session"    : "shared session / login state: a shared store visible to every instance in a scaled-out deployment; the single mutator is the auth provider (§1.2)",
-    "persisted_domain"  : "persisted domain state: the database; the single mutator is an ordinary honest-persist boundary write (insert/update/delete at the I/O boundary) (§1.2)",
+    "persisted_domain"  : "persisted domain state: the database; the single mutator is a declared honest-persist write boundary (§1.2)",
     "cache"             : "cache: held at or preferably across an I/O boundary; the only write is a refresh-from-source (§1.2)",
     "transient_request" : "transient request state: the chain's in-memory manifest; the single mutator is a link's return value (functional threading) (§1.2)",
     "static_config"     : "static config: process memory frozen at startup; the single mutator is startup, read-only thereafter (§1.2)",
@@ -95,7 +95,7 @@ module honest-state
 
   fn state_kinds : () -> list<StateKind> note "returns the whole taxonomy of §1.2 as data: one StateKind row per state kind, ten rows in all, each naming its kind, its home store and its single mutator — the spec's three columns. It takes no argument and reads nothing; the taxonomy is a fixed table of literals. This is the module's answer to 'what are the kinds of state, and for each, where does it live and who may change it.' A reader counts the rows to count the state kinds; mutator_of reads a chosen row's mutator. Every row names exactly one mutator, which is the acceptance test of §1.2 made true by construction."
 
-  fn mutator_of : (kind: StateKindName) -> str invokes state_kinds note "maps a state-kind name to the one mutator allowed to change that kind of state (§1.2): it finds the StateKind row in the taxonomy whose kind equals the argument and returns that row's mutator prose. kind is one of the ten StateKindName words — the parameter is bounded to the closed set, so every value resolves to exactly one row and there is no miss and no fault. For 'persisted_domain' it returns the ordinary-boundary-write mutator; for 'composed_value' it returns the orchestrator; and so on for each of the ten. It invokes state_kinds to read the table rather than keeping a second copy of it."
+  fn mutator_of : (kind: StateKindName) -> str invokes state_kinds note "maps a state-kind name to the one mutator allowed to change that kind of state (§1.2): it finds the StateKind row in the taxonomy whose kind equals the argument and returns that row's mutator prose. kind is one of the ten StateKindName words — the parameter is bounded to the closed set, so every value resolves to exactly one row and there is no miss and no fault. For 'persisted_domain' it returns the ordinary-boundary-write mutator; for 'composed_value' it returns the orchestrator; and so on for each of the ten. It invokes state_kinds to read the table rather than keeping a second copy of it. A Python caller bypassing the closed input vocabulary receives KeyError for the unknown word."
 
   # ---- the single-mutator law's two questions (§1.1, §1.2) ----
 
@@ -105,7 +105,7 @@ module honest-state
 
   # ---- the DOM decomposition (§1.3) ----
 
-  fn classify_dom_region : (source: RegionSource) -> DOMClassification invokes dom_region_dispatch note "classifies a region of the DOM by its source into exactly one of three kinds (§1.3), dispatching the source word through dom_region_dispatch. A manifest-declared region is user_state (the user is its single mutator); a server/SSE-driven region is server_state (the server / alert source is its single mutator, a legitimate second mutator of the DOM); everything else is a side_effect (a derived projection with no mutator of its own, re-derived and never written). source is one of the three RegionSource words saying what the region is. It returns the DOMClassification the dispatch handler for that source yields. The classification is table-driven, not an if/elif ladder, so the decomposition stays closed and every part of the DOM resolves to declared state with one mutator or a pure projection of state."
+  fn classify_dom_region : (source: RegionSource) -> DOMClassification invokes dom_region_dispatch note "classifies a region of the DOM by its source into exactly one of three kinds (§1.3), dispatching the source word through dom_region_dispatch. A manifest-declared region is user_state (the user is its single mutator); a server/SSE-driven region is server_state (the server / alert source is its single mutator, a legitimate second mutator of the DOM); everything else is a side_effect (a derived projection with no mutator of its own, re-derived and never written). source is one of the three RegionSource words saying what the region is. It returns the DOMClassification the dispatch handler for that source yields. The classification is table-driven, not an if/elif ladder, so the decomposition stays closed and every part of the DOM resolves to declared state with one mutator or a pure projection of state. A Python caller bypassing the closed input vocabulary receives KeyError for the unknown word."
 
   fn user_state_region : () -> DOMClassification note "the dom_region_dispatch handler for a manifest-declared region: returns the fixed classification 'user_state' (§1.3). A manifest-declared DOM region is individual user state whose single mutator is the user; an HTMX swap and an in-browser JS change are two mechanisms of that one mutator, not two mutators. Takes no argument and returns a constant word."
   fn server_state_region : () -> DOMClassification note "the dom_region_dispatch handler for a server/SSE-driven region: returns the fixed classification 'server_state' (§1.3). A server-driven DOM region is server state whose single mutator is the server / alert source (honest-alerts) — a legitimate second mutator of the DOM because it is honest (non-hiding) and disjoint (it never touches a manifest slot). Takes no argument and returns a constant word."
@@ -118,8 +118,8 @@ module honest-state
   # them, which is their arrival.
   # ----------------------------------------------------------------------------------------
 
-  entry "import honest_state" -> state_kinds
-  entry "import honest_state" -> mutator_of
-  entry "import honest_state" -> second_mutator_legitimate
-  entry "import honest_state" -> names_one_mutator
-  entry "import honest_state" -> classify_dom_region
+  entry "export honest_state" -> state_kinds
+  entry "export honest_state" -> mutator_of
+  entry "export honest_state" -> second_mutator_legitimate
+  entry "export honest_state" -> names_one_mutator
+  entry "export honest_state" -> classify_dom_region

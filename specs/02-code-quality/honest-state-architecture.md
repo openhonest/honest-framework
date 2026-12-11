@@ -38,7 +38,7 @@ Every piece of state belongs to exactly one kind, and every kind names exactly o
 | Individual user state | manifest-declared regions of the DOM | the user (any user-initiated action) |
 | Server (SSE) state | non-declared regions of the DOM (alerts/notifications) | the server / alert source (honest-alerts) |
 | Shared session / login | a shared store (scale-out) | the auth provider |
-| Persisted domain state | the database | an ordinary boundary write (honest-persist insert/update/delete at the I/O boundary) |
+| Persisted domain state | the database | a declared honest-persist write boundary |
 | Cache | at / preferably across an I/O boundary | refresh-from-source (only write) |
 | Transient request state | the chain (the manifest), in-memory | a link's return value (functional threading) |
 | Static config | process memory, frozen at startup | startup (then read-only) |
@@ -105,11 +105,11 @@ Because states and events are honest-type vocabularies, these checks reuse the S
 
 HC-ST001 fires on one shape: a call that writes persisted state, sitting inside a function that is not a boundary. The rule reuses the boundary machinery HC-P004 already uses, so the two questions it answers are the same two HC-P004 answers, with one substitution.
 
-**Which call writes persisted state.** honest-persist owns every write to the database, and it declares its writers: the functions whose declaration carries `side_effect writes "database"`. Today those are `transaction` (a list of queries committed as one unit) and `apply` (a schema migration). A call writes persisted state when its name resolves, through the file's own imports from `honest_persist`, to one of those declared writers. The three import shapes all resolve: `import honest_persist` then `honest_persist.transaction(...)`; `from honest_persist import transaction` then `transaction(...)`; and `from honest_persist import transaction as tx` then `tx(...)`. A bare `transaction` that no `honest_persist` import binds is a different function and does not fire. The writer set is honest-persist's declaration, not a guess: when honest-persist declares a new writer, that writer joins the set. `insert`, `update` and `delete` are not writers — they build a `Query` value and touch nothing, so a call to one of them never fires, wherever it sits.
+**Which call writes persisted state.** The writer set is the functions honest-persist declares with `side_effect writes "database"`. A call writes persisted state when the file’s own imports resolve it to a function in that declared set, whether through the module namespace, a direct import, or a local alias. Unbound names and calls outside that set do not count as writes. A new declaration immediately joins the set.
 
 **Which function is a boundary.** The same test as HC-P004: a function carrying `@boundary` or `@link(boundary=True)` is a boundary, and on the error path the module's `.hd` is consulted — a function the `.hd` marks `boundary_in`, `boundary_out` or `reader` is a boundary too, and the finding is dropped. A write inside such a function is the legitimate boundary write the taxonomy names; a write inside an interior function is the violation. A write at module scope, inside no function, does not fire, exactly as a module-scope I/O call does not fire HC-P004.
 
-**honest-persist is not policed, and this needs no special case.** Inside honest-persist's own package, `transaction` and `apply` are the boundary functions, defined there and declared `boundary_out` in `honest-persist.hd`; a write that reaches the database sits inside one of them, so the boundary test already clears it. honest-persist's interior refers to those functions as local definitions, never as imports from `honest_persist`, so the writer-resolution step finds nothing to flag. The exemption falls out of the two tests above; the rule carries no "skip honest-persist" clause.
+**honest-persist is not policed, and this needs no special case.** Its database writes sit inside its declared output boundaries. Calls to those locally defined functions do not arrive through an import from `honest_persist`, so the writer-resolution step finds nothing to flag inside that package.
 
 ### 3.2 HC-ST002 detection, precisely
 
