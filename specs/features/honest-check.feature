@@ -1865,12 +1865,19 @@ Feature: honest-check — 167 declared functions, 295 scenarios
 
   # hd: python/honest-check/honest-check.hd::build_context
   Scenario: build_context preserves Python fallback and a recovered root
-    Given source: bytes is UTF-8 Python containing a non-ASCII comment before a valid import and a syntax error after it and path: str has no recognized extension and rule_config: RuleConfig supplies project settings
+    Given source: bytes is UTF-8 Python containing a non-ASCII comment before a valid import and a syntax error after it and path: str is its original recognized .py path and rule_config: RuleConfig supplies project settings
     When build_context is called
-    Then it selects Python and returns a context containing the recovered root, unchanged source bytes and original diagnostic path. The import node still slices the original byte buffer at its parser offsets.
-    Given source: bytes is b"answer = 42\n", path: str is "path-host.unregistered" and rule_config: RuleConfig is {}
+    Then a damaged-but-parseable tree still yields a context: it returns a context containing the recovered root, the unchanged source bytes and the original diagnostic path, and the import node still slices the original byte buffer at its parser offsets.
+    Given source: bytes is b"answer = 42\n", path: str is "path-host.unregistered" (a suffix language_of's table does not carry) and rule_config: RuleConfig is {}
     When build_context is called
-    Then it returns a context with an error-free Python root over the original bytes and the diagnostic path "path-host.unregistered"
+    Then it now fails closed rather than parsing as Python: context_from_source selects the grammar through grammar_for_path, which surfaces language_of's unplaceable_extension fault, so build_context returns that ParseFailure (code unplaceable_extension, detail.path "path-host.unregistered") — not a Python-parsed CheckContext — which the host routes to exit 2, and the diagnostic label is preserved with no public grammar argument
+
+  # hd: python/honest-check/honest-check.hd::grammar_for_path
+  Scenario: grammar_for_path
+    Given path: str
+    When grammar_for_path is called
+    Then it looks the grammar name up through honest-parse-language.language_of, matching the path's ending against its closed suffix table case-sensitively, and for a recognized suffix returns language_of's chosen grammar name as the str answer — a .py path returns "python" and a .php path returns "php"
+    And for an unrecognized suffix, an extensionless path or the empty path it fails closed, surfacing language_of's unplaceable_extension fault as a ParseFailure (honest-parse's own err envelope with is_err true, category client, a message listing the supported suffixes in sorted order, and detail.path equal to the supplied path), never guessing the path as Python, so the grammar-selection failure travels up the one existing fault arm and the run that cannot place a file's grammar halts with exit code 2
 
   # hd: python/honest-check/honest-check.hd::advance_parse
   Scenario: advance_parse prepares the context for an intact tree
