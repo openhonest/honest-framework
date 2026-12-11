@@ -1,5 +1,5 @@
 # scenario: with_rollback_outcome keeps the triggering evidence and adds the rollback reason
-# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome keeps the triggering evidence and adds the rollback reason
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome keeps the triggering evidence and adds the rollback reason
 """A failed rollback is added beside the triggering evidence."""
 
 import copy

@@ -307,6 +307,9 @@ def _describes_no_match(message, arrived, accepted):
     return no_match and arrived in text and all(value in text for value in accepted)
 
 
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_ttl -> feature=specs/features/honest-alerts.feature::_ttl terminates after the message lifetime elapses
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_never -> feature=specs/features/honest-alerts.feature::_never leaves a message pending under the never condition
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_acknowledged -> feature=specs/features/honest-alerts.feature::_acknowledged applies acknowledgments using the declared message scope
 def probe_is_terminated():
     """is_terminated decides, for the viewer the read is taken for, whether one message has
     terminated at at_time: ttl past its edge, a matching event at or after sent_at, never for never,

@@ -1,5 +1,5 @@
 # scenario: build_message rejects an irrelevant ttl for never termination
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message rejects an irrelevant ttl for never termination
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message rejects an irrelevant ttl for never termination
 """A never termination must have an absent ttl_seconds field."""
 
 from honest_alerts import build_message

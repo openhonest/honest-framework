@@ -1,5 +1,5 @@
 # scenario: build_registered_type explains a conflicting registration and its remedies
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type explains a conflicting registration and its remedies
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type explains a conflicting registration and its remedies
 """A refused re-registration identifies both records and gives both remedies."""
 
 from honest_alerts import build_registered_type
@@ -8,6 +8,7 @@ _STORED = {"message_type": "approval.requested", "message_versions": ["v1", "v2"
 _ARRIVING = {"message_type": "approval.requested", "message_versions": ["v3"]}
 
 
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_refuse -> feature=specs/features/honest-alerts.feature::_refuse returns both conflicting registration declarations
 def probe_build_registered_type_conflict_reason():
     result = build_registered_type(_ARRIVING["message_type"], _ARRIVING["message_versions"], _STORED)
     fault = (result.get("is_err"), result.get("code"), result.get("category"))

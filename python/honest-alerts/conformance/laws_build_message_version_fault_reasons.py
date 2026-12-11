@@ -1,5 +1,5 @@
 # scenario: build_message explains registration and version faults
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message explains registration and version faults
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message explains registration and version faults
 """Version failures state the problem and the next action."""
 
 from honest_alerts import build_message
@@ -12,6 +12,7 @@ _CASES = [
 ]
 
 
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_fault -> feature=specs/features/honest-alerts.feature::_fault returns the message type and version with the validation Fault
 def probe_build_message_version_fault_reasons():
     failures = []
     for version, registered, code, reasons, actions in _CASES:

@@ -1,5 +1,5 @@
 # scenario: is_failed_arm recognizes the shared {detail} failure arm of a write-outcome union
-# inherits: hd=python/honest-alerts/honest-alerts.hd::is_failed_arm -> feature=specs/features/honest-alerts.feature::is_failed_arm recognizes the shared {detail} failure arm of a write-outcome union
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::is_failed_arm -> feature=specs/features/honest-alerts.feature::is_failed_arm recognizes the shared {detail} failure arm of a write-outcome union
 """honest-alerts law for the pure recognizer is_failed_arm (honest-alerts.hd; feature subject
 is_failed_arm).
 

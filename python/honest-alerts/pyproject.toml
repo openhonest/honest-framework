@@ -60,3 +60,93 @@ owner = "honest-alerts-pure.hd::mailbox"
 source = "src/honest_alerts/faults.py"
 definition = "alert_tables_schema"
 owner = "honest-alerts-pure.hd::alert_tables_schema"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_acknowledged"
+owner = "honest-alerts-pure.hd::_acknowledged"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_assemble"
+owner = "honest-alerts-pure.hd::_assemble"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_decide"
+owner = "honest-alerts-pure.hd::_decide"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_event"
+owner = "honest-alerts-pure.hd::_event"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_fault"
+owner = "honest-alerts-pure.hd::_fault"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_fold"
+owner = "honest-alerts-pure.hd::_fold"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_is_dotted"
+owner = "honest-alerts-pure.hd::_is_dotted"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_never"
+owner = "honest-alerts-pure.hd::_never"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_refuse"
+owner = "honest-alerts-pure.hd::_refuse"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_shape_fault"
+owner = "honest-alerts-pure.hd::_shape_fault"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_ttl"
+owner = "honest-alerts-pure.hd::_ttl"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "build_ack_event"
+owner = "honest-alerts-pure.hd::build_ack_event"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "build_message"
+owner = "honest-alerts-pure.hd::build_message"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "build_registered_type"
+owner = "honest-alerts-pure.hd::build_registered_type"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "is_failed_arm"
+owner = "honest-alerts-pure.hd::is_failed_arm"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "supervise"
+owner = "honest-alerts-pure.hd::supervise"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "uuid7_from_parts"
+owner = "honest-alerts-pure.hd::uuid7_from_parts"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "with_rollback_outcome"
+owner = "honest-alerts-pure.hd::with_rollback_outcome"

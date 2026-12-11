@@ -1,5 +1,5 @@
 # scenario: build_message accepts each well-formed termination condition
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message accepts each well-formed termination condition
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message accepts each well-formed termination condition
 """Valid termination records are preserved through message construction."""
 
 from honest_alerts import build_message

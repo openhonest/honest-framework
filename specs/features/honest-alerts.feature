@@ -233,14 +233,14 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     And when existing is a stored record and the arriving declaration differs from it in any way, it refuses, returning a client Fault via alerts_fault whose detail names the existing declaration against the arriving one (both message_type values and both message_versions sets) and whose message says to change the arriving declaration to match the stored one or remove the existing registration first
     And the refusal is wrong in itself and never retryable; sending the same differing declaration again fails the same way
 
-  # hd: python/honest-alerts/honest-alerts.hd::_is_dotted
+  # hd: python/honest-alerts/honest-alerts-pure.hd::_is_dotted
   # spec: Honest Alerts §3b.1 (as cited by the declaration)
   Scenario: _is_dotted accepts only dotted names with nonempty components
     Given message_type: any is "approval.requested", "a.b.c", "A-1.b_2", "", "approval", ".", ".requested", "approval.", "approval..requested", or the number 7
     When _is_dotted is called
     Then it returns true for the first three strings and false for every other supplied value
 
-  # hd: python/honest-alerts/honest-alerts.hd::build_registered_type
+  # hd: python/honest-alerts/honest-alerts-pure.hd::build_registered_type
   Scenario: build_registered_type rejects malformed registration with a corrective message
     Given message_type: str is "", "approval", ".", ".requested", "approval." or "approval..requested" with a nonempty message_versions: list<str>, or is "approval.requested" with an empty message_versions list
     And existing: RegisteredType | NOTHING is the current registration or NOTHING
@@ -248,7 +248,7 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     Then it returns an invalid_registration client Fault whose message explains the missing namespace or version set and directs the caller to supply a dot-namespaced type and at least one version
     And detail.message_type and detail.message_versions carry the supplied values
 
-  # hd: python/honest-alerts/honest-alerts.hd::build_registered_type
+  # hd: python/honest-alerts/honest-alerts-pure.hd::build_registered_type
   Scenario: build_registered_type explains a conflicting registration and its remedies
     Given message_type: str is a registered type, message_versions: list<str> differs from its stored set, and existing: RegisteredType | NOTHING contains the stored declaration
     When build_registered_type is called
@@ -265,7 +265,7 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     And a termination whose fields do not match its condition returns a client Fault via alerts_fault
     And it never raises and never substitutes a default message_version; the only authority for which versions exist is the registered record
 
-  # hd: python/honest-alerts/honest-alerts.hd::build_message
+  # hd: python/honest-alerts/honest-alerts-pure.hd::build_message
   # spec: Honest Alerts §§3.3 and 6b (as cited by the declaration)
   Scenario: build_message rejects an irrelevant ttl for never termination
     Given message_type: str and a registered: RegisteredType containing the message_version in opts: SendOpts, with opts.termination naming never, ttl_seconds 10, and event_type and event_filter both NOTHING
@@ -273,7 +273,7 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     When build_message is called
     Then it returns an invalid_termination Fault with category client
 
-  # hd: python/honest-alerts/honest-alerts.hd::build_message
+  # hd: python/honest-alerts/honest-alerts-pure.hd::build_message
   Scenario: build_message accepts each well-formed termination condition
     Given message_type: str, recipient: ActorRef, payload: dict<str, any>, sender: ActorRef, message_id: str, sent_at: int, reply_required: bool and registered: RegisteredType | NOTHING are valid for a send
     And opts: SendOpts carries a registered version and one of these terminations
@@ -286,7 +286,7 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     When build_message is called
     Then it returns a Message preserving the supplied termination
 
-  # hd: python/honest-alerts/honest-alerts.hd::build_message
+  # hd: python/honest-alerts/honest-alerts-pure.hd::build_message
   Scenario: build_message rejects fields outside the chosen termination condition
     Given message_type: str, recipient: ActorRef, payload: dict<str, any>, sender: ActorRef, message_id: str, sent_at: int, reply_required: bool and registered: RegisteredType | NOTHING are valid for a send
     And opts: SendOpts carries a registered version and a termination with a missing or unsupported condition, a required field omitted, or an inapplicable field populated
@@ -297,7 +297,7 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     And for acknowledged or never the correction is to clear any supplied ttl_seconds, event_type or event_filter to NOTHING
     And for a missing or unsupported condition the correction is to supply a supported TerminationSpec
 
-  # hd: python/honest-alerts/honest-alerts.hd::build_message
+  # hd: python/honest-alerts/honest-alerts-pure.hd::build_message
   Scenario: build_message explains registration and version faults
     Given message_type: str, recipient: ActorRef, payload: dict<str, any>, opts: SendOpts, sender: ActorRef, message_id: str, sent_at: int, reply_required: bool and registered: RegisteredType | NOTHING are otherwise valid but the type is unregistered, the version is missing, or the version is outside its registered set
     When build_message is called
@@ -316,7 +316,7 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     And in unit 1 a routing table with no matching route yields a DeliveryPlan with an empty delivery list
     And it returns DeliveryPlan alone, a plan out, no world
 
-  # hd: python/honest-alerts/honest-alerts.hd::supervise
+  # hd: python/honest-alerts/honest-alerts-pure.hd::supervise
   # spec: Honest Alerts §§5.1 and 6.1 (as cited by the declaration)
   Scenario: supervise delivers immediately for an absent channel delay
     Given message: Message has sent_at 123 and routing_table: list<AlertRoute> contains one matching route and one channel whose delay_seconds is NOTHING
@@ -367,6 +367,8 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     Given actor_ref: ActorRef and at_time: int and events: list<any> and viewing_session: SessionId | NOTHING
     When mailbox is called
     Then it is an actor's mailbox as a pure projection over the events handed to it: which messages addressed to this actor have not yet terminated at at_time for the viewer the read is taken for
+    And recipient type matches the viewing actor, an absent recipient ID covers the type, and a supplied tenant matches the viewing tenant
+    And it returns the whole Message from the Event payload, including its unchanged application payload
     And it never queries honest-observe's raw log; the caller selects the event set through an honest-observe projection and passes it as events, and mailbox folds over exactly those and reads nothing else
     And viewing_session is an explicit SessionId or NOTHING, never a defaulted optional: a real DOM read passes the session the page is rendered for, a suspended send_and_wait waiter passes NOTHING (the waiter view); it is passed straight through to is_terminated unchanged and no session is read off actor_ref
     And it keeps the alert.sent events whose recipient matches actor_ref and whose sent_at is at or before at_time, invokes is_terminated for each (handing it actor_ref, at_time, events and viewing_session) to drop the terminated ones, and returns the pending Messages ordered by sent_at ascending
@@ -483,7 +485,7 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     And random_a and random_b contain the unsigned values of the two-byte and eight-byte entropy samples, respectively
     And the message ID timestamp is supplied separately from the send time returned by now
 
-  # hd: python/honest-alerts/honest-alerts.hd::uuid7_from_parts
+  # hd: python/honest-alerts/honest-alerts-pure.hd::uuid7_from_parts
   # spec: Honest Alerts §3.1; RFC 9562 §5.7
   Scenario: uuid7_from_parts preserves the timestamp and entropy fields in canonical text
     Given unix_ms: int is 1645557742000 and random_a: int and random_b: int are the following pairs
@@ -493,6 +495,7 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
       | 64707    | 15619851351927241103 |
     When uuid7_from_parts is called
     Then it returns "017f22e2-79b0-7cc3-98c4-dc0c0c07398f" for the first and third pairs and "017f22e2-79b0-7cc2-98c4-dc0c0c07398f" for the second pair
+    And unix_ms 1 with both entropy parts zero returns "00000000-0001-7000-8000-000000000000"
 
   Scenario: now
     Given no parameters
@@ -645,21 +648,21 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     Then each returns answer unavailable with the error string in detail
     And it raises nothing
 
-  # hd: python/honest-alerts/honest-alerts.hd::with_rollback_outcome
+  # hd: python/honest-alerts/honest-alerts-pure.hd::with_rollback_outcome
   Scenario: with_rollback_outcome
     Given fault: Fault and rolled: RollbackOutcome | RollbackFailed
     When with_rollback_outcome is called
     Then it joins a failed send's triggering Fault, delivery_write_failed, append_failed or commit_failed, with what rollback_send reported, branching with is_failed_arm
     And it is pure: records in, Fault out, no world, and it does not mutate fault
 
-  # hd: python/honest-alerts/honest-alerts.hd::with_rollback_outcome
+  # hd: python/honest-alerts/honest-alerts-pure.hd::with_rollback_outcome
   # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
   Scenario: with_rollback_outcome returns the triggering fault unchanged after a successful rollback
     Given fault: Fault is, in separate controls, a delivery_write_failed, an append_failed and a commit_failed Fault and rolled: RollbackOutcome has rolled_back true
     When with_rollback_outcome is called
     Then it returns fault unchanged with no detail.rollback key
 
-  # hd: python/honest-alerts/honest-alerts.hd::with_rollback_outcome
+  # hd: python/honest-alerts/honest-alerts-pure.hd::with_rollback_outcome
   # spec: Honest Alerts §§6.1 and 6b (as cited by the declaration)
   Scenario: with_rollback_outcome keeps the triggering evidence and adds the rollback reason
     Given fault: Fault is, in separate controls, a delivery_write_failed, an append_failed and a commit_failed Fault and rolled: RollbackFailed carries detail "disk I/O error"
@@ -668,7 +671,7 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     And the new detail holds every key and value of fault's detail plus rollback equal to the string "disk I/O error"
     And the input fault is equal to its value before the call and has no rollback key
 
-  # hd: python/honest-alerts/honest-alerts.hd::is_failed_arm
+  # hd: python/honest-alerts/honest-alerts-pure.hd::is_failed_arm
   Scenario: is_failed_arm recognizes the shared {detail} failure arm of a write-outcome union
     Given value: any
     When is_failed_arm is called
@@ -767,3 +770,82 @@ Feature: honest-alerts - generated, at least one scenario per function (79 total
     Given an existing registry table and a message type
     When _read checks the row for that type
     Then it returns the decoded registered type or NOTHING for an absent row
+
+  # hd: python/honest-alerts/honest-alerts-pure.hd::_shape_fault
+  # conformance: python/honest-alerts/conformance/laws_build_registered_type_malformed_reason.py
+  Scenario: _shape_fault rejects the malformed registration with a corrective message
+    Given a registration with a malformed name or an empty version set
+    When build_registered_type receives the declaration
+    Then the client Fault carries the supplied message type and version set
+
+
+  # hd: python/honest-alerts/honest-alerts-pure.hd::_refuse
+  # conformance: python/honest-alerts/conformance/laws_build_registered_type_conflict_reason.py
+  Scenario: _refuse returns both conflicting registration declarations
+    Given a stored registration and a different valid declaration for the same message type
+    When build_registered_type compares the records
+    Then the refusal carries both complete declarations
+
+
+  # hd: python/honest-alerts/honest-alerts-pure.hd::_decide
+  # conformance: python/honest-alerts/conformance/laws_build_registered_type.py
+  Scenario: _decide selects a registration decision from the existing and arriving declarations
+    Given a well-formed declaration and either NOTHING or the stored registration
+    When build_registered_type evaluates the declaration
+    Then a first registration writes and an identical registration is a no-op
+
+
+  # hd: python/honest-alerts/honest-alerts-pure.hd::_fault
+  # conformance: python/honest-alerts/conformance/laws_build_message_version_fault_reasons.py
+  Scenario: _fault returns the message type and version with the validation Fault
+    Given a message with an unregistered type or an unregistered version
+    When build_message validates the options
+    Then the client Fault identifies the reason and carries the supplied type and version
+
+
+  # hd: python/honest-alerts/honest-alerts-pure.hd::_assemble
+  # conformance: python/honest-alerts/conformance/laws_build_message.py
+  Scenario: _assemble assembles an immutable Message from supplied parts
+    Given registered message options and supplied sender, recipient and payload
+    When build_message accepts the options
+    Then the returned Message carries the supplied fields
+
+
+  # hd: python/honest-alerts/honest-alerts-pure.hd::_ttl
+  # conformance: python/honest-alerts/conformance/laws_is_terminated.py
+  Scenario: _ttl terminates after the message lifetime elapses
+    Given a message sent at 1000 with a TTL of 10 seconds
+    When is_terminated is called at times 1010 and 1011
+    Then the verdicts are false and true respectively
+
+
+  # hd: python/honest-alerts/honest-alerts-pure.hd::_event
+  # conformance: python/honest-alerts/conformance/laws_is_terminated_observe_timestamp.py
+  Scenario: _event accepts a matching later Observe event after a malformed timestamp
+    Given an event-terminated message and a malformed timestamp followed by a matching later Observe event
+    When is_terminated evaluates the events
+    Then the later matching event terminates the message
+
+
+  # hd: python/honest-alerts/honest-alerts-pure.hd::_never
+  # conformance: python/honest-alerts/conformance/laws_is_terminated.py
+  Scenario: _never leaves a message pending under the never condition
+    Given a message with termination condition never
+    When is_terminated evaluates it
+    Then the verdict is false
+
+
+  # hd: python/honest-alerts/honest-alerts-pure.hd::_acknowledged
+  # conformance: python/honest-alerts/conformance/laws_is_terminated.py
+  Scenario: _acknowledged applies acknowledgments using the declared message scope
+    Given an acknowledged-condition message with a declared acknowledgment scope
+    When is_terminated evaluates its matching acknowledgments
+    Then the verdict follows the declared scope and viewer
+
+
+  # hd: python/honest-alerts/honest-alerts-pure.hd::_fold
+  # conformance: python/honest-alerts/conformance/laws_mailbox.py
+  Scenario: _fold carries the termination Fault through the mailbox projection
+    Given a mailbox event whose acknowledgment scope yields an unknown_ack_scope server Fault
+    When mailbox folds the event verdicts
+    Then the mailbox returns the original termination Fault

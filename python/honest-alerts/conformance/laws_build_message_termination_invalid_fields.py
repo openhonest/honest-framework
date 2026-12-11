@@ -1,5 +1,5 @@
 # scenario: build_message rejects fields outside the chosen termination condition
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message rejects fields outside the chosen termination condition
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message rejects fields outside the chosen termination condition
 """Require a client fault and guidance for invalid termination fields."""
 
 from honest_alerts import build_message
