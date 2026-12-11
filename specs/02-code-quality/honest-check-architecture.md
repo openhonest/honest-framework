@@ -104,7 +104,7 @@ honest-check [options] [paths...]
 An adopter choosing a level (section 9.4) needs one number per rule: how much would this cost me? `--report` answers it. It runs every rule across the tree and prints the count for each, marking which are enforced at the declared level and which the next level up would add.
 
 ```
-honest-check: adoption level Boundary — 17 of 53 rules enforced.
+honest-check: adoption level Boundary — 20 of 58 rules enforced.
 
   rule        severity  findings  enforced
   HC-P001     error            0  yes
@@ -1637,7 +1637,7 @@ Soft rule. Static AST-based duplication detection across orchestrator bodies. Wh
 
 `min_run` is a required parameter with no built-in value. A parameter that defaults cannot distinguish a caller that chose the documented N from one that never knew the setting existed, and the two need different answers: the first is a decision and the second is a bug in the wiring. The setting sat in the configuration file unread for exactly this reason — nothing could thread it without writing the default twice.
 
-The documented N is 3, and the context assembler resolves it. `load_config` reads what the project declared and returns it. The context assembler merges that over the documented values and puts the result in the check context that `check_source` reads. The reader does no merging, and the orchestrator does none; one pure function resolves the value. A run configured with nothing is therefore a run that was handed the documented values explicitly, and it says so.
+The framework ships `min_run = 3` in `honest-check.toml`. The configuration reader supplies the project’s explicit settings to the check context. A project without an explicit `min_run` does not enable this rule. The diagnostic callback is still unwired, so setting `min_run` does not yet produce an HC-OR003 warning.
 
 ```
 FUNCTION check_HC_OR003(ast, min_run):        # required: see above
@@ -2226,7 +2226,7 @@ An adoption level is a named, closed set of rules. A codebase declares one; the 
 | **Structural** | The shape of the code: no classes, no dispatch chains, no hidden state in closures or constructors, no lifecycle hooks, no implicit defaults, no unclosed lookups | HC-P001, HC-P003, HC-P007, HC-P011, HC-P016, HC-P015, HC-P019, HC-P020 |
 | **Boundary** | I/O, faults, persistence, and identity cross only at declared boundaries; the interior is pure | HC-P002, HC-P004, HC-P005, HC-P006, HC-P010, HC-P013, HC-ST001, HC-A001, HC-A002 |
 | **Typed** | The vocabulary, chain, and state-machine type system holds | HC001–HC011, HC-SM01–HC-SM05, HC-P014, HC-P017, HC-P018 |
-| **Declared** | Everything is declared rather than inferred: roles, orchestration, static references, and user state | HC-R001, HC-R002, HC-R003, HC-R004, HC-R005, HC-OR001, HC-OR003, HC-REF001–HC-REF008, HC-REF012, HC-ST002, HC-HF001, HC-HF002 |
+| **Declared** | Everything is declared rather than inferred: roles, orchestration, static references, and user state | HC-R001, HC-R002, HC-R003, HC-R004, HC-R005, HC-R006, HC-OR001, HC-OR003, HC-REF001–HC-REF012, HC-ST002, HC-HF001, HC-HF002 |
 
 **Three rules hold at every level: HC-SYN, HC-SUP001, and HC-SUP002.** A codebase that does not parse has no level, and the suppression guarantee of section 7.4 cannot be level-dependent — if it were, a low level would silently buy the right to hide things, which is the dial problem again.
 
@@ -2241,12 +2241,12 @@ adoption = "Boundary"
 
 **Rules above the declared level still run, and still report, downgraded to `info`.** They never fail the run and they are never dropped — the same treatment a suppressed diagnostic gets, for the same reason. A level is a statement about what a codebase holds today, not permission to stop looking.
 
-**The denominator is 58.** The adoption levels cover 58 rules (HC-REF012 is enforced at Declared); the catalogue lists more, because some rules belong to no level. Three are the test-time rules honest-test owns (HC-P008, HC-P009, HC-P012), which no adoption level can enforce because honest-check does not verify them. Two, HC-REF009 and HC-REF010, are questions that never fail a run, so they sit outside the levels by design.
+**The table defines 62 tier memberships, including the three rules shared by every level.** The current reporter counts 58 tier IDs. It does not yet include HC-R006 or HC-REF009–HC-REF011 in its runtime membership, and those rules have no diagnostic implementation in the current Checker. The reported count also includes HC-OR003, whose diagnostic callback is still unwired. HC-P008, HC-P009, and HC-P012 are test-time rules owned by honest-test and do not count toward Checker adoption.
 
 **Every run states its level.** Human output opens with it, and the JSON `summary` carries `adoption` and `enforced_rules`. A passing run therefore always says what it proved:
 
 ```
-honest-check: adoption level Boundary — 17 of 53 rules enforced.
+honest-check: adoption level Boundary — 20 of 58 rules enforced.
 ```
 
 **Ordering.** Suppression is resolved first (section 7.4), then the level is applied. A suppressed diagnostic keeps its directive alive whether or not its rule is enforced at the current level, so raising or lowering a level never makes a live directive look dead.
