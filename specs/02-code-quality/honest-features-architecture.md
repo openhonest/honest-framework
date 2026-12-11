@@ -222,11 +222,11 @@ def verify_signature(
 
 `now` is passed in — reading the clock is I/O and belongs at the boundary, so `verify_signature` stays a pure function the tests can drive at any instant. `window` is passed in for the same reason it is required rather than defaulted: a replay tolerance is a security decision, and a default would let a caller accept a 60-second window it never chose while hiding whether it chose or forgot (HC-P015). The boundary resolves it from config, commonly to 60 seconds, and passes it explicitly. `hmac.compare_digest` is required: string equality comparison is vulnerable to timing attacks.
 
-honest-features ships these as **pure functions over the state value** — `initial_state`, `feature_state`, `validate_toggle` (the 400 conditions), `apply_toggle`, `build_signature`, and `verify_signature`. The HTTP route below is an integration boundary: it holds the state value, reads the clock and the request, calls the pure functions, and emits the change event. (The FastAPI / pytest / A-B examples in this spec are illustrative integration; they thread the state value rather than a module global.)
+honest-features ships these as **pure functions over the state value** — `initial_state`, `feature_state`, `validate_toggle` (the flag and state conditions), `apply_toggle`, `build_signature`, and `verify_signature`. The HTTP route below is an integration boundary: it holds the state value, reads the clock and the request, calls the pure functions, and emits the change event. (The FastAPI / pytest / A-B examples in this spec are illustrative integration; they thread the state value rather than a module global.)
 
 ### 5.3 FastAPI Implementation
 
-The route is the integration boundary. It holds the threaded state value on the application (initialized once at startup with `initial_state(FEATURES)`), reads the clock and the request, calls the pure functions, and is the single mutator of the held value.
+The route is the integration boundary. It holds the threaded state value on the application (initialized once at startup with `initial_state(FEATURES)`), reads the clock and the request, calls the pure functions, and is the single mutator of the held value. It checks the raw timestamp before signature verification. The request model leaves the value uncoerced and represents an omitted timestamp as `None` so the route can return the same 400 for missing or malformed input. The application loads `feature_toggle_window` from its replay-window configuration at startup.
 
 ```python
 # routes/features.py
@@ -243,16 +243,19 @@ router = APIRouter()
 class FeatureToggleRequest(BaseModel):
     flag:      str
     state:     str
-    timestamp: int
+    timestamp: object = None
     signature: str
 
 @router.post("/hf/features/set")
 def set_feature(req: FeatureToggleRequest, request: Request) -> dict:
+    if type(req.timestamp) is not int:
+        raise HTTPException(400, "Timestamp must be an integer")
     checked = validate_toggle(FEATURES, req.flag, req.state)
     if "err" in checked:
         raise HTTPException(400, checked["err"]["message"])
     if not verify_signature(
-        load_secret(), req.flag, req.state, req.timestamp, req.signature, now=int(time.time())
+        load_secret(), req.flag, req.state, req.timestamp, req.signature,
+        now=int(time.time()), window=request.app.state.feature_toggle_window,
     ):
         raise HTTPException(403, "Invalid or expired signature")
     change = apply_toggle(request.app.state.features, req.flag, req.state)
