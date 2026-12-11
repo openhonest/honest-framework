@@ -1,0 +1,254 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  changes:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.route.outputs.base }}
+      python: ${{ steps.route.outputs.python }}
+      packages: ${{ steps.route.outputs.packages }}
+      grammar: ${{ steps.route.outputs.grammar }}
+      javascript: ${{ steps.route.outputs.javascript }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: route
+        name: Route changed paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import tomllib
+
+          def git(*args, **kwargs):
+              return subprocess.check_output(["git", *args], **kwargs)
+
+          if os.environ["EVENT"] == "pull_request":
+              # Checkout uses the PR merge result. Its first parent is the base
+              # actually used to produce the checked-out tree.
+              base = git("rev-parse", "HEAD^1", text=True).strip()
+          else:
+              base = os.environ["BEFORE"]
+              if base == "0" * 40:
+                  base = git("hash-object", "-t", "tree", "-w", "--stdin", input=b"").decode().strip()
+
+          paths = [
+              Path(os.fsdecode(path))
+              for path in git("diff", "--no-renames", "--name-only", "-z", base, "HEAD").split(b"\0")
+              if path
+          ]
+          core = {"honest-design", "honest-parse", "honest-type", "honest-check", "honest-test"}
+          full = False
+          grammar = False
+          javascript = False
+          affected = set()
+          for path in paths:
+              parts = path.parts
+              if parts[0] == "specs" or parts[:2] == (".github", "workflows"):
+                  full = True
+              if parts[0] == "javascript":
+                  javascript = True
+              if parts[0] != "python" or len(parts) < 2:
+                  continue
+              package = parts[1]
+              if len(parts) == 2 and (path.name in {"pyproject.toml", "uv.lock"} or path.suffix in {".sh", ".py"}):
+                  full = True
+              if package in core or package.startswith("tree-sitter-"):
+                  full = True
+              if package.startswith("tree-sitter-") and parts[2:] == ("grammar.js",) and path.is_file():
+                  grammar = True
+              if len(parts) > 2 and re.fullmatch(r"honest-[a-z0-9_-]+", package):
+                  affected.add(package)
+
+          if affected and not full:
+              workspace = tomllib.loads(Path("python/pyproject.toml").read_text())["tool"]["uv"]["workspace"]
+              dependents = {}
+              for member in workspace["members"]:
+                  project = tomllib.loads(Path("python", member, "pyproject.toml").read_text())
+                  sources = project.get("tool", {}).get("uv", {}).get("sources", {})
+                  for dependency, source in sources.items():
+                      entries = source if isinstance(source, list) else [source]
+                      if any(entry.get("workspace") for entry in entries):
+                          dependents.setdefault(dependency, set()).add(member)
+              pending = list(affected)
+              while pending:
+                  downstream = dependents.get(pending.pop(), set()) - affected
+                  affected.update(downstream)
+                  pending.extend(downstream)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"base={base}", file=output)
+              print(f"python={'full' if full else 'affected' if affected else 'none'}", file=output)
+              print(f"packages={' '.join(sorted(affected))}", file=output)
+              print(f"grammar={str(grammar).lower()}", file=output)
+              print(f"javascript={str(javascript).lower()}", file=output)
+          PY
+
+  python:
+    needs: changes
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.python != 'none'
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: '3.12'
+      UV_LOCKED: '1'
+      PYTHON_GATE: ${{ needs.changes.outputs.python }}
+      PACKAGES: ${{ needs.changes.outputs.packages }}
+      BASE: ${{ needs.changes.outputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        if: needs.changes.outputs.grammar == 'true'
+        with:
+          node-version: '24'
+      - name: Install grammar generator
+        if: needs.changes.outputs.grammar == 'true'
+        run: npm install --global tree-sitter-cli@0.26.12
+      - name: Check the committed declarations and changed features and grammars
+        run: |
+          if [[ "$PYTHON_GATE" == full ]]; then
+            uv run --project python/honest-design python python/parser-check.py
+          fi
+          # These scripts derive their inputs from the index relative to HEAD.
+          # Keep the checkout tree and index intact and move detached HEAD to the base.
+          if [[ $(git cat-file -t "$BASE" 2>/dev/null || true) != commit ]]; then
+            empty_tree=$(git hash-object -t tree -w --stdin </dev/null)
+            if [[ "$BASE" != "$empty_tree" ]]; then
+              echo "Missing diff base $BASE" >&2
+              exit 1
+            fi
+            BASE=$(git -c user.name=CI -c user.email=ci@example.invalid commit-tree "$empty_tree" -m 'Empty CI base')
+          fi
+          git reset --soft "$BASE"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.renames GIT_CONFIG_VALUE_0=false
+          ./python/grammar-gate.sh
+          ./python/feature-gate.sh
+      - name: Check Python sources
+        run: |
+          if [[ "$PYTHON_GATE" == full ]]; then
+            ./python/check-all.sh
+          else
+            cd python
+            read -ra packages <<< "$PACKAGES"
+            sources=()
+            for package in "${packages[@]}"; do
+              if [[ "$package" != honest-persist && -d "$package/src" ]]; then
+                sources+=("$package/src")
+              fi
+            done
+            if (( ${#sources[@]} )); then
+              uv run --package honest-check python -m honest_check.cli "${sources[@]}"
+            fi
+          fi
+      - name: Run Python conformance suites
+        working-directory: python
+        run: |
+          shopt -s nullglob
+          if [[ "$PYTHON_GATE" == full ]]; then
+            # honest-type conformance imports honest-utilities for its law helpers.
+            uv sync --locked --package honest-type --package honest-utilities
+            runners=(honest-*/conformance/run_conformance.py)
+          else
+            read -ra packages <<< "$PACKAGES"
+            runners=()
+            for package in "${packages[@]}"; do
+              runner="$package/conformance/run_conformance.py"
+              if [[ -f "$runner" ]]; then
+                runners+=("$runner")
+              fi
+            done
+          fi
+          # test-all.sh uses the same runner invocation. Persist is held because
+          # its suite auto-starts PostgreSQL when server binaries are installed.
+          status=0
+          for runner in "${runners[@]}"; do
+            package=${runner%%/*}
+            if [[ "$package" == honest-persist ]]; then
+              echo "::notice::honest-persist conformance is held (live PostgreSQL fixture)"
+              continue
+            fi
+            echo "== conformance: $runner"
+            uv run --package "$package" python "$runner" || status=1
+          done
+          exit "$status"
+
+  javascript:
+    needs: changes
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.changes.outputs.javascript == 'true'
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: '3.12'
+      UV_LOCKED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Python tools used by the JavaScript gates
+        working-directory: python
+        run: uv sync --locked --package honest-check --package honest-test
+      - name: Install browser dependencies
+        run: |
+          npm ci --prefix javascript/honest-boot
+          npm ci --prefix javascript/honest-dom
+          (cd javascript/honest-dom && npx --no-install playwright-core install --with-deps chromium)
+      - name: Run JavaScript gates
+        run: |
+          status=0
+          for package in honest-boot honest-components honest-dom honest-format; do
+            ./javascript/gate.sh "$package" || status=1
+          done
+          exit "$status"
+
+  ci-gate:
+    if: always()
+    needs: [changes, python, javascript]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check gate results
+        if: always()
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          PYTHON: ${{ needs.python.result }}
+          JAVASCRIPT: ${{ needs.javascript.result }}
+        run: |
+          for result in "$CHANGES" "$PYTHON" "$JAVASCRIPT"; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "CI dependency did not pass ($result)" >&2; exit 1 ;;
+            esac
+          done
