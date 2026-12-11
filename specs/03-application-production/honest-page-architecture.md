@@ -424,7 +424,7 @@ Route handlers that return HTMX fragments do not use honest-page templates. They
 
 ### 10.3 Intake Middleware and _state
 
-The honest-py intake middleware classifies both route parameters and the `_state` body parameter submitted by domx. The merged manifest is available as `request.state.manifest`.
+The honest-py intake middleware classifies route parameters and the `_state` transport field submitted by domx. GET takes that field from the query string and POST takes it from the form body. The transport field is consumed before merging the remaining query parameters. The merged manifest is available as `request.state.manifest`.
 
 The intake middleware must be registered before any route handlers:
 

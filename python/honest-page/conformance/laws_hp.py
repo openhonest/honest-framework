@@ -10,6 +10,9 @@ value cases in suite.json, checked centrally by value-check.py.
 """
 
 import asyncio
+import json
+from urllib.parse import urlencode
+from fastapi import Request
 import re
 from pathlib import Path
 
@@ -23,6 +26,7 @@ from honest_page import (
     page_context,
     read_bundle,
     route_table,
+    search,
     surface_slot,
 )
 from honest_page.hook import _REGISTERED_SOURCES
@@ -293,6 +297,10 @@ def _law_request_path_renders():
     manifest, and it echoes X-Request-ID back when the request carries one."""
     app = create_app()
 
+    @app.get("/manifest")
+    async def manifest(request: Request):
+        return request.state.manifest
+
     async def run():
         bad = []
         # GET / with no body and no request id: intake takes the empty-body and no-id paths; index
@@ -309,11 +317,9 @@ def _law_request_path_renders():
         if "Honest App" not in home_html or 'sse-connect="/api/alerts/stream"' not in home_html:
             bad.append("the home page must render the chrome and the alert-stream wiring")
 
-        # GET / carrying a _state body and an X-Request-ID: intake takes the body-present and id-present
-        # paths. The id must come back on the response.
+        # The request id must come back on the response.
         echoed = await _drive(
             app, "GET", "/",
-            body=b'_state=%7B%22k%22%3A%22v%22%7D',
             headers=[(b"x-request-id", b"req-7")],
         )
         if not any(key == b"x-request-id" and value == b"req-7" for key, value in echoed["headers"]):
@@ -321,12 +327,32 @@ def _law_request_path_renders():
 
         # GET /search with _state carrying the search term: the fragment carries only the matching row,
         # and none of the page chrome.
-        fragment = await _drive(app, "GET", "/search", body=b'_state=%7B%22search%22%3A%22al%22%7D')
+        fragment = await _drive(app, "GET", "/search",
+                                query=urlencode({"search": "be", "_state": '{"search":"al"}'}).encode(),
+                                body=b'_state=%7B%22search%22%3A%22ga%22%7D')
         fragment_html = fragment["body"].decode()
         if fragment["status"] != 200:
             bad.append(f"GET /search must answer 200, got {fragment['status']}")
         if "alpha" not in fragment_html or "beta" in fragment_html or "gamma" in fragment_html:
             bad.append("the search fragment must carry only the rows matching the term")
+        app.add_api_route("/search", search, methods=["POST"])
+        posted = await _drive(app, "POST", "/search",
+                              query=urlencode({"search": "be", "_state": '{"search":"al"}'}).encode(),
+                              body=b'_state=%7B%22search%22%3A%22ga%22%7D')
+        if posted["status"] != 200 or "gamma" not in posted["body"].decode() or "alpha" in posted["body"].decode():
+            bad.append("POST must use body state and ignore the query state transport field")
+        no_post_state = await _drive(app, "POST", "/search",
+                                     query=urlencode({"search": "be", "_state": '{"search":"al"}'}).encode())
+        if no_post_state["status"] != 200 or "beta" not in no_post_state["body"].decode():
+            bad.append("POST without form state must use ordinary query parameters")
+        query_only = await _drive(app, "GET", "/search", query=b"search=be")
+        if query_only["status"] != 200 or "beta" not in query_only["body"].decode() or "alpha" in query_only["body"].decode():
+            bad.append("ordinary GET query filtering must work without collected state")
+        observed = await _drive(app, "GET", "/manifest", query=urlencode({
+            "search": "be", "_state": '{"search":"al"}',
+        }).encode(), body=b"\xff")
+        if observed["status"] != 200 or json.loads(observed["body"]) != {"search": "al"}:
+            bad.append("GET must consume the transport field, ignore its body and pass only merged slots")
         unfiltered = await _drive(app, "GET", "/search")
         unfiltered_html = unfiltered["body"].decode()
         if unfiltered["status"] != 200 or any(row not in unfiltered_html for row in ("alpha", "beta", "gamma")):

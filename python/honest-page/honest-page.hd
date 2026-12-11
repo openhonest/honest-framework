@@ -53,7 +53,9 @@ module honest-page
 
   orchestrator fn build_manifest : (path_params: dict<str, str>, query_params: dict<str, str>, state: dict<str, any>) -> dict<str, any> invokes extract_tokens note "Passes the request's path parameters, query parameters, and page-collected state to extract_tokens and returns the classified manifest."
 
-  boundary_in fn intake : (request: any, call_next: any) -> any awaited invokes build_manifest side_effect reads "HTTP:given" note "Reads the request's path and query parameters and submitted page state. Builds one manifest before dispatch, stores it on the request, and awaits the next handler. Returns its response and echoes the request ID when supplied."
+  reader fn _submitted_state : (request: any, query_state: str) -> str awaited side_effect reads "HTTP:given" note "Returns the encoded GET query state directly, or reads the encoded form field for a body-based request."
+
+  boundary_in fn intake : (request: any, call_next: any) -> any awaited invokes _submitted_state, build_manifest side_effect reads "HTTP:given" note "Reads the request's path and query parameters and submitted page state. GET reads the reserved _state query field. POST reads the reserved _state form field. The transport field is not copied into the manifest. Builds one manifest before dispatch, stores it on the request, and awaits the next handler. Returns its response and echoes the request ID when supplied."
 
   boundary_in fn index : (request: any) -> any invokes build_home side_effect reads "HTTP:given" note "Handles the site root. Builds the home template context and returns the rendered full page for the request."
 

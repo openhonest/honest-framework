@@ -45,7 +45,7 @@ Feature: honest-page — Python supplement
   Scenario: intake classifies every request before it reaches a handler
     Given a request and the next handler in the chain
     When intake runs
-    Then it hands the request to build_manifest, places the manifest on the request, and calls the next handler
+    Then it consumes _state from the GET query or POST form, builds the merged manifest and calls the next handler
 
   Scenario: index renders the home page
     Given a request for the site root
@@ -105,3 +105,8 @@ Feature: honest-page — Python supplement
     Given a module registering its own source against one declared surface
     When attach_stream runs
     Then it hands off to attach and registers the source without honest-page naming that module
+
+  Scenario: _submitted_state reads the transport for the request method
+    Given a GET query state or POST form state
+    When _submitted_state reads the encoded manifest
+    Then a GET uses the supplied query value without reading a body and a POST uses only the form state
