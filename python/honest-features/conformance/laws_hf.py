@@ -51,7 +51,8 @@ def _law_exports():
 
 def _law_validate_vocabulary():
     bad = []
-    if validate_vocabulary(_FEATURES) != {"ok": _FEATURES}:
+    valid = validate_vocabulary(_FEATURES)
+    if set(valid) != {"ok"} or valid["ok"] is not _FEATURES:
         bad.append(f"a valid vocabulary should pass: {validate_vocabulary(_FEATURES)}")
     too_few = validate_vocabulary({"f": {"states": ["on"], "initial_value": "on"}})
     if too_few.get("err", {}).get("code") != "invalid_vocabulary" or too_few["err"]["detail"] != ["f"]:
@@ -77,6 +78,20 @@ def _law_validate_vocabulary():
         result = validate_vocabulary(vocab)
         if result.get("err", {}).get("code") != "invalid_vocabulary" or result.get("err", {}).get("detail") != ["f"]:
             bad.append(f"{why} should be invalid_vocabulary (never a raise): {result}")
+    multiple_violations = {
+        "z_missing": {"states": ["off", "on"]},
+        "valid": {"states": ["off", "on"], "initial_value": "on"},
+        "a_both": {"states": ["on"], "initial_value": "off"},
+    }
+    aggregate = validate_vocabulary(multiple_violations)
+    error = aggregate.get("err", {})
+    if (
+        set(aggregate) != {"err"}
+        or error.get("code") != "invalid_vocabulary"
+        or error.get("category") != "client"
+        or error.get("detail") != ["z_missing", "a_both"]
+    ):
+        bad.append(f"expected one fault with each offending name in vocabulary order: {aggregate}")
     return bad
 
 

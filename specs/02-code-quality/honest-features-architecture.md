@@ -62,6 +62,8 @@ Each entry in `FEATURES` must declare:
 
 No other keys are permitted at the vocabulary level. Metadata (owner, description, created date) belongs in a separate registry outside the runtime vocabulary.
 
+`validate_vocabulary(features)` returns `ok(features)` when all entries are valid. Otherwise it returns one `invalid_vocabulary` client fault in the Result's error arm. The fault detail lists each offending flag name once, in vocabulary iteration order, even if one flag breaks more than one rule.
+
 ### 2.2 Vocabulary as honest-type Integration
 
 The `states` set of each flag is a Set recognizer in the honest-type sense: finite, listable, testable in full. `feature_state()` returns a value that is guaranteed to be a member of the declared states set. Downstream handler tables are guaranteed to have a handler for every possible flag state.
@@ -570,6 +572,8 @@ A conformant implementation satisfies all of the following:
 ## 11. Reference Implementation
 
 The Python reference implementation is the `honest-features` package at `python/honest-features/`. It ships pure functions only; the application supplies the `FEATURES` vocabulary, holds the state value, and wires the route.
+
+The package publishes the nine functions listed in its `honest_features.__all__`. Its declaration records them as library exports so publication can be verified without a framework-internal importer. The only workspace dependency is Honest Type. `validate_vocabulary` and `validate_toggle` call its published pure `ok`, `err`, and `fault` constructors to return outcomes as data.
 
 Key files:
 

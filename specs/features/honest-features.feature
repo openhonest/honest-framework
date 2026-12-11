@@ -1,9 +1,16 @@
 Feature: honest-features — runtime feature flags as a static vocabulary and a threaded state value
 
   Scenario: validate_vocabulary checks each flag's states and initial value
-    Given a flag vocabulary
+    Given a vocabulary whose entries contain exactly states and initial_value
+    And each entry has at least two distinct states and an initial_value among them
     When validate_vocabulary checks it
-    Then a flag whose entry is not exactly states and initial_value, or has fewer than two distinct states, or an initial_value outside them, is a client fault, never a raise
+    Then the ok Result contains the original vocabulary
+
+  Scenario: validate_vocabulary aggregates offending flag names once
+    Given a vocabulary with an invalid flag followed by another flag that violates multiple rules
+    When validate_vocabulary checks it
+    Then the error Result contains one invalid_vocabulary client fault
+    And its detail lists both offending flags once in vocabulary order
 
   Scenario: initial_state builds the startup state from the initial values
     Given a flag vocabulary
