@@ -33,7 +33,7 @@ honest-features eliminates all of these problems:
 - **honest-type:** The flag vocabulary is a honest-type vocabulary. Flag names and states are Sets. honest-check can verify that every call site references a declared flag name and a declared state.
 - **honest-check:** Provides rule HF001 (see §7): every `feature_state()` call site must reference a flag name declared in `FEATURES`.
 - **honest-test:** Tests build a state value with `initial_state` and override the flags under test. Each case gets a fresh value, so there is nothing to reset between cases.
-- **honest-observe:** State change events and evaluation events are emitted to the honest-observe event log. honest-features emits; honest-observe owns the log.
+- **honest-observe:** honest-features builds event payloads as values. The application request boundary or orchestrator calls honest-observe to emit them. honest-observe owns the log.
 
 ---
 
@@ -351,7 +351,7 @@ A handler table keyed on `feature_state(state, "flag_name")` must contain an ent
 
 ## 8. honest-observe Integration
 
-honest-features emits two event types to the honest-observe event log.
+honest-features builds two event payload types. The application emits them through honest-observe.
 
 ### 8.1 State Change Event
 
@@ -370,7 +370,9 @@ Emitted synchronously by the toggle endpoint after a successful state change.
 
 ### 8.2 Evaluation Event
 
-Emitted by `feature_state()` when called within a request context (request_id available in context). Not emitted outside request context to avoid noise in background tasks.
+The application’s request boundary or orchestrator reads the request ID and calls the pure `feature_state(state, flag)` lookup. When a request ID is available, it passes the flag, returned state, and ID to `evaluated_event(flag, state, request_id)`. That pure builder returns the payload below, and the caller hands the payload to honest-observe for emission. A flag read outside a request emits no evaluation event.
+
+Neither `feature_state` nor `evaluated_event` reads request context or performs I/O.
 
 ```python
 {
@@ -391,7 +393,7 @@ A/B testing is not a core honest-features concern. It is an optional middleware 
 
 ### 9.1 What A/B Testing Adds
 
-honest-features already provides everything needed for the flag mechanism: a multi-state flag with two or more states, a handler table dispatching to variant implementations, and `hf.features.evaluated` events in the honest-observe event log correlating flag state with request outcomes.
+honest-features already provides everything needed for the flag mechanism: a multi-state flag with two or more states, a handler table dispatching to variant implementations, and `hf.features.evaluated` payloads that the request integration emits through honest-observe to correlate flag state with request outcomes.
 
 A/B testing adds three concerns on top:
 
