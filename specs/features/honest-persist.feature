@@ -1283,3 +1283,123 @@ Feature: honest-persist — Persistence contracts
     Given the crew inputs for read_registered
     When the owning crew operation runs
     Then its read_registered step supplies the registered handles to the shutdown path
+  # hd: python/honest-persist/honest-persist.hd::schema_inspect
+  Scenario: schema_inspect restores registered View definitions without listing the registry as a user table
+    Given a declared View created through the migration speller with named columns and refresh metadata
+    When schema_inspect reads the same SQLite store
+    Then it returns the exact persisted View and no _hp_object user table
+    And diffing the live view against the same declaration produces no operation
+    And inspecting a registry row with invalid JSON or an invalid View returns invalid_view_definition
+    And dropping the view through the migration speller removes its registry row
+
+  # hd: python/honest-persist/honest-persist.hd::_valid_cadence
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _valid_cadence rejects a cadence without both declared numeric fields
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::_valid_condition
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _valid_condition checks that a persisted condition carries its declared comparison structure
+    Given a declared view in a migration
+    When the registered view is written or read
+    Then the stored view preserves its definition and the registry stays private
+
+  # hd: python/honest-persist/honest-persist.hd::_valid_declaration
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _valid_declaration refuses a truncated or malformed query declaration
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::_valid_view
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _valid_view requires the exact View fields and matching catalogue name
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::_invalid_view
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _invalid_view identifies the registry view whose definition cannot be read
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::_unique_fields
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _unique_fields rejects ambiguous duplicate JSON object keys
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::_ask
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _ask binds the table name when reading a catalogue question
+    Given a base table in the engine catalogue
+    When schema_inspect reads its catalogue answers
+    Then the live schema retains the base table and its declared column types
+
+  # hd: python/honest-persist/honest-persist.hd::_the_rules_a_catalogue_carries
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _the_rules_a_catalogue_carries reads the kind and name of a catalogue constraint
+    Given a base table in the engine catalogue
+    When schema_inspect reads its catalogue answers
+    Then the live schema retains the base table and its declared column types
+
+  # hd: python/honest-persist/honest-persist.hd::_a_table_out_of_the_answers
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _a_table_out_of_the_answers reconstructs columns and constraints from the catalogue answers
+    Given a base table in the engine catalogue
+    When schema_inspect reads its catalogue answers
+    Then the live schema retains the base table and its declared column types
+
+  # hd: python/honest-persist/honest-persist.hd::_a_column
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _a_column resolves the catalogue column type into its declared spelling
+    Given a base table in the engine catalogue
+    When schema_inspect reads its catalogue answers
+    Then the live schema retains the base table and its declared column types
+
+  # hd: python/honest-persist/honest-persist.hd::_one_table
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _one_table reads the columns indexes and constraints for exactly one table
+    Given a base table in the engine catalogue
+    When schema_inspect reads its catalogue answers
+    Then the live schema retains the base table and its declared column types
+
+  # hd: python/honest-persist/honest-persist.hd::_drop_view
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _drop_view removes the view and its registry row in one migration transaction
+    Given a registered view
+    When the view is dropped
+    Then the corresponding registry row disappears
+
+  # hd: python/honest-persist/honest-persist.hd::encode_registered_view
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: encode_registered_view preserves the exact declared View JSON fields
+    Given a declared view in a migration
+    When the registered view is written or read
+    Then the stored view preserves its definition and the registry stays private
+
+  # hd: python/honest-persist/honest-persist.hd::decode_registered_view
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: decode_registered_view refuses invalid definitions and restores all valid View fields
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::view_registry_store
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: view_registry_store binds the name and definition in the atomic create migration
+    Given a declared view in a migration
+    When the registered view is written or read
+    Then the stored view preserves its definition and the registry stays private
+
+  # hd: python/honest-persist/honest-persist.hd::view_registry_remove
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: view_registry_remove deletes only a View registry row during the drop migration
+    Given a registered view
+    When the view is dropped
+    Then the corresponding registry row disappears

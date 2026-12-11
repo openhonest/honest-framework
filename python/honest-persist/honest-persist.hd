@@ -553,7 +553,39 @@ module honest-persist
 
   reader fn schema_read_declared : () -> Declared | Fault side_effect reads "process" note "asks the code which models and views it declares." note "it is also where whatever `field` built enters, because a host calls that in its own class body and the answer sits in the model this reads"
 
-  reader fn schema_inspect : (connection: Connection, engine: Engine, inspecting: Inspecting) -> Schema | Fault awaited side_effect reads "database:given" note "asks a database the six questions and builds what it holds out of the answers"
+  fn _valid_cadence : (cadence: any) -> bool note "rejects a cadence without both declared numeric fields."
+
+  fn _valid_condition : (condition: any) -> bool note "checks that a persisted condition carries its declared comparison structure."
+
+  fn _valid_declaration : (declaration: any) -> bool invokes _valid_condition note "refuses a truncated or malformed query declaration."
+
+  fn _valid_view : (view: any, name: str) -> bool invokes _valid_declaration, _valid_cadence note "requires the exact View fields and matching catalogue name."
+
+  fn _invalid_view : (name: any) -> Fault note "identifies the registry view whose definition cannot be read."
+
+  fn _unique_fields : (pairs: any) -> dict<str, any> note "rejects ambiguous duplicate JSON object keys."
+
+  reader fn _ask : (query_run_statement: any, connection: Connection, engine: Engine, question: Statement, about: str) -> Rows | int | Fault awaited side_effect reads "database:given" note "binds the table name when reading a catalogue question."
+
+  fn _the_rules_a_catalogue_carries : (row: Row) -> list<Constraint> note "reads the kind and name of a catalogue constraint."
+
+  fn _a_table_out_of_the_answers : (refused: any, asked: any, name: str, types: any) -> Table | Fault invokes _a_column note "reconstructs columns and constraints from the catalogue answers."
+
+  fn _a_column : (row: Row, table: str, types: any) -> Column | Fault note "resolves the catalogue column type into its declared spelling."
+
+  orchestrator fn _one_table : (query_run_statement: any, connection: Connection, engine: Engine, inspecting: Inspecting, name: str) -> Table | Fault awaited invokes _ask note "reads the columns indexes and constraints for exactly one table."
+
+  fn _drop_view : (operation: Operation, engine: Engine) -> list<Statement> invokes view_registry_remove note "removes the view and its registry row in one migration transaction."
+
+  fn encode_registered_view : (view: View) -> str | Fault invokes decode_registered_view, _invalid_view note "Encodes the exact View fields name, declaration, freshness, cadence and attempts_allowed as JSON. Returns invalid_view_definition when the declaration cannot be represented losslessly."
+
+  fn decode_registered_view : (name: str, definition: str) -> View | Fault invokes _unique_fields, _valid_view, _invalid_view note "Returns the exact View from a kind=view registry row, requiring the embedded name to match the row and rejecting malformed or lossy definitions."
+
+  fn view_registry_store : (view: View, engine: Engine) -> list<Statement> | Fault invokes encode_registered_view note "Spells the table initialization and parameterized upsert appended to a view create in the same transaction."
+
+  fn view_registry_remove : (name: str, engine: Engine) -> list<Statement> note "Spells table initialization and a parameterized delete of the view row appended to a view drop in the same transaction."
+
+  reader fn schema_inspect : (connection: Connection, engine: Engine, inspecting: Inspecting) -> Schema | Fault awaited side_effect reads "database:given" note "asks a database the six questions and builds what it holds out of the answers. A present _hp_object table is internal: hide it from tables and decode its kind=view definitions exactly. A malformed view row refuses inspection before migration can use a partial schema."
 
   boundary_out fn log_write : (event: dict<str, Value>) -> NOTHING side_effect writes "stderr" note "writes a line an operator reads afterwards; a failure never travels here" note "When the event explicitly names debug, info, warning, error or critical in its level fact, forward the line at the corresponding host logger severity. An unrecognized scalar level still produces one line carrying the event’s facts and returns NOTHING without raising. This contract fixes no exact severity for an unrecognized level."
 
@@ -674,7 +706,7 @@ module honest-persist
   fn _rebuild : (operation: Operation, engine: Engine) -> list<Statement> | Fault note "retains unchanged non-PostgreSQL reconstruction spelling"
   fn _spell_rebuilt_table : () -> list<Statement> | Fault note "assembles reconstruction for the captured operation"
   fn _copy : (operation: Operation, engine: Engine) -> list<Statement> note "writes the INSERT SELECT that retains the common columns"
-  fn _create_view : (operation: Operation, engine: Engine) -> list<Statement> | Fault | NoMatch note "turns a compiled SELECT into CREATE VIEW"
+  fn _create_view : (operation: Operation, engine: Engine) -> list<Statement> | Fault | NoMatch invokes view_registry_store note "turns a compiled SELECT into CREATE VIEW followed by the atomic registry write"
   fn _compiled_view : (view: View, engine: Engine) -> Statement | Fault | NoMatch note "preserves a compiled SELECT or its refusal"
   fn _mechanism_operations : (freshness: Freshness, engine: Engine, capability: Capability) -> list<Operation> note "records the supported mechanism and engine metadata"
   fn _columns_of : (live: Table, target: Table) -> list<Operation> note "emits add drop and alter operations from the column comparison"

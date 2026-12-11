@@ -10,6 +10,7 @@ from honest_persist._compile import compile_statement
 from honest_persist._util import _pick, _read_or
 from honest_persist.engines import how_to_spell
 from honest_persist.types import READINGS, is_fault, is_no_match, no_match, refused
+from honest_persist.view_registry import view_registry_remove, view_registry_store
 
 NOTHING = None
 _THREE_ENGINES = ("postgresql", "sqlite", "turso")
@@ -402,11 +403,20 @@ _drop_index = lambda operation, engine: [_statement(f"DROP INDEX {_quoted(operat
 # hd: _create_view
 def _create_view(operation, engine):
     select = spell_view(operation["view"], engine)
-    return _the_first_fault_or([select], lambda: [
-        _statement(f"CREATE VIEW {_quoted(operation['view']['name'])} AS {select['text']}", [])])
+    if _is_refusal(select):
+        return select
+    registry = view_registry_store(operation["view"], engine)
+    return _the_first_fault_or([registry], lambda: [
+        _statement(f"CREATE VIEW {_quoted(operation['view']['name'])} AS {select['text']}", []),
+        *registry,
+    ])
 
 
-_drop_view = lambda operation, engine: [_statement(f"DROP VIEW {_quoted(operation['view']['name'])}", [])]
+# inherits: hd=python/honest-persist/honest-persist.hd::_drop_view -> feature=specs/features/honest-persist.feature::_drop_view removes the view and its registry row in one migration transaction -> test=python/honest-persist/conformance/probe_view_registry.py::probe_view_registry
+# hd: _drop_view
+def _drop_view(operation, engine):
+    name = operation["view"]["name"]
+    return [_statement(f"DROP VIEW {_quoted(name)}", []), *view_registry_remove(name, engine)]
 
 
 _enum_values = lambda verb: lambda operation, engine: [
