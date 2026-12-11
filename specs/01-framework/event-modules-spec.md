@@ -36,29 +36,7 @@ Distinct from honest-observe's `emit()` (write one event to the canonical log). 
 
 ### Canonical example
 
-```python
-# Handlers are pure. Broker is a parameter.
-def on_user_created(message: UserCreated) -> list[Effect]:
-    return [Effect("email.queue", WelcomeEmail(to=message["email"]))]
-
-HANDLERS = {
-    "user.created":  on_user_created,
-    "order.placed":  on_order_placed,
-    "payment.cleared": on_payment_cleared,
-}
-
-# Dispatch is dict-lookup (P01). Not a visitor pattern.
-def dispatch(handlers, message):
-    handler = handlers.get(message["type"])
-    return handler(message) if handler else []
-
-# Broker is injected (P13 — no globals).
-def run_subscriber(broker, handlers):
-    for message in broker.consume():
-        effects = dispatch(handlers, message)
-        for effect in effects:
-            publish(broker, effect)
-```
+Dispatch selects registered handlers through their topic recognizers. A message with no matching subscription has no deliveries. Matching handlers are pure and yield effects or fault data. The host executes downstream publish effects through the supplied broker.
 
 ### What honest-publish does NOT have
 
@@ -94,20 +72,7 @@ queue      :: parameter   # I/O boundary
 
 ### The retry decision is a pure function
 
-```python
-def decide(policy: Policy, attempt: int, fault: Fault) -> Outcome:
-    if fault["type"] == "permanent":
-        return Outcome("dead_letter", fault)
-    if attempt >= policy["max_attempts"]:
-        return Outcome("dead_letter", fault)
-    delay = policy["backoff_base"] * (2 ** attempt)
-    return Outcome("retry", delay)
-
-# Test without a real queue.
-assert decide(P, 0, transient_fault) == Outcome("retry", 1.0)
-assert decide(P, 5, transient_fault) == Outcome("dead_letter", ...)
-assert decide(P, 0, permanent_fault) == Outcome("dead_letter", ...)
-```
+A permanent fault or an attempt at or above the supplied maximum goes to the dead-letter destination with the fault. Otherwise the decision is to retry after the delay set by the explicit backoff policy and attempt number. For an exponential policy the delay is the configured base multiplied by two to the power of the attempt number. The decision is independent of queue I/O.
 
 ### publish vs queue — when to use which
 
@@ -158,21 +123,11 @@ Every event is a TypedDict. Every event is recognizer-classified. Every ITIL vie
 
 **1. Incident register (open + recent closed)**
 
-```python
-def incident_register(events, window):
-    opens = filter(recognize_incident_opened, events)
-    resolves = filter(recognize_incident_resolved, events)
-    return reduce_open_incidents(opens, resolves, window)
-```
+The incident register reduces recognized opening and resolution events into open incidents and closed incidents within the requested window.
 
 **2. CMDB (current topology)**
 
-```python
-def cmdb(events, as_of):
-    declares = filter(recognize_service_declared, events, before=as_of)
-    deprecates = filter(recognize_service_deprecated, events, before=as_of)
-    return reduce_topology(declares, deprecates)
-```
+The CMDB reduces service declarations and deprecations through the requested instant into the topology at that instant.
 
 CMDB-as-of-any-point-in-time is free. Historical queries are `cmdb(events, last_tuesday)`.
 
@@ -182,23 +137,13 @@ Already exists. It IS the event log filtered by `change.*`. No separate change r
 
 **4. Problem register (clustered incidents)**
 
-```python
-def problem_register(events, clustering_recognizer):
-    incidents = filter(recognize_incident_opened, events)
-    clusters = group_by(incidents, signature_recognizer)
-    return [{"problem_id": hash(sig), "incidents": is_} for sig, is_ in clusters]
-```
+The problem register groups recognized incident openings by the supplied clustering recognizer. Each group has a stable identifier derived from its signature and lists its member incidents.
 
 A problem is a recurring signature across incidents. Pure groupby over the log. No human maintains the problem-to-incident links.
 
 **5. SLA compliance**
 
-```python
-def sla_compliance(events, service_id, window) -> Compliance:
-    # Pure function. Input: event log. Output: {availability, p99, breach_count}.
-    service_events = filter(by_service(service_id), events, window)
-    return reduce_sla_metrics(service_events)
-```
+SLA compliance reports availability, p99 and breach count for the selected service and time window.
 
 Breach detection runs on every new event. Produces `sla.breached` events. Which are themselves input to incident recognition. The feedback loop is data, not orchestration.
 
@@ -264,17 +209,7 @@ Every sample is an event. Every projection is an event. Scaling recommendations 
 
 The framework ships the data shape. Each language ships idiomatic forecasters as links that implement the `project` signature.
 
-```python
-# Python — pluggable method
-def project(history, horizon, method="ewma"):
-    forecasters = {
-        "linear":     linear_projection,
-        "ewma":       ewma_projection,
-        "holt_winters": holt_winters_projection,
-        "seasonal":   seasonal_projection,
-    }
-    return forecasters[method](history, horizon)
-```
+The caller supplies the method explicitly. Registered methods can include linear, EWMA, Holt–Winters and seasonal forecasters. The requested method receives the supplied history and horizon.
 
 Each forecaster is a pure function. Test with fixed historical arrays, assert on projection values. No mocks.
 
@@ -282,12 +217,7 @@ Each forecaster is a pure function. Test with fixed historical arrays, assert on
 
 Forecasts are recognizer-composable. If you can recognize `business_hours`, `month_end`, `deploy_window`, `holiday`, you get segmented forecasts without new code:
 
-```python
-# Separate projection per segment.
-for segment, recognizer in segments.items():
-    history = filter(recognizer, events)
-    projections[segment] = project(history, horizon)
-```
+Each declared segment has a separate forecast computed from the events its recognizer selects, using the supplied method and horizon.
 
 Most capacity tools hardcode daily/weekly/monthly seasonality. Honest Code makes seasonality another vocabulary. Custom business rhythms (quarter-end, promotional windows, maintenance windows) are just recognizers you add.
 
