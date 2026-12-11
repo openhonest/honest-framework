@@ -86,6 +86,7 @@
      (§5.1). An empty manifest is valid and required — a missing one is an error. #}
   <script>
     {% block manifest %}const appManifest = {}{% endblock %}
+    globalThis.appManifest = appManifest;
   </script>
 
   {% block scripts %}{% endblock %}

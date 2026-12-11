@@ -100,7 +100,7 @@ Pin versions in production. CDN URLs in the reference implementation are for dev
 
 domx is activated by placing `hx-ext="domx"` on `<body>`. This tells the HTMX extension mechanism to invoke domx's `configRequest` handler before every outgoing HTMX request.
 
-The `dx-manifest` attribute on `<body>` declares the name of the application manifest variable. domx resolves this name from the global scope, calls `collect(manifest)`, and merges the resulting state into every HTMX request body as `_state`.
+The `dx-manifest` attribute on `<body>` declares the name of the application manifest variable. The Page bundle serves `/static/domx.js` and registers the honest-DOM HTMX extension. domx resolves the named manifest from the browser global object, calls `collect(manifest)`, and adds the resulting state as the HTMX `_state` parameter. HTMX sends that parameter in the query string for GET and in the form body for POST.
 
 ```html
 <body hx-ext="domx" dx-manifest="appManifest">
@@ -191,7 +191,7 @@ const appManifest = {
 }
 ```
 
-An empty manifest is valid and required: `const appManifest = {}`. A missing manifest is an error — domx cannot resolve the variable declared in `dx-manifest`.
+An empty manifest is valid and required: `const appManifest = {}`. The reference base template publishes that binding as `globalThis.appManifest` after the manifest block. Publish named subtree overrides on the same global object. A missing manifest is an error — domx cannot resolve the variable declared in `dx-manifest`.
 
 ### 5.2 Manifest Scope
 

@@ -307,6 +307,12 @@ def _law_request_path_renders():
         # renders the full page from its defaults.
         home = await _drive(app, "GET", "/")
         home_html = home["body"].decode()
+        domx = await _drive(app, "GET", "/static/domx.js")
+        content_type = dict(domx["headers"]).get(b"content-type", b"")
+        if domx["status"] != 200 or b"javascript" not in content_type:
+            bad.append("the referenced domx browser entry must be delivered as JavaScript")
+        if "globalThis.appManifest = appManifest" not in home_html:
+            bad.append("the default page must publish its manifest for the domx resolver")
         if home["status"] != 200:
             bad.append(f"GET / must answer 200, got {home['status']}")
         for marker in (f'id="{surface}"' for surface in _SURFACES):
