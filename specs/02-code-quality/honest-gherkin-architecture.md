@@ -131,7 +131,7 @@ Line kinds: `blank`, `comment`, `tag`, `feature`, `scenario`, `step`, `descripti
 
 The parser state is an immutable dict folded forward: feature name, accumulated description lines, completed scenarios, pending tags (awaiting the next scenario), the current scenario under construction, the last resolved step kind, an in-feature-header flag, and an accumulated error list. Each handler returns a new state. At end of input the current scenario is flushed; if the error list is non-empty, the first error becomes the returned `bad_feature_syntax` fault.
 
-The flush — moving the scenario under construction into the completed list — is the pure helper `_flush(state) -> state`. It is shared by two callers: the scenario handler flushes the previous scenario before starting the next, and `parse_feature` flushes the last one at end of input.
+A scenario enters the completed list when the next scenario begins or the feature input ends. The same pure state transition closes the scenario in either case.
 
 ---
 
@@ -217,7 +217,7 @@ On any non-ok status the scenario stops; remaining steps are not run (and are no
 
 Fold the steps — background steps first, then the scenario's own — over an **empty immutable context**. Each step produces a `StepResult` and, on success, a new context for the next step. Stop at the first non-ok step. The scenario status is `ok` iff every executed step is `ok`, else `err`.
 
-`now` is the clock reader, **injected** as a parameter so `run_scenario` stays pure: it calls `now()` to bracket the fold and record `duration_ms`, but reads no clock of its own. The orchestrator passes the real reader `_now_ms`; a test passes a stub for a repeatable duration.
+`now` is the clock reader, **injected** as a parameter so `run_scenario` stays pure: it calls `now()` to bracket the fold and record `duration_ms`, but reads no clock of its own. The orchestrator passes the wall-clock reader; a test passes a stub for a repeatable duration.
 
 ```
 ScenarioReport = {
@@ -228,7 +228,7 @@ ScenarioReport = {
 }
 ```
 
-`duration_ms` is wall-clock time for the run. The clock read is isolated in the reader `_now_ms() -> Float` (milliseconds), the one impure seam in the run model. The orchestrator injects `_now_ms` as the `now` parameter, so `run_scenario` brackets the fold by calling the injected `now()` and never reads the clock itself.
+`duration_ms` is wall-clock time for the run. The clock read is isolated in a reader that returns floating-point milliseconds, the one impure seam in the run model. The orchestrator injects that reader as the `now` parameter, so `run_scenario` brackets the fold by calling the injected `now()` and never reads the clock itself.
 
 ### 6.3 Combining scenario reports into a feature report
 
@@ -289,7 +289,7 @@ The exception-classification table maps each catchable failure to a `(step_statu
 | handler raised any other exception | `errored` | `step_errored` |
 | handler returned an Honest Type Fault | `errored` | the original Fault code |
 
-The table is ordered most-specific-first; the catch-all (any other exception) is last. The classifier `_classify_exception(exc) -> (step_status, fault_code)` reads this table and `run_step` calls it on a caught handler exception. This is the one place the engine touches exceptions, and it converts them to data immediately.
+The table is ordered most-specific-first; the catch-all (any other exception) is last. `run_step` maps a caught handler exception to the step status and fault code from the first applicable row. This is the one place the engine touches exceptions, and it converts them to data immediately.
 
 ---
 
@@ -299,7 +299,7 @@ I/O is confined to one door, one orchestrator, and three readers. Everything in 
 
 The distribution declares two modules. The boundaryless engine publishes its existing Python library functions through `honest_gherkin.__all__`. The CLI declares process input, filesystem reads, the injected clock, and stdout in its own module. It calls the engine's registry constructor and feature runner as pure dependencies. This declaration split leaves the existing Python package and command interfaces in place.
 
-The direct Python entry `main(argv)` forwards the supplied arguments to the orchestrator. The installed `honest-gherkin` command and `python -m honest_gherkin.cli` share `entry_point()`, which reads process arguments without the executable name. Help exits 0 and invalid command usage exits 2. The orchestrator `run_cli(argv) -> Integer` holds the CLI's logic. It builds the registry from the `--steps` modules with the reader `_load_steps`, discovers the `.feature` files under the path with the reader `_discover_features`, and for each file reads the text with the reader `read_feature_source` and runs it with the pure `run_feature`, writes each report with the sink `print_report`, and returns `0` iff `total_failed == 0` across all features, else `1`.
+The direct Python entry `main(argv)` forwards the supplied arguments to the orchestrator. The installed `honest-gherkin` command and `python -m honest_gherkin.cli` share `entry_point()`, which reads process arguments without the executable name. Help exits 0 and invalid command usage exits 2. The orchestrator `run_cli(argv) -> Integer` holds the CLI's logic. It builds the registry by loading the `--steps` modules, discovers the `.feature` files under the supplied path, and for each file reads the text with the reader `read_feature_source` and runs it with the pure `run_feature`, writes each report with the sink `print_report`, and returns `0` iff `total_failed == 0` across all features, else `1`.
 
 `run_feature(source: String, source_path: String, registry: StepRegistry, now) -> FeatureReport` is pure. It calls `parse_feature`, and on `ok` runs every scenario and folds the report; on a parse `err` it yields a `FeatureReport` whose single scenario carries the `bad_feature_syntax` fault. A parse failure is reported as a failure, never swallowed. The text is read at the boundary by `read_feature_source` and the clock reader `now` is injected, so the parse-and-run stays pure and a test drives it without touching the filesystem. `run_feature` threads `now` into each `run_scenario`.
 
