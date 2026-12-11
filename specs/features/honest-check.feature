@@ -11,7 +11,7 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     Given source: bytes contains syntactically valid Python and path: str is its original .py path and rule_config: RuleConfig contains the project rule settings
     When build_context is called
     Then it returns a CheckContext with an error-free Python root, the original source bytes and path, and the full node walk from that root.
-    And for mod.py containing `from honest_type import vocabulary as v` with empty project settings, the aliases are {"v": "vocabulary"} and the resolved rule settings are {"HC-OR003": {"min_run": 3}}.
+    And for mod.py containing `from honest_type import vocabulary as v` with empty project settings, the aliases are {"v": "vocabulary"} and the resolved rule settings are {}.
     And for other.py containing `x = 1` with project settings {"HC-OR003": {"min_run": 5}}, the aliases are {} and the resolved rule settings are {"HC-OR003": {"min_run": 5}}.
 
   # hd: python/honest-check/honest-check.hd::check_source
@@ -39,7 +39,7 @@ Feature: honest-check — 167 declared functions, 295 scenarios
   Scenario: resolve_rule_config
     Given data: dict<str, any>
     When resolve_rule_config is called
-    Then it builds the [rules] RuleConfig from the parsed honest-check.toml table, returning {"HC-OR003": {"min_run": N}} when the project set min_run and the empty map otherwise; it is pure, calls nothing, and fills in no documented default, because assemble_context supplies the documented min_run = 3 later
+    Then it builds the [rules] RuleConfig from the parsed honest-check.toml table, returning {"HC-OR003": {"min_run": N}} when the project set min_run and the empty map otherwise; it is pure, calls nothing, and supplies no default threshold
 
   # hd: python/honest-check/honest-check.hd::load_config
   Scenario: load_config

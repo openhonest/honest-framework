@@ -2,8 +2,7 @@
 
 resolve_rule_config is pure: it builds the [rules] RuleConfig from a parsed
 honest-check.toml [rules] table, returning {"HC-OR003": {"min_run": N}} when the
-project set min_run and the empty map otherwise. It fills in no documented default
-(build_context merges min_run = 3 later). The cases pin both non-trivial outputs
+project set min_run and the empty map otherwise. The result carries no implicit default. The cases pin both non-trivial outputs
 (two different min_run values, so the result is read from the data and not
 hardcoded) and the empty-map case for every shape where the project set no
 min_run. A `return {}` stub fails the populated cases; a `return data` identity

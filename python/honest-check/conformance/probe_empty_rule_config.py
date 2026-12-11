@@ -11,12 +11,12 @@ _CASE = {
     "source": b"pass\n",
     "path": "pkg/first.py",
     "project_config": {},
-    "assembled_config": {"HC-OR003": {"min_run": 3}},
+    "assembled_config": {},
 }
 
 
 def probe_empty_rule_config() -> list[str]:
-    """Assemble the documented default without changing the empty project map."""
+    """Preserve the empty project settings during context assembly."""
     source = _CASE["source"]
     root = read_root_node(source, _CASE["language"])
     result = empty_rule_config()

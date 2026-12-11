@@ -134,11 +134,6 @@ def root_of(tree):
 # inherits: hd=python/honest-check/honest-check.hd::assemble_context -> feature=specs/features/honest-check.feature::assemble_context preserves byte spans on a recovered tree -> test=python/honest-check/conformance/probe_assemble_context_recovered.py::probe_assemble_context_recovered
 # hd: assemble_context
 def assemble_context(root, source, path, rule_config):
-    min_run = 3
-    match rule_config:
-        case {"HC-OR003": {"min_run": configured_min_run}}:
-            min_run = configured_min_run
-    resolved = {**rule_config, "HC-OR003": {"min_run": min_run}}
     return {
         "root": root,
         "nodes": walk(root),
@@ -146,5 +141,5 @@ def assemble_context(root, source, path, rule_config):
         "roles": {},
         "source": source,
         "path": path,
-        "rule_config": resolved,
+        "rule_config": dict(rule_config),
     }
