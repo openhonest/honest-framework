@@ -338,7 +338,7 @@ def _start_mutation_child(source):
 
 # inherits: hd=python/honest-test/honest-test.hd::_launch_bounded_child -> feature=specs/features/honest-test.feature::_launch_bounded_child launches and reaps the sampled source process -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_memory_limit
 # hd: _launch_bounded_child
-def _launch_bounded_child(source, bounds):
+def _launch_bounded_child(source, bounds, *, include_exit_status=False):
     child = _start_mutation_child(source)
     match child:
         case {"code": _}:
@@ -349,7 +349,14 @@ def _launch_bounded_child(source, bounds):
         cleanup = _stop_mutation_group(child)
         child.stdout.close()
         child.stderr.close()
-    return _pick(cleanup is None, lambda: observation, lambda: cleanup)
+    match cleanup:
+        case None:
+            match include_exit_status and observation.get("completed") is True:
+                case True:
+                    return {**observation, "exit_status": child.returncode}
+            return observation
+        case _:
+            return cleanup
 
 
 # inherits: hd=python/honest-test/honest-test.hd::run_mutant_suite -> feature=specs/features/honest-test.feature::run_mutant_suite runs one source through the conformance suite out of process -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
@@ -556,15 +563,38 @@ def run_suite(src_dir):
         caught = 0
         total = 0
         undecided = []
-        active = list(filter(lambda pair: bool(pair[1]), sources))
+        active = list(filter(lambda source: bool(source[2]), sources))
         match bool(active):
             case True:
                 unavailable = _check_mutation_sampling(_MUTATION_DEADLINE_SECONDS, sys.platform)
                 match unavailable is not None:
                     case True:
                         return unavailable
-        for text, mutants in active:
-            baseline = _launch_bounded_child(text, bounds)
+        baselines = []
+        for path, text, mutants in active:
+            baseline = _launch_bounded_child(text, bounds, include_exit_status=True)
+            match is_fault(baseline):
+                case True:
+                    return baseline
+            match baseline:
+                case {"exit_status": status, "output": output}:
+                    match status != 0:
+                        case True:
+                            not_run = [
+                                {"source": str(source), "location": location, "observation": "not_run"}
+                                for source, _, candidates in active for _, location in candidates
+                            ]
+                            return type_fault(
+                                "mutation_baseline_failed",
+                                f"Unchanged source {path} exited {status}. Fix the baseline and rerun.",
+                                "server", [], {
+                                    "baseline": {"source": str(path), "observation": "undecided",
+                                                 "cause": "harness_fault", "exit_status": status, "output": output},
+                                    "mutation_caught": 0, "mutation_total": len(not_run), "mutation_not_run": not_run,
+                                },
+                            )
+            baselines.append((baseline, mutants))
+        for baseline, mutants in baselines:
             for edit, location in mutants:
                 total += 1
                 match "completed" in baseline and baseline["completed"]:
@@ -723,7 +753,8 @@ def run_suite(src_dir):
     match invalid_bounds is not None:
         case True:
             return invalid_bounds
-    texts = [read_source(str(path)) for path in sorted(Path(src_dir).glob("*.py"))]
+    paths = sorted(Path(src_dir).glob("*.py"))
+    texts = [read_source(str(path)) for path in paths]
     roots = [parse_source(text) for text in texts]
     sources_and_mutants = [(text, source_mutants(root, read_numeric_inventory(root))) for text, root in zip(texts, roots)]
     fault = _first_fault(sources_and_mutants)
@@ -744,8 +775,8 @@ def run_suite(src_dir):
         lambda: _pick(
             "runnable" in plan,
             lambda: _complete_run([
-                (entry["source"], list(zip(entry["edits"], (mutant["location"] for mutant in mutants))))
-                for entry, (_, mutants) in zip(plan["runnable"], sources_and_mutants)
+                (path, entry["source"], list(zip(entry["edits"], (mutant["location"] for mutant in mutants))))
+                for path, entry, (_, mutants) in zip(paths, plan["runnable"], sources_and_mutants)
             ]),
             lambda: plan,
         ),

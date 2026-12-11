@@ -5,6 +5,7 @@ returns the RunReport or a Fault. This file adds no function to the module's dec
 surface — it only routes the command-line argument to the declared door.
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -23,6 +24,9 @@ if __name__ == "__main__":
     match is_fault(result):
         case True:
             sys.stderr.write(f"{result['code']}: {result['message']}\n")
+            match result["code"]:
+                case "mutation_baseline_failed":
+                    sys.stderr.write(json.dumps(result["detail"]) + "\n")
             raise SystemExit(1)
     match "mutation_undecided" in result:
         case True:

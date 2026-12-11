@@ -939,7 +939,11 @@ Feature: honest-test — generated, one scenario per function (61 total)
     Then recognizes a vocabulary record by its base types.
 
   Scenario: _mutation_tally runs the baseline and candidate in order, tracking catches and memory-limited observations
-    Then runs the baseline and candidate in order, tracking catches and memory-limited observations.
+    Given sources with applicable candidates
+    When the runner preflights their unchanged sources
+    Then it starts candidates only after the required baselines are observed
+    And a completed nonzero baseline is undecided with harness_fault, leaves the candidate inventory not_run and receives zero catches
+    And sampling faults and bounded observations retain their existing evidence.
 
   Scenario: _vocab_coverage computes coverage for each live vocabulary
     Given accepted vocabularies with an empty Set, a two-member Set, and a mixed product with an empty Set

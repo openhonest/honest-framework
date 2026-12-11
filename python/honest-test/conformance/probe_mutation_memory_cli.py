@@ -84,18 +84,12 @@ def probe_unavailable_sampling_in_suite():
     return []
 
 
-def probe_failed_candidate_sample_in_suite():
+def probe_failed_source_sample_in_suite():
     with TemporaryDirectory() as directory:
         root = Path(directory)
         source = root / "src"
         source.mkdir()
         (source / "honest-test.toml").write_text("[runner]\nsample_interval_seconds = 0.2\n")
-        (source / "fixture.py").write_text(
-            'counter = 1\n'
-            'if __name__ == "__main__" and counter == 2:\n'
-            '    from time import sleep\n'
-            '    sleep(1)\n'
-        )
         sampler = root / "ps"
         sampler.write_text(
             "#!/bin/sh\n"
@@ -107,14 +101,22 @@ def probe_failed_candidate_sample_in_suite():
         settings = os.environ.copy()
         try:
             os.environ["PATH"] = directory
-            with chdir(root):
-                result = run_suite(str(source))
+            for count, phase in ((1, "baseline"), (2, "candidate")):
+                (root / "preflight").unlink(missing_ok=True)
+                (source / "fixture.py").write_text(
+                    'counter = 1\n'
+                    f'if __name__ == "__main__" and counter == {count}:\n'
+                    '    from time import sleep\n'
+                    '    sleep(1)\n'
+                )
+                with chdir(root):
+                    result = run_suite(str(source))
+                if (result.get("code") != "unbounded_child"
+                        or not result.get("message", "").startswith("Could not sample process-group memory:")):
+                    return [f"a failed {phase} sample must be exposed, got {result!r}"]
         finally:
             os.environ.clear()
             os.environ.update(settings)
-        if (result.get("code") != "unbounded_child"
-                or not result.get("message", "").startswith("Could not sample process-group memory:")):
-            return [f"a failed sample after a successful baseline must be exposed, got {result!r}"]
     return []
 
 
@@ -139,11 +141,46 @@ def probe_memory_limit_after_completed_baseline():
     return []
 
 
+def probe_failed_baseline_preflight():
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        marker = root / "candidate-or-import-ran"
+        (root / "a_first.py").write_text(
+            f'count = 1\nif count != 1 or __name__ != "__main__":\n'
+            f'    open({str(marker)!r}, "w").close()\n'
+        )
+        (root / "b_failed.py").write_text(
+            'count = 1\nif __name__ == "__main__":\n    print(count)\n    raise SystemExit(7)\n'
+        )
+        with chdir(root), redirect_stdout(io.StringIO()) as output:
+            report = run_suite(directory)
+        status, stdout, stderr = _cli(root)
+        failures = []
+        detail = report.get("detail", {})
+        baseline = detail.get("baseline", {})
+        if (report.get("code"), baseline.get("observation"), baseline.get("cause"),
+                baseline.get("exit_status"), baseline.get("output")) != (
+                    "mutation_baseline_failed", "undecided", "harness_fault", 7, "1\n"):
+            failures.append(f"unchanged exit 7 failed to produce baseline evidence: {report!r}")
+        inventory = detail.get("mutation_not_run", [])
+        if (detail.get("mutation_caught") != 0 or not inventory
+                or len(inventory) != detail.get("mutation_total")
+                or {row["observation"] for row in inventory} != {"not_run"}
+                or {Path(row["source"]).name for row in inventory} != {"a_first.py", "b_failed.py"}):
+            failures.append(f"unstarted inventory lost or credited: {detail!r}")
+        if marker.exists() or (root / "coverage.json").exists() or output.getvalue():
+            failures.append("a failed preflight must not run candidates, import modules or publish coverage")
+        if (status != 1 or stdout or "mutation_baseline_failed" not in stderr
+                or '"exit_status": 7' not in stderr or '"observation": "not_run"' not in stderr):
+            failures.append(f"CLI failed to report preflight failure: {status}, {stdout!r}, {stderr!r}")
+        return failures
+
+
 def run():
     failures = probe_unavailable_sampling_in_suite()
     if sys.platform in {"darwin", "linux"}:
-        failures += (probe_mutation_memory_cli() + probe_failed_candidate_sample_in_suite()
-                     + probe_memory_limit_after_completed_baseline())
+        failures += (probe_mutation_memory_cli() + probe_failed_source_sample_in_suite()
+                     + probe_memory_limit_after_completed_baseline() + probe_failed_baseline_preflight())
     for failure in failures:
         print(f"FAIL mutation memory CLI: {failure}")
     return int(bool(failures))
