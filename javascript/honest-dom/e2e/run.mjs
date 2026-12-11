@@ -58,6 +58,27 @@ try {
   });
   assert.equal(applied, "Zed");
 
+  const roundTrip = await page.evaluate(() => {
+    const { apply, collect, query } = window.__api;
+    const manifest = {
+      members: { selector: ".member", read: "value", write: "value" },
+      enabled: { selector: ".enabled", read: "checked", write: "checked" },
+    };
+    const before = collect(manifest, query);
+    apply(manifest, before, query);
+    const after = collect(manifest, query);
+    document.querySelector(".member").value = "edited";
+    document.querySelector(".enabled").checked = false;
+    apply(manifest, before, query);
+    return { before, after, restored: collect(manifest, query) };
+  });
+  const snapshot = { members: ["Grace", "Ada"], enabled: [true, false] };
+  assert.deepEqual(
+    roundTrip,
+    { before: snapshot, after: snapshot, restored: snapshot },
+    `multi-element round trip changed state: ${JSON.stringify(roundTrip)}`,
+  );
+
   // observe, event path: typing fires an input event -> the real bus -> rAF -> the callback.
   await page.fill("#name", "Grace");
   await page.waitForFunction(() => window.__observedName === "Grace");

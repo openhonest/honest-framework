@@ -89,8 +89,10 @@ apply(manifest, state)
 ```
 
 **Behavior:**
-- For each manifest entry that has a `write` shortcut: writes the corresponding state value to all matching elements
-- Entries without a `write` shortcut are skipped
+- For each manifest entry with a `write` shortcut and a present state key, writes the corresponding value to the matching elements.
+- With multiple matches and an array value, pairs array entries with elements in query order. Missing array entries leave the corresponding elements unchanged. Extra entries have no matching element and are ignored.
+- With multiple matches and a scalar value, writes that value to every match. With one match, passes the complete value to the writer, including an array returned by a custom extractor.
+- Entries without a `write` shortcut and entries absent from the state are skipped.
 - Does not add or remove elements; only updates existing elements
 - Used for page refresh recovery, multi-tab synchronization, and optimistic UI rollback
 
@@ -366,7 +368,7 @@ The conformance suite is `javascript/honest-dom/conformance/suite.json`, beside 
 - `send()`: caches to localStorage before fetching; sends correct Content-Type
 - `replay()`: restores from cache; returns null when expired or absent
 - HTMX extension: state is merged into HTMX request parameters; nearest `dx-manifest` wins
-- Round-trip: `apply(manifest, collect(manifest))` leaves DOM unchanged
+- Round-trip: `apply(manifest, collect(manifest))` leaves each matched element unchanged, including distinct values returned for a multi-element selector.
 
 ### 8.3 Reference Implementation Status
 
