@@ -14,7 +14,7 @@ from functools import reduce
 from honest_type._util import _pick, _read_or
 from honest_type.recognizers import recognize
 from honest_type.reserved import is_reserved
-from honest_type.types import fault, rejection, ticket
+from honest_type.types import fault, is_fault, rejection, ticket
 from honest_type.vocabulary import auto_binding, is_maybe, unwrap_maybe
 
 
@@ -64,9 +64,13 @@ def _pass_one_type(matched_type, type_recognizer, token) -> dict:
             "server", [], {"type_name": type_name, "token": token, "exception": error},
         )},
         lambda: _pick(
-            not matched,
-            lambda: {"matched": matched_type},
-            lambda: _pass_one_hit(matched_type, type_name, recognizer, token),
+            is_fault(matched),
+            lambda: {"done": matched},
+            lambda: _pick(
+                not matched,
+                lambda: {"matched": matched_type},
+                lambda: _pass_one_hit(matched_type, type_name, recognizer, token),
+            ),
         ),
     )
 
@@ -214,10 +218,10 @@ def _append_ticket(state, tk):
 
 
 def _scan_classified(state, result):
-    """Route pass-1's result: a fault (has code) stops the scan; a rejection (has reason) is
+    """Route pass-1's result: the canonical Fault recognizer stops the scan on a fault; a rejection (has reason) is
     recorded; anything else is a ticket. Returns the next scan state."""
     return _pick(
-        "code" in result,
+        is_fault(result),
         lambda: {"stopped": result},
         lambda: _pick(
             "reason" in result,

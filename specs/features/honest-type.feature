@@ -297,6 +297,7 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
     Given a token and a recognizer
     When _safe_recognize runs the recognizer
     Then it returns whether the token matched and no error
+    And a returned recognition Fault is preserved as the answer
     But if the recognizer's test throws it returns no match and the error message
 
   Scenario: _classify_token turns one token into a ticket, a rejection, or a fault
@@ -326,6 +327,12 @@ Feature: honest-type — vocabulary, classification, chains, and the boundary
     Then it classifies each token and resolves the bindings into a manifest
     And a token that is nothing or empty becomes a rejection rather than failing
     But a token that is not text yields a server fault
+
+  Scenario: classify propagates an unknown recognizer Fault
+    Given a vocabulary whose recognizer has an unknown kind
+    When classify scans a nonempty token
+    Then it returns the original unknown_recognizer_kind server Fault and runs no later recognizer
+    And the token scan stops on a record carrying the reserved is_err discriminator
 
   # boundary.py
 
