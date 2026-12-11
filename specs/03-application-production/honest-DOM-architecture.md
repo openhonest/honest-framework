@@ -246,44 +246,26 @@ honest-DOM is the browser-side instrumentation layer for honest-observe. It emit
 
 No developer code is required. The bootloader and domx instrument everything automatically. Every attribute classification, every DOM state change, every HTMX request and response is recorded.
 
-### 5.1 emitBrowserEvent()
+### 5.1 Browser Event Envelope
 
-All browser event emission goes through one internal function:
+Browser instrumentation automatically submits a JSON event envelope to `/api/observe/ingest` through the browser beacon boundary. Application code does not call the emitter.
 
-```javascript
-function emitBrowserEvent(event_type, payload) {
-    const envelope = {
-        event_id:      crypto.randomUUID(),
-        event_type:    event_type,
-        event_version: '1.0',
-        timestamp:     new Date(
-            performance.timeOrigin + performance.now()
-        ).toISOString(),
-        source:        'browser',
-        session_id:    getSessionId(),    // from honest-auth cookie, read-only
-        request_id:    currentRequestId, // see 5.2
-        payload:       payload,
-    }
-    navigator.sendBeacon('/api/observe/ingest', JSON.stringify(envelope))
-}
-```
-
-`emitBrowserEvent()` is internal. Application code does not call it. The framework calls it automatically.
+| Field | Contract |
+| --- | --- |
+| `event_id` | A fresh UUID per event. |
+| `event_type` | The declared browser event type. |
+| `event_version` | `1.0`. |
+| `timestamp` | ISO-8601 instant from the browser event clock, with the page's clock origin included. |
+| `source` | `browser`. |
+| `session_id` | The honest-auth session identifier read from its cookie, with no write to that cookie. |
+| `request_id` | The most recent stored server request identifier, when available (§5.2). |
+| `payload` | The data for the selected event type. |
 
 ### 5.2 request_id Threading
 
-domx reads `X-Request-ID` from every HTMX response header and stores it **in the DOM** — a `data-request-id` attribute on `documentElement`. Every browser event reads it fresh from there, so the request_id is attached to all browser events until the next HTMX response overwrites it. It is never held in a module variable: a module-level mutable would be a second, hidden mutator of shared state — rejected by honest-check (HC-P004/HC-P016) and a contradiction of the module's own law that the DOM is the store. The store is the DOM; the single mutator is the response handler.
+The domx HTMX extension's response handler is the single writer of `data-request-id` on the root HTML element. Its input is the response's `X-Request-ID` header. A response carrying an identifier replaces the stored value. A response without the header leaves it intact. Before the first identified response the DOM attribute is absent, and browser events omit the envelope's request ID.
 
-The read and write route through the domx HTMX extension's `onEvent`, not `document.addEventListener` (a lifecycle hook honest-check flags as HC-P011):
-
-```javascript
-// on htmx:afterRequest, inside the domx extension's onEvent:
-storeRequestId(document.documentElement, readRequestId((name) => xhr.getResponseHeader(name)))
-// and every emit reads it fresh:
-currentRequestId(document.documentElement)
-```
-
-This means every browser event that follows a server response is traceable back to the server request that caused it: the DOM state change, the new element classifications, the next request triggered by the updated DOM. All linked.
+Every subsequent event reads the identifier directly from the DOM. It carries that identifier until an identified response changes it. The extension's declared lifecycle dispatch owns the response observation and browser instrumentation. No additional document listener or module-level mutable copy participates. The shared identifier joins browser and server events without changing either event's source.
 
 ### 5.3 Automatic Events
 
