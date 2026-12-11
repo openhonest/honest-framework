@@ -25,6 +25,11 @@ conformance-suite-version = "1.0"
 
 [[tool.honest-check.role-owners]]
 source = "src/honest_check/boundary.py"
+definition = "read_seam_inventory"
+owner = "honest-check-command.hd::read_seam_inventory"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
 definition = "read_format_manifest"
 owner = "honest-check-command.hd::read_format_manifest"
 

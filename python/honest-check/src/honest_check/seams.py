@@ -350,6 +350,11 @@ def distribution_seam_targets(module_name, declarations, paths, dist_roots):
 # inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules -> test=python/honest-check/conformance/probe_run_seam_rules.py::probe_run_seam_rules
 # hd: run_seam_rules
 def run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope):
+    return seam_findings(declarations, paths, manifest_deps, dist_roots, in_scope)
+
+
+# hd: seam_findings
+def seam_findings(declarations, paths, manifest_deps, dist_roots, in_scope):
     """Resolve against the full workspace and report findings for the selected
     modules. Threads dist_roots — the distribution-root directories read at the
     boundary by read_pyproject_dirs — to resolve_pure_calls and

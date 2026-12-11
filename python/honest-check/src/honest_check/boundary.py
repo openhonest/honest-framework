@@ -420,3 +420,78 @@ def read_format_manifest(path):
     except ValueError:
         manifest = None
     return manifest
+
+
+# hd: read_seam_inventory
+def read_seam_inventory(paths):
+    # Admit one conventional inventory and return its complete evidence and scope.
+    candidates = {}
+    affected = set()
+    roots = set()
+    remedy = "check one workspace at a time and ensure its declarations and manifests are readable and unique"
+    try:
+        for source in map(lambda path: Path(path).resolve(), paths):
+            for parent in source.parents:
+                match parent in candidates:
+                    case False:
+                        candidates[parent] = sorted(parent.glob("honest-*/honest-*.hd"))
+                match candidates[parent]:
+                    case [_, *_]:
+                        roots.add(parent)
+                        affected.add(source.relative_to(parent).parts[0])
+                        break
+        match sorted(roots):
+            case []:
+                return None
+            case [root]:
+                declarations = {}
+                locations = {}
+                manifest_deps = {}
+                manifests = {}
+                for path in candidates[root]:
+                    directory = path.parent
+                    match directory in manifests:
+                        case False:
+                            manifest = directory / "pyproject.toml"
+                            manifests[directory] = pick(
+                                manifest.is_file(),
+                                lambda: read_or(tomllib.loads(manifest.read_text(encoding="utf-8")), "project", {}),
+                                lambda: None,
+                            )
+                    project = manifests[directory]
+                    match project:
+                        case {"name": str() as owner, "dependencies": list() as requirements}:
+                            names = map(lambda requirement: re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", requirement.lstrip()), requirements)
+                            dependencies = [re.sub(r"[-_.]+", "-", name[0]).lower() for name in filter(None, names)]
+                        case _:
+                            owner, dependencies = None, []
+                    parsed = read_hd(path.read_text(encoding="utf-8"))
+                    match parsed:
+                        case {"ok": {"modules": modules}}:
+                            pass
+                        case _:
+                            return {"problem": f"unreadable declaration {path}: {parsed}", "remedy": remedy}
+                    for module in modules:
+                        name = module["name"]
+                        match name in declarations:
+                            case True:
+                                return {"problem": f"duplicate module {name}: {locations[name]} and {path}", "remedy": remedy}
+                        declarations[name] = module
+                        locations[name] = str(path)
+                        manifest_deps[name] = choose(name == owner, dependencies, [])
+                in_scope = sorted(filter(lambda name: Path(locations[name]).parent.name in affected, locations))
+                match in_scope:
+                    case []:
+                        return None
+                return {
+                    "declarations": declarations,
+                    "paths": locations,
+                    "manifest_deps": manifest_deps,
+                    "dist_roots": {str(directory) for directory in filter(lambda directory: manifests[directory] is not None, manifests)},
+                    "in_scope": in_scope,
+                }
+            case _:
+                problem = "conflicting seam inventory roots: " + ", ".join(str(root) for root in sorted(roots))
+    except (OSError, ValueError) as error:
+        problem = f"cannot read seam inventory: {error}"
+    return {"problem": problem, "remedy": remedy}

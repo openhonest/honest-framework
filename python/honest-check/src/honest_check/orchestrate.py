@@ -18,6 +18,7 @@ from .boundary import (
     read_fault,
     read_format_manifest,
     read_source,
+    read_seam_inventory,
     resolve_project_config,
     resolve_rule_config,
     write_cli_error,
@@ -49,6 +50,7 @@ from .report import (
     severity_rank,
 )
 from .rules import check_source
+from .seams import seam_findings
 
 _CODE_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".rb", ".go")
 
@@ -251,12 +253,13 @@ def _file_role_cards(context, evidence):
 
 # inherits: hd=python/honest-check/honest-check-command.hd::_whole_program -> feature=specs/features/honest-check.feature::_whole_program -> test=python/honest-check/conformance/probe__whole_program.py::probe__whole_program
 # hd: _whole_program
-def _whole_program(sources, contexts, format_vocabulary):
+def _whole_program(sources, contexts, format_vocabulary, seam_evidence=None):
     code = list(filter(lambda ctx: ctx["path"].endswith(_CODE_SUFFIXES), contexts))
     return (
         check_parsed_references(sources, code, format_vocabulary)
         + check_parsed_roles(code, None)
         + check_parsed_auth(code)
+        + pick(seam_evidence is None, lambda: [], lambda: seam_findings(**seam_evidence))
     )
 
 
@@ -403,7 +406,22 @@ def _run_command(argv, recipient):
                         ]
                         manifest_path = project["format_manifest"]
                         manifest = pick(bool(manifest_path), lambda: read_format_manifest(manifest_path), lambda: None)
-                        diagnostics = _check_each_file(prepared) + _whole_program(sources, [item["context"] for item in prepared], manifest)
+                        seam_rules = {"HC-REF006", "HC-REF007", "HC-REF012"}
+                        selected = set(rule_ids) or seam_rules
+                        seam_evidence = pick(
+                            bool(seam_rules & (selected - set(args["exclude_rules"]))),
+                            lambda: read_seam_inventory(
+                                [ctx["path"] for ctx in filter(lambda ctx: ctx["path"].endswith(_CODE_SUFFIXES), contexts)]
+                            ),
+                            lambda: None,
+                        )
+                        match seam_evidence:
+                            case {"problem": _, "remedy": _}:
+                                result = seam_evidence
+                                break
+                        diagnostics = _check_each_file(prepared) + _whole_program(
+                            sources, [item["context"] for item in prepared], manifest, seam_evidence
+                        )
                     case _:
                         initializer = export_inputs(original, normalized, invalid_list_location)
                         diagnostics = cross_parsed_declaration(contexts, declaration, initializer, rule_ids)
@@ -457,6 +475,7 @@ def _run_command(argv, recipient):
 # inherits: hd=python/honest-check/honest-check-command.hd::run_check -> feature=specs/features/honest-check.feature::run_check applies declared split roles only to their owned Python definitions in base mode -> test=python/honest-check/conformance/probe_run_check_split_roles.py::probe_run_check_split_roles
 # inherits: hd=python/honest-check/honest-check-command.hd::run_check -> feature=specs/features/honest-check.feature::run_check completes configured declaration crossing -> test=python/honest-check/conformance/probe_run_check_configured_crossing.py::probe_run_check_configured_crossing
 # inherits: hd=python/honest-check/honest-check-command.hd::run_check -> feature=specs/features/honest-check.feature::run_check returns a fault when the configured declaration cannot be read -> test=python/honest-check/conformance/probe_run_check_configured_declaration_unreadable.py::probe_run_check_configured_declaration_unreadable
+# inherits: hd=python/honest-check/honest-check-command.hd::run_check -> feature=specs/features/honest-check.feature::run_check admits only one conventional seam inventory -> test=python/honest-check/conformance/probe_cli_seam_inventory.py::probe_cli_seam_inventory
 # hd: run_check
 def run_check(argv):
     return _run_command(argv, "direct")["value"]

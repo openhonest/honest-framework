@@ -2097,3 +2097,12 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     And an empty advertisement needs only the normalized initializer parse
     And an exact LF initializer needs no second parse
     And a byte-identical non-initializer uses its own parser label
+
+  # hd: python/honest-check/honest-check-command.hd::run_check
+  Scenario: run_check admits only one conventional seam inventory
+    Given a source in a nested conventional workspace with declarations and manifest dependencies
+    When run_check selects the seam rules
+    Then it resolves against the nearest full inventory and reports seam findings only at the affected caller
+    And selecting one seam rule still admits the inventory and reports only that rule
+    And paths spanning conflicting roots fail admission
+    And explicit declaration mode, non-seam selections and standalone inputs retain their existing routes
