@@ -13,6 +13,7 @@ import asyncio
 import json
 from urllib.parse import urlencode
 from fastapi import Request
+from fastapi.responses import Response, StreamingResponse
 import re
 from pathlib import Path
 
@@ -115,6 +116,7 @@ async def _drive(app, method, path, query=b"", body=b"", headers=None):
     laws exercise the doors against the templates the package ships, without a running server."""
     scope = {
         "type": "http", "http_version": "1.1", "method": method, "path": path,
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
         "raw_path": path.encode(), "query_string": query, "headers": headers or [],
         "scheme": "http", "server": ("testserver", 80), "client": ("testclient", 1),
         "root_path": "", "app": app,
@@ -400,17 +402,80 @@ def _law_sse_hook_registers_a_source():
         return "a custom event stream"
 
     before = len(_REGISTERED_SOURCES)
-    registration = attach_stream("honest-alerts-banners", "alert:banner", custom_source)
-    if registration["slot"] != "div":
-        bad.append("attach_stream must resolve the surface to its slot before registering")
-    if registration["event_type"] != "alert:banner" or registration["source"] is not custom_source:
-        bad.append("the registration must carry the event type and the source the module named")
-    if len(_REGISTERED_SOURCES) != before + 1 or _REGISTERED_SOURCES[-1] is not registration:
-        bad.append("register_source must commit the registration onto the stream's source table")
+    try:
+        registration = attach_stream("honest-alerts-banners", "alert:banner", custom_source)
+        toast = attach_stream("honest-alerts-toasts", "alert:toast", custom_source)
+        if registration["slot"] != "div" or toast["slot"] != "div":
+            bad.append("each registration must preserve the declared markup slot")
+        if (registration.get("surface_id"), toast.get("surface_id")) != (
+            "honest-alerts-banners", "honest-alerts-toasts",
+        ):
+            bad.append("registrations sharing a slot tag must retain distinct surface IDs")
+        if registration["event_type"] != "alert:banner" or registration["source"] is not custom_source:
+            bad.append("the registration must carry the event type and the source the module named")
+        if _REGISTERED_SOURCES[before:] != [registration, toast]:
+            bad.append("register_source must commit each registration onto the source table")
+        try:
+            attach_stream("unknown-alert-surface", "alert:banner", custom_source)
+        except ValueError as problem:
+            if "unknown-alert-surface" not in str(problem):
+                bad.append("invalid-surface diagnostic must identify the rejected surface")
+        else:
+            bad.append("attach_stream must reject an undeclared surface")
+        if _REGISTERED_SOURCES[before:] != [registration, toast]:
+            bad.append("an undeclared surface must not alter the registry")
+    finally:
+        del _REGISTERED_SOURCES[before:]
     return bad
 
 
+def _law_alert_stream_delegates_to_host():
+    async def run():
+        bad = []
+        events = []
+
+        def source():
+            return "<p>test banner</p>"
+
+        async def deliver(request, registrations):
+            if request.cookies.get("session") != "inert-test-session":
+                return Response(status_code=204)
+            events.append(tuple(row["surface_id"] for row in registrations))
+
+            async def messages():
+                yield ": keep-alive\n\n"
+                for registration in registrations:
+                    yield f"event: {registration['event_type']}\ndata: {registration['source']()}\n\n"
+
+            return StreamingResponse(messages(), media_type="text/event-stream")
+
+        before = len(_REGISTERED_SOURCES)
+        try:
+            attach_stream("honest-alerts-banners", "audit:banner", source)
+            path = "/api/alerts/stream"
+            default = await _drive(create_app(), "GET", path)
+            if default["status"] != 204 or default["body"]:
+                bad.append("an unconfigured stream must return empty 204")
+            app = create_app(stream_door=deliver)
+            denied = await _drive(app, "GET", path)
+            if denied["status"] != 204 or denied["body"] or events:
+                bad.append("the routed door must retain the no-session result")
+            allowed = await _drive(app, "GET", path, headers=[(b"cookie", b"session=inert-test-session")])
+            if allowed["status"] != 200 or b"text/event-stream" not in dict(allowed["headers"]).get(b"content-type", b""):
+                bad.append("the endpoint must retain the stream door's SSE status and media type")
+            if allowed["body"] != b": keep-alive\n\nevent: audit:banner\ndata: <p>test banner</p>\n\n":
+                bad.append("the endpoint must pass the inert stream through unchanged")
+            if events != [("honest-alerts-banners",)]:
+                bad.append("the stream door must receive the registered surface identity")
+        finally:
+            del _REGISTERED_SOURCES[before:]
+        return bad
+
+    return asyncio.run(run())
+
+
 _LAWS = {
+    "alert_stream_delegates_to_host": _law_alert_stream_delegates_to_host,
     "surfaces_in_document_order": _law_surfaces_in_document_order,
     "body_activates_domx": _law_body_activates_domx,
     "bootstrap_order": _law_bootstrap_order,

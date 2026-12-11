@@ -92,14 +92,14 @@ Feature: honest-page — Python supplement
   # The SSE extension hook — a custom module attaches its own stream (spec section 4.5).
 
   Scenario: register_source registers a source on the stream
-    Given a resolved slot, an event type, and a source
+    Given a surface ID, its resolved slot, an event type, and a source
     When register_source runs
-    Then it registers the source against that slot on the alert stream
+    Then it records the surface ID alongside the slot so surfaces with the same slot remain distinct
 
   Scenario: attach resolves the surface and registers the source
     Given a surface id, an event type, and a source
     When attach runs
-    Then it invokes surface_slot to resolve the surface and register_source to register the source
+    Then it refuses undeclared surfaces without a registration and registers declared surfaces by ID and slot
 
   Scenario: attach_stream lets a custom module hook into the page SSE
     Given a module registering its own source against one declared surface
@@ -110,3 +110,18 @@ Feature: honest-page — Python supplement
     Given a GET query state or POST form state
     When _submitted_state reads the encoded manifest
     Then a GET uses the supplied query value without reading a body and a POST uses only the form state
+
+  Scenario: alert_stream delegates delivery using the incoming request and current registrations
+    Given the endpoint is mounted with an optional Alerts stream door
+    When a client requests the event stream
+    Then an unconfigured endpoint returns 204 and a configured endpoint returns the door response unchanged
+
+  Scenario: mount_alert_stream installs the declared Alerts stream route
+    Given the constructed Page app and an optional Alerts stream door
+    When mount_alert_stream installs the integration
+    Then the app mounts the stream route and retains the host supplied door
+
+  Scenario: deliver_alert_stream hands a request and a snapshot to the Alerts door
+    Given a request, a configured Alerts door or an unconfigured one, and the source registry
+    When deliver_alert_stream runs
+    Then the configured door receives the request and snapshot and the unconfigured route returns 204

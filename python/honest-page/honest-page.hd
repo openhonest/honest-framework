@@ -71,21 +71,26 @@ module honest-page
 
   orchestrator fn build_app : () -> any invokes read_bundle, route_table, assembly, install note "Reads the bundled asset paths and route table, builds the ordered installation plan, installs it, and returns the application."
 
-  boundary_in fn create_app : () -> any invokes build_app note "the composition root: the host imports it and calls it for the app the ASGI server runs"
+  boundary_in fn create_app : (stream_door: any) -> any invokes build_app, mount_alert_stream note "the composition root: the host imports it and calls it for the app the ASGI server runs"
 
   # The SSE extension hook (spec §4.5): a custom module registers its own source against one declared
   # surface. honest-page names no custom module; the registering module names this door in its own
   # declaration, so the page contract stays fixed as modules are added.
   fn surface_slot : (surface_id: str) -> str | NOTHING note "resolves a surface id against PageSurfaces; nothing when the id is not a declared surface"
 
-  boundary_out fn register_source : (slot: str, event_type: str, source: any) -> any side_effect writes "HTTP:given" note "Records the source and its event type against the supplied slot in the alert stream's registration table. Returns the registration."
+  boundary_out fn register_source : (surface_id: str, slot: str, event_type: str, source: any) -> any side_effect writes "HTTP:given" note "Records the surface ID, slot, event type and source in the alert stream's registration table. Returns the registration."
 
   orchestrator fn attach : (surface_id: str, event_type: str, source: any) -> any invokes surface_slot, register_source note "Resolves the supplied surface identifier to its slot and passes the result, event type, and source to register_source. Returns the registration."
 
   boundary_in fn attach_stream : (surface_id: str, event_type: str, source: any) -> any invokes attach note "the hook: a module registers its own SSE source against one declared surface"
 
+  boundary_in fn alert_stream : (request: any) -> any awaited invokes deliver_alert_stream side_effect reads "HTTP:given" note "Delegates the incoming request and the registration snapshot to the configured Alerts stream door. Without a configured door returns 204 and starts no sources."
+  orchestrator fn deliver_alert_stream : (request: any, door: any) -> any awaited note "Returns a 204 when no Alerts door is configured or awaits the configured door with a snapshot of the registered sources."
+  boundary_out fn mount_alert_stream : (app: any, stream_door: any) -> any side_effect writes "HTTP:given" note "Mounts the stream endpoint on the Page app and binds its optional Alerts doorway."
+
   route "GET /" -> index
   route "GET /search" -> search
+  route "GET /api/alerts/stream" -> alert_stream
 
   entry "call:create_app" -> create_app
   entry "call:attach_stream" -> attach_stream
