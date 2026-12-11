@@ -11,6 +11,8 @@ helpers build view sections and Markdown without reaching outside the given inpu
 """
 
 import contextlib
+import os
+import stat
 import sys
 
 import honest_design
@@ -271,17 +273,16 @@ def _dispatches_section(module, diagram):
 
 
 # inherits: hd=python/honest-render/honest-render.hd::_chains_section -> feature=specs/features/honest-render.feature::_chains_section keeps separate directed edges in diagram order -> test=python/honest-render/conformance/laws_chains_section_directed_edges.py::probe_chains_section_directed_edges
-# inherits: hd=python/honest-render/honest-render.hd::_chains_section -> feature=specs/features/honest-render.feature::_chains_section shows a standalone link and does not infer missing edges -> test=python/honest-render/conformance/laws_chains_section_missing_edges.py::probe_chains_section_missing_edges
+# inherits: hd=python/honest-render/honest-render.hd::_chains_section -> feature=specs/features/honest-render.feature::_chains_section shows declared link labels and does not infer missing edges -> test=python/honest-render/conformance/laws_chains_section_missing_edges.py::probe_chains_section_missing_edges
 # hd: _chains_section
 def _chains_section(module, diagram):
-    """Keep each declared chain's directed diagram pairs in supplied order."""
+    """Display supplied directed pairs or the declared link labels in order."""
     lines = []
     for chain in module["chains"]:
         name = chain["name"]
         edges = filter(lambda edge: edge["chain"] == name, diagram["edges"])
         pairs = [f"{edge['src']} -> {edge['dst']}" for edge in edges]
-        links = chain["links"]
-        visible = pairs or _pick(len(links) == 1, lambda: links, lambda: [])
+        visible = pairs or chain["links"]
         lines.append(_pick(bool(visible), lambda: f"{name}: {', '.join(visible)}", lambda: name))
     return {"heading": "Chains", "kind": "chains", "lines": lines, "rows": []}
 
@@ -362,7 +363,7 @@ def build_view(module, diagram):
 _render_prose = lambda section: "\n\n".join([f"## {section['heading']}"] + section["lines"])
 
 # One pipe-delimited Markdown row, and the header divider under it.
-_header_line = lambda cells: "| " + " | ".join(cells) + " |"
+_header_line = lambda cells: "| " + " | ".join(cell.replace("\\", "\\\\").replace("|", "\\|") for cell in cells) + " |"
 _divider_line = lambda header: "| " + " | ".join("---" for _ in header) + " |"
 
 # The table lines for a rows list: header, divider, then each data row; an empty rows list yields no
@@ -434,11 +435,37 @@ def render_markdown(view):
 # The destination path resolved for the write: a real file path to open, or the process stdout stream
 # when the OutputTarget chose NOTHING. A two-row table on whether path is NOTHING selects the stream, so
 # the boundary opens one target and writes once, with no if and no second I/O site (P01, P12).
-_write_target = lambda path: _pick(
-    path is None,
+_write_target = lambda output: _pick(
+    output["path"] is None,
     lambda: contextlib.nullcontext(sys.stdout),
-    lambda: open(path, "w", encoding="utf-8"),
+    lambda: open(
+        output["path"], "w", encoding="utf-8",
+        opener=_pick(
+            "source_path" in output,
+            lambda: lambda path, flags: _open_render_destination(output["source_path"], path, flags),
+            lambda: None,
+        ),
+    ),
 )
+
+
+# inherits: hd=python/honest-render/honest-render.hd::_open_render_destination -> feature=specs/features/honest-render.feature::_open_render_destination compares file identity before truncating a destination -> test=python/honest-render/conformance/laws_render_file_source_destination.py::probe_render_file_source_destination
+# hd: _open_render_destination
+def _open_render_destination(source_path, path, flags):
+    source = os.stat(source_path)
+    descriptor = os.open(path, flags & ~os.O_TRUNC)
+    try:
+        destination = os.fstat(descriptor)
+        match os.path.samestat(source, destination):
+            case True:
+                raise OSError("the destination is the input declaration")
+        match stat.S_ISREG(destination.st_mode):
+            case True:
+                os.ftruncate(descriptor, 0)
+        return descriptor
+    except OSError:
+        os.close(descriptor)
+        raise
 
 
 # inherits: hd=python/honest-render/honest-render.hd::write_document -> feature=specs/features/honest-render.feature::write_document -> test=python/honest-render/conformance/laws_write_document.py::probe_write_document
@@ -451,7 +478,7 @@ def write_document(document, output):
     the with-scope (stdout stays open via nullcontext), and the OS error is caught here and reported as
     data, never a raise."""
     try:
-        with _write_target(output["path"]) as handle:
+        with _write_target(output) as handle:
             handle.write(document)
         return {"ok": True, "detail": ""}
     except OSError as exc:
@@ -494,7 +521,8 @@ def render_declaration(request):
         # it, and return the document or the write_failed Fault.
         diagram = draw_diagram(module)
         document = render_markdown(build_view(module, diagram))
-        return _after_write(document, write_document(document, request["output"]))
+        output = {**request["output"], "source_path": request["hd_path"]}
+        return _after_write(document, write_document(document, output))
 
     # inherits: hd=python/honest-render/honest-render.hd::_after_read_ir -> feature=specs/features/honest-render.feature::_after_read_ir preserves a Fault from the IR reader -> test=python/honest-render/conformance/laws_render_declaration.py::_law_render_declaration_passes_through_read_hd_fault_unchanged
     # hd: _after_read_ir
