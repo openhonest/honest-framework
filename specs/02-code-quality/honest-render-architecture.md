@@ -48,7 +48,7 @@ honest-design needs one added line to be reached this way: an `entry "import hon
 
 ### 1.4 Reference implementation
 
-The reference implementation is `python/honest-render/`. honest-render is a separate package from honest-design; it is not a subpackage and it does not reach into honest-design's internals. It depends on honest-design's published read path (`read_hd` and the `Module` intermediate representation) and on nothing else of honest-design's. When this document and the implementation disagree, this document is correct.
+The reference implementation is `python/honest-render/`. honest-render is a separate package from honest-design; it is not a subpackage and it does not reach into honest-design's internals. Its only dependency on honest-design is through two published functions. `read_hd` produces the `Module` intermediate representation, and `render(module)` produces the `Diagram`. When this document and the implementation disagree, this document is correct.
 
 ---
 
