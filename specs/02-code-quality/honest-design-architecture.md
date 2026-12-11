@@ -348,7 +348,7 @@ The renderer is the *static* half only. It draws a given `.hd`; it does not let 
 
 ### 9.1 The tree-sitter `.hd` grammar
 
-honest-parse owns every grammar the framework parses, so the `.hd` grammar is built and validated there as `tree-sitter-honest-hd` and added as one row to `_LANGUAGES`, following the framework's tree-sitter grammar-build recipe (the same path that produced `tree-sitter-honest-jinja`). Until that grammar exists, honest-design cannot read `.hd`; building it is the first concrete step of this module.
+honest-parse owns every grammar the framework parses, so the `.hd` grammar is built and validated there as `tree-sitter-honest-hd` and added to honest-parse’s grammar table, following the framework's tree-sitter grammar-build recipe (the same path that produced `tree-sitter-honest-jinja`). Until that grammar exists, honest-design cannot read `.hd`; building it is the first concrete step of this module.
 
 ### 9.2 The seed
 
