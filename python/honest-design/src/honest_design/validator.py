@@ -316,6 +316,20 @@ BOUNDARY_ROLES = frozenset({"boundary_in", "boundary_out"})
 PURE_ROLES = frozenset({"fn", "edge"})
 
 
+# hd: _raises_outside_boundary
+def _raises_outside_boundary(module):
+    """Name each raises clause declared outside an input or output boundary."""
+    return [
+        fault(
+            "raises_outside_boundary",
+            f"Function '{f['name']}' declares raises outside an input or output boundary",
+            "client",
+            {"function": f["name"], "role": f["role"]},
+        )
+        for f in filter(lambda f: f["raises"] and f["role"] not in BOUNDARY_ROLES, module["functions"])
+    ]
+
+
 def _fault_swallowed(module):
     """A fault bubbles up through returns: as the return value of each function, back through
     its callers, out to the boundary. Never a log line, never a flag on something shared. So if a
@@ -784,6 +798,7 @@ _CHECKS = (
     _impure_pure_functions,
     _edge_role_withdrawn,
     _held_not_read,
+    _raises_outside_boundary,
     _fault_swallowed,
     _fault_shape,
     _reserved_field,

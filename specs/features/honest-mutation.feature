@@ -3749,13 +3749,20 @@ Feature: honest-mutation, the mutation gate harness
   Scenario: expire_suite raises the worker alarm when SIGALRM arrives
     Given the worker registered its suite handler for SIGALRM
     When the suite exceeds its alarm
-    Then expire_suite raises the worker alarm and run_suite records alarm
+    Then expire_suite raises the worker alarm directly and run_suite records alarm
+    And a different signal returns without raising
 
-  # hd: python/honest-mutation/honest-mutation.hd::raise_suite_alarm
-  Scenario: raise_suite_alarm interrupts the suite with its own alarm
-    Given the suite's worker alarm has fired
-    When the signal handler calls raise_suite_alarm
-    Then the suite stops and run_suite records alarm
+  # hd: python/honest-mutation/honest-mutation.hd::suite_alarm_requested
+  Scenario: suite_alarm_requested classifies the delivered signal
+    Given the delivered signal number
+    When the worker alarm handler calls suite_alarm_requested
+    Then it returns whether the signal is the configured suite alarm
+
+  # hd: python/honest-mutation/honest-mutation.hd::matches_suite_signal
+  Scenario: matches_suite_signal identifies the configured alarm
+    Given a delivered and a configured signal number
+    When matches_suite_signal compares them
+    Then it returns whether the numbers match
 
   Scenario: run_suite distinguishes the Honest Test cleanup marker from ordinary suite errors
     Then Honest Test exit 86 yields an undecided harness fault

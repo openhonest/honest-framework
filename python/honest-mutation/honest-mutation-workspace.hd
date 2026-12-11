@@ -29,7 +29,7 @@ module honest-mutation-workspace
 
   boundary_in fn build_tree : (root: str, files: dict<str, str>) -> NOTHING invokes make_workspace raises "workspace.refused" note "The probes' call to make a workspace. It hands root and files to make_workspace and adds nothing: no check, no default, and no change to the answer or to a refusal."
 
-  orchestrator fn make_workspace : (root: str, files: dict<str, str>) -> NOTHING invokes read_sources_of_package, pin_of, write_workspace raises "workspace.refused" note "A new workspace at root. Refuses a root that is not a directory of the user inside the system temporary directory, or that already holds a workspace."
+  orchestrator fn make_workspace : (root: str, files: dict<str, str>) -> NOTHING invokes read_sources_of_package, pin_of, write_workspace note "A new workspace at root. Refuses a root that is not a directory of the user inside the system temporary directory, or that already holds a workspace."
 
   reader fn read_sources_of_package : () -> dict<str, str> side_effect reads "file:package" note "The text of every .py file of the package under test."
 

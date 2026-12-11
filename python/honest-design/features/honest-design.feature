@@ -884,3 +884,8 @@ Feature: honest-design — reading, checking, drawing and tracing .hd itself
     Given bare, empty, and named world sides
     When _required_side_names checks the side effects
     Then every HTTP or database side with no resource name is reported
+
+  Scenario: _raises_outside_boundary refuses non-boundary raises clauses
+    Given input and output boundaries and interior functions with raises clauses
+    When _raises_outside_boundary checks the roles
+    Then only clauses outside input and output boundaries are reported
