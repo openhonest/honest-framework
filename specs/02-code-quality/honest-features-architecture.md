@@ -41,15 +41,11 @@ honest-features eliminates all of these problems:
 
 Flags are declared as a plain dict. The vocabulary is the complete, enumerable set of flags the application recognizes. It is declared once, in one place, at module scope.
 
-```python
-# features.py
-
-FEATURES: dict[str, dict] = {
-    "new_checkout":  {"states": {"on", "off"},           "initial_value": "off"},
-    "dark_mode":     {"states": {"on", "off"},           "initial_value": "off"},
-    "pricing":       {"states": {"a", "b", "control"},   "initial_value": "control"},
-}
-```
+| Flag | States | Initial value |
+| --- | --- | --- |
+| `new_checkout` | on, off | off |
+| `dark_mode` | on, off | off |
+| `pricing` | a, b, control | control |
 
 ### 2.1 Vocabulary Rules
 
@@ -74,19 +70,7 @@ The `states` set of each flag is a Set recognizer in the honest-type sense: fini
 
 Flag state is ephemeral, and it is a **value**, not module state — the single mutator is the toggle endpoint (the "dynamic config" kind in honest-state's taxonomy). `initial_state` builds it from each flag's declared `initial_value`; the application's startup holds it and the toggle boundary updates it. Threading the state as a value is what keeps `feature_state` a pure lookup and lets honest-features pass its own gate (no hidden module mutable state, the auth/registry pattern).
 
-```python
-def initial_state(features: dict) -> dict:
-    """The flag state at startup: each flag at its declared initial_value. Pure, no I/O."""
-    return {flag: spec["initial_value"] for flag, spec in features.items()}
-
-def feature_state(state: dict, flag: str) -> str:
-    """The current state of a flag, read from the state value. Pure.
-
-    A flag not declared in FEATURES is a programming error caught statically by HF001 (§7), so a
-    flag that reaches here is always present.
-    """
-    return state[flag]
-```
+`initial_state(features)` is the pure mapping from each declared name to its startup value. `feature_state(state, flag)` is the supplied state's value at that declared name. An unknown flag is an error, never a fallback.
 
 `feature_state` is a pure lookup over the state value it is handed. No I/O. No side effects. No module global. It is the only interface downstream code uses to read flag state.
 
@@ -104,25 +88,7 @@ There is no persistence: a fresh `initial_state(features)` is always the declare
 
 Downstream code never calls `if/else` on flag state. It uses a handler table: a dict mapping each possible flag state to a handler function. `feature_state()` returns the current state; the handler table dispatches to the correct handler. This is the dict-dispatch pattern from Honest Code applied to feature branching.
 
-```python
-# checkout.py
-
-from features import feature_state
-
-def _new_checkout_handler(manifest: dict) -> dict:
-    ...
-
-def _legacy_checkout_handler(manifest: dict) -> dict:
-    ...
-
-CHECKOUT_HANDLERS: dict[str, Callable] = {
-    "on":  _new_checkout_handler,
-    "off": _legacy_checkout_handler,
-}
-
-def handle_checkout(state: dict, manifest: dict) -> dict:
-    return CHECKOUT_HANDLERS[feature_state(state, "new_checkout")](manifest)
-```
+An on/off checkout flag selects the declared new handler for on and the declared legacy handler for off. Either handler receives the same manifest contract.
 
 ### 4.1 Handler Table Rules
 
@@ -134,16 +100,7 @@ def handle_checkout(state: dict, manifest: dict) -> dict:
 
 Multi-state flags (A/B/control, tier pricing, etc.) require no special treatment. The handler table simply has more entries.
 
-```python
-PRICING_HANDLERS: dict[str, Callable] = {
-    "a":       pricing_handler_a,
-    "b":       pricing_handler_b,
-    "control": pricing_handler_control,
-}
-
-def handle_pricing(state: dict, manifest: dict) -> dict:
-    return PRICING_HANDLERS[feature_state(state, "pricing")](manifest)
-```
+A pricing table has separate entries for a, b, and control. The current state selects the corresponding handler.
 
 ---
 
@@ -191,109 +148,40 @@ A bearer token proves identity but not intent. An intercepted request carrying a
 
 **Signature construction (caller):**
 
-```python
-import hmac, hashlib, time
-
-def build_signature(secret: bytes, flag: str, state: str, timestamp: int) -> str:
-    message = f"{flag}:{state}:{timestamp}".encode()
-    return hmac.new(secret, message, hashlib.sha256).hexdigest()
-```
+The signature is the hexadecimal HMAC-SHA256 digest of the UTF-8 bytes of the flag, state, and decimal integer timestamp joined by literal colons.
 
 **Signature verification (server):**
 
-```python
-import hmac, hashlib
+Verification accepts only a timestamp whose absolute difference from the supplied clock reading is at most the supplied window, and a signature that matches the expected digest in constant time.
 
-def verify_signature(
-    secret: bytes,
-    flag: str,
-    state: str,
-    timestamp: int,
-    signature: str,
-    now: int,
-    window: int,
-) -> bool:
-    if abs(now - timestamp) > window:
-        return False
-    message = f"{flag}:{state}:{timestamp}".encode()
-    expected = hmac.new(secret, message, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature)
-```
+`now` is passed in — reading the clock is I/O and belongs at the boundary, so `verify_signature` stays a pure function the tests can drive at any instant. `window` is passed in for the same reason it is required rather than defaulted: a replay tolerance is a security decision, and a default would let a caller accept a 60-second window it never chose while hiding whether it chose or forgot (HC-P015). The boundary resolves it from config, commonly to 60 seconds, and passes it explicitly. Digest comparison is constant time.
 
-`now` is passed in — reading the clock is I/O and belongs at the boundary, so `verify_signature` stays a pure function the tests can drive at any instant. `window` is passed in for the same reason it is required rather than defaulted: a replay tolerance is a security decision, and a default would let a caller accept a 60-second window it never chose while hiding whether it chose or forgot (HC-P015). The boundary resolves it from config, commonly to 60 seconds, and passes it explicitly. `hmac.compare_digest` is required: string equality comparison is vulnerable to timing attacks.
+honest-features ships these as **pure functions over the state value** — `initial_state`, `feature_state`, `validate_toggle` (the flag and state conditions), `apply_toggle`, `build_signature`, and `verify_signature`. The HTTP route below is an integration boundary: it holds the state value, reads the clock and the request, calls the pure functions, and emits the change event.
 
-honest-features ships these as **pure functions over the state value** — `initial_state`, `feature_state`, `validate_toggle` (the flag and state conditions), `apply_toggle`, `build_signature`, and `verify_signature`. The HTTP route below is an integration boundary: it holds the state value, reads the clock and the request, calls the pure functions, and emits the change event. (The FastAPI / pytest / A-B examples in this spec are illustrative integration; they thread the state value rather than a module global.)
+### 5.3 Toggle Boundary
 
-### 5.3 FastAPI Implementation
+The route is the integration boundary. It holds the threaded state value on the application (initialized once at startup with `initial_state(FEATURES)`), reads the clock and the request, calls the pure functions, and is the single mutator of the held value. It checks the raw timestamp before signature verification. The boundary preserves the raw timestamp type and gives missing and malformed timestamps the same response. The application loads `feature_toggle_window` from its replay-window configuration at startup.
 
-The route is the integration boundary. It holds the threaded state value on the application (initialized once at startup with `initial_state(FEATURES)`), reads the clock and the request, calls the pure functions, and is the single mutator of the held value. It checks the raw timestamp before signature verification. The request model leaves the value uncoerced and represents an omitted timestamp as `None` so the route can return the same 400 for missing or malformed input. The application loads `feature_toggle_window` from its replay-window configuration at startup.
+| Request observation, in precedence order | Boundary response |
+| --- | --- |
+| Timestamp absent or other than an uncoerced integer, including Boolean, text, or fractional number | 400, `Timestamp must be an integer`. |
+| Unknown flag or invalid state | 400 with the validation Fault's message. |
+| Invalid signature or timestamp outside the configured window | 403, `Invalid or expired signature`. |
+| Valid toggle | 200 with the flag, new state, and prior state (§5.1). The boundary replaces the held value once and emits the change event synchronously (§8.1). |
 
-```python
-# routes/features.py
-
-import time
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
-from features import FEATURES, load_secret
-from honest_features import validate_toggle, verify_signature, apply_toggle, changed_event
-from honest_observe import emit
-
-router = APIRouter()
-
-class FeatureToggleRequest(BaseModel):
-    flag:      str
-    state:     str
-    timestamp: object = None
-    signature: str
-
-@router.post("/hf/features/set")
-def set_feature(req: FeatureToggleRequest, request: Request) -> dict:
-    if type(req.timestamp) is not int:
-        raise HTTPException(400, "Timestamp must be an integer")
-    checked = validate_toggle(FEATURES, req.flag, req.state)
-    if "err" in checked:
-        raise HTTPException(400, checked["err"]["message"])
-    if not verify_signature(
-        load_secret(), req.flag, req.state, req.timestamp, req.signature,
-        now=int(time.time()), window=request.app.state.feature_toggle_window,
-    ):
-        raise HTTPException(403, "Invalid or expired signature")
-    change = apply_toggle(request.app.state.features, req.flag, req.state)
-    request.app.state.features = change["state"]   # the single mutator of the held value
-    emit(changed_event(req.flag, change["previous"], req.state, req.timestamp, request.client.host))
-    return {"flag": req.flag, "state": req.state, "previous": change["previous"]}
-```
+A refusal leaves the held value intact and emits no change event.
 
 ### 5.4 Secret Loading
 
 The HMAC secret is loaded from a configuration record at startup. It is never read from an environment variable and never hardcoded.
 
-```python
-def load_secret() -> bytes:
-    # Load from honest-persist configuration record
-    return config_record("honest_features_hmac_secret").encode()
-```
+The host supplies the configuration record named `honest_features_hmac_secret` as the shared secret bytes. The pure package never reads it.
 
 ### 5.5 Caller Utility
 
 A CLI utility and importable helper are provided for constructing toggle requests:
 
-```python
-# tools/feature_toggle.py
-
-import hmac, hashlib, time, requests
-
-def toggle(base_url: str, secret: bytes, flag: str, state: str) -> dict:
-    timestamp = int(time.time())
-    message = f"{flag}:{state}:{timestamp}".encode()
-    signature = hmac.new(secret, message, hashlib.sha256).hexdigest()
-    response = requests.post(f"{base_url}/hf/features/set", json={
-        "flag": flag, "state": state,
-        "timestamp": timestamp, "signature": signature,
-    })
-    response.raise_for_status()
-    return response.json()
-```
+The caller utility accepts the endpoint location, shared secret, flag, and desired state. It supplies its current integer timestamp, signs the request, and submits the §5.1 record. It returns the successful response payload and reports unsuccessful HTTP responses.
 
 ---
 
@@ -303,24 +191,11 @@ Because the flag state is a value, tests build it and pass it in. No API calls. 
 
 ### 6.1 State as a Test Input
 
-```python
-from honest_features import initial_state
-from features import FEATURES
-
-def test_new_checkout_on():
-    state = {**initial_state(FEATURES), "new_checkout": "on"}
-    result = handle_checkout(state, manifest)
-    assert result == expected_new
-
-def test_new_checkout_off():
-    state = {**initial_state(FEATURES), "new_checkout": "off"}
-    result = handle_checkout(state, manifest)
-    assert result == expected_legacy
-```
+A checkout test with an on state expects the new-handler result. A separate test with an independently constructed off state expects the legacy-handler result. Both supply the same manifest and compare the actual returned value.
 
 ### 6.2 No Reset Needed
 
-Each test builds its own state value from `initial_state(FEATURES)`, so there is no shared mutable state to reset between cases. The autouse reset fixture a module-global design would require does not exist — the value model removes the need for it.
+Each test builds its own state value from `initial_state(FEATURES)`, so there is no shared mutable state to reset between cases.
 
 ### 6.3 Testing every combination
 
@@ -338,11 +213,7 @@ Every `feature_state(state, "flag_name")` call site must reference a flag name d
 
 honest-check walks the AST, finds all `feature_state(...)` calls, extracts the flag-name argument (the second positional), and verifies it is a key in the `FEATURES` dict in the same module or in the imported `features` module.
 
-**Violation example:**
-
-```python
-feature_state(state, "not_a_real_flag")  # HC-HF001: 'not_a_real_flag' not in FEATURES
-```
+For example, an application that has no flag named `not_a_real_flag` receives HC-HF001 at a state lookup naming that flag.
 
 ### Rule HF002: Missing Handler Table Entry
 
@@ -360,7 +231,7 @@ honest-features builds two event payload types. The application emits them throu
 
 Emitted synchronously by the toggle endpoint after a successful state change.
 
-```python
+```json
 {
     "event_type":    "hf.features.changed",
     "flag":          "new_checkout",
@@ -377,7 +248,7 @@ The application’s request boundary or orchestrator reads the request ID and ca
 
 Neither `feature_state` nor `evaluated_event` reads request context or performs I/O.
 
-```python
+```json
 {
     "event_type":  "hf.features.evaluated",
     "flag":        "new_checkout",
@@ -410,11 +281,7 @@ None of these belong in honest-features. All three are middleware concerns.
 
 An A/B flag is a standard honest-features multi-state flag:
 
-```python
-FEATURES = {
-    "checkout_flow": {"states": {"a", "b", "control"}, "initial_value": "control"},
-}
-```
+A checkout experiment can declare a, b, and control, with control as its initial value.
 
 No special A/B vocabulary is needed. The states are the variants.
 
@@ -422,67 +289,13 @@ No special A/B vocabulary is needed. The states are the variants.
 
 The middleware intercepts each request, extracts a stable identity (user ID, session ID, or anonymous token), and deterministically assigns a variant using consistent hashing. The same identity always receives the same variant for the duration of the experiment.
 
-```python
-# middleware/ab.py
-
-import hashlib
-from features import FEATURES
-
-def assign_variant(flag: str, identity: str) -> str:
-    """Deterministically assign a variant for this identity.
-
-    Uses consistent hashing: same identity always returns same variant.
-    Does not call the toggle API. Sets state in request context only.
-    """
-    states = sorted(FEATURES[flag]["states"])  # sort for determinism
-    digest = int(hashlib.sha256(f"{flag}:{identity}".encode()).hexdigest(), 16)
-    return states[digest % len(states)]
-
-
-class ABMiddleware:
-    """FastAPI middleware for A/B variant assignment.
-
-    Assigns variants for declared A/B flags before the request handler runs.
-    Stores assignments in request state for use by feature_state().
-    """
-
-    def __init__(self, app, ab_flags: set[str]):
-        self.app = app
-        self.ab_flags = ab_flags  # flags managed by A/B, not by toggle API
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
-            identity = extract_identity(scope)  # user_id, session_id, or anon token
-            for flag in self.ab_flags:
-                variant = assign_variant(flag, identity)
-                # Store in request-scoped state, not in the held flag value
-                scope.setdefault("ab_assignments", {})[flag] = variant
-        await self.app(scope, receive, send)
-```
+Variant assignment applies to HTTP requests before the handler. The host declares the experiment flags it manages and supplies a stable identity from a user, session, or anonymous token. For a flag and identity, the variant is determined by the unsigned SHA-256 digest of their colon-separated UTF-8 representation, modulo the state count, in the flag's sorted state list. Fixed inputs and vocabulary produce a stable variant. Assignment does not invoke the toggle endpoint.
 
 ### 9.4 Request-Scoped State
 
 A/B variant assignment must not mutate the held flag value. The held value is process-level; variant assignment is request-level. The middleware stores assignments in request scope. A request-aware wrapper reads from request scope first, falling back to a `feature_state` lookup on the held value:
 
-```python
-# middleware/ab.py (continued)
-
-from contextvars import ContextVar
-from honest_features import feature_state
-
-_request_assignments: ContextVar[dict] = ContextVar("ab_assignments", default={})
-
-def feature_state_for_request(state: dict, flag: str) -> str:
-    """Return the variant for this flag in the current request context.
-
-    If this flag has an A/B assignment for the current request, return it.
-    Otherwise fall back to a feature_state lookup on the held value.
-    """
-    assignments = _request_assignments.get()
-    if flag in assignments:
-        return assignments[flag]
-    return feature_state(state, flag)
-```
+Request-aware lookup takes the request's assignment record as explicit input. A present assignment supplies that flag's value. An absent assignment uses `feature_state` on the process-held state. Assignments are isolated to the current request.
 
 Request handlers use `feature_state_for_request()` instead of `feature_state()` when A/B middleware is active. Handler tables are unchanged.
 
@@ -490,7 +303,7 @@ Request handlers use `feature_state_for_request()` instead of `feature_state()` 
 
 `hf.features.evaluated` already emits flag name, state, and request_id for every evaluation. The A/B middleware adds the identity and assignment to the event:
 
-```python
+```json
 {
     "event_type":   "hf.features.evaluated",
     "flag":         "checkout_flow",
@@ -505,22 +318,7 @@ Outcome events (conversion, error, duration) are emitted by the application and 
 
 **Example query:** conversion rate by variant for `checkout_flow`:
 
-```sql
-SELECT
-    e.state                          AS variant,
-    COUNT(DISTINCT o.request_id)     AS conversions,
-    COUNT(DISTINCT e.request_id)     AS exposures,
-    ROUND(COUNT(DISTINCT o.request_id) * 100.0
-          / COUNT(DISTINCT e.request_id), 2) AS conversion_rate_pct
-FROM   hf_events e
-LEFT JOIN hf_events o
-    ON  o.request_id  = e.request_id
-    AND o.event_type  = 'checkout.completed'
-WHERE  e.event_type  = 'hf.features.evaluated'
-AND    e.flag        = 'checkout_flow'
-AND    e.ab_assigned = true
-GROUP  BY e.state;
-```
+For a conversion measurement, count distinct exposed request IDs per variant for the experiment flag with `ab_assigned: true`. Conversions are the distinct exposed IDs with a matching outcome event of the selected type, such as `checkout.completed`. Keep exposures that have no outcome in the denominator. The conversion percentage is one hundred times conversions divided by exposures; the illustrated report rounds to two decimal places. Query the published Observe read surface.
 
 Statistical significance is computed outside the framework against the query results. The framework provides the data. Analysis is the operator's concern.
 
@@ -528,19 +326,19 @@ Statistical significance is computed outside the framework against the query res
 
 | Phase | Action |
 |---|---|
-| **Start** | Register flag in `FEATURES`. Add flag to `ABMiddleware` `ab_flags` set. Deploy. |
+| **Start** | Register flag in `FEATURES`. Add the flag to the declared experiment set. Deploy. |
 | **Running** | Middleware assigns variants. honest-observe accumulates evaluation and outcome events. |
 | **Decision** | Query event log. Compute significance. Choose winning variant. |
-| **Conclude** | Remove flag from `ab_flags`. Call toggle API to set global state to winning variant. Remove losing handler from handler table in next release. |
+| **Conclude** | Remove the flag from the declared experiment set. Call toggle API to set global state to winning variant. Remove losing handler from handler table in next release. |
 
-The flag does not need to be removed immediately on conclusion. Setting global state to the winning variant via the toggle API stops variant assignment and routes all traffic to the winner while the losing code path is cleaned up in the next release.
+The flag does not need to be removed immediately on conclusion. Removing the experiment assignment and setting the held state to the winner through the toggle API routes all traffic to the winner while the losing code path is cleaned up in the next release.
 
 ### 9.7 Integration Summary
 
 A/B testing requires no changes to honest-features. It requires:
 
 - A multi-state flag in `FEATURES` (standard)
-- `ABMiddleware` installed in the application's request pipeline
+- A declared request boundary that supplies experiment assignments
 - `feature_state_for_request()` used in place of `feature_state()` in request handlers
 - `ab_assigned: true` added to `hf.features.evaluated` events by the middleware
 - A query against the honest-observe event log for measurement
@@ -566,7 +364,7 @@ A conformant implementation satisfies all of the following:
 - `FEATURES` is declared at module scope as a plain dict with `states` (set) and `initial_value` (str) per entry
 - The flag state is a value built by `initial_state(FEATURES)` with no I/O and held by the application — never a module global
 - `feature_state(state, flag)` raises `KeyError` for undeclared flag names — not a silent default
-- The toggle endpoint verifies HMAC signature using `hmac.compare_digest` — not string equality
+- The toggle endpoint verifies HMAC signature with constant-time digest comparison
 - The toggle endpoint enforces a timestamp replay window
 - No call site uses `if/else` conditional on flag state — all dispatch is via handler tables
 - No flag state is read from environment variables
