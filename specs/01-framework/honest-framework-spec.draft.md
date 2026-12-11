@@ -617,87 +617,15 @@ app_routes = routes(
 
 ### honest.intake: Request Binding
 
-ASGI middleware that classifies and binds request parameters before they reach handler functions.
-
-```python
-from honest.intake import intake
-
-# As FastAPI middleware
-app = FastAPI()
-
-@app.middleware("http")
-async def type_magic(request: Request, call_next):
-    manifest = intake(
-        tokens=extract_tokens(request),
-        vocab=app_vocab,
-        bind=app_binding,
-        context=app_context,
-    )
-    if manifest.rejections:
-        return JSONResponse(status_code=400, content={
-            "rejected": manifest.rejections,
-        })
-    request.state.manifest = manifest
-    return await call_next(request)
-```
+The Python HTTP adapter binds request tokens against the application’s declared vocabulary, binding and context before the handler runs. If classification rejects any tokens, the adapter returns HTTP 400 with the rejection data. Otherwise it supplies the typed manifest to the handler. See the [Page intake contract](../03-application-production/honest-page-architecture.md#103-intake-middleware-and-_state).
 
 ### honest.persist: Pure Functional SQL
 
-```python
-from honest.persist import table, query, migrate, pool
-
-# Schema declaration (Pydantic for structure, honest-type for validation)
-@table
-class User(TypedDict):
-    id: str
-    email: str
-    workspace_id: str
-    tier: str
-
-# Pure query functions
-async def find_user(conn, user_id: str) -> User | None:
-    return await query(conn, "SELECT * FROM users WHERE id = $1", [user_id])
-
-# State-diffing migrations
-async def migrate_db(conn):
-    await migrate(conn, desired=[User, Workspace, Card])
-    # Computes DDL by diffing desired schema vs actual database state
-
-# Connection pool (no global state)
-async with pool(config) as conn:
-    user = await find_user(conn, manifest["id"])
-```
+Persist uses declared schemas and typed values. Query construction is pure. Execution takes place at the I/O boundary with an explicitly supplied connection or pool. SQL parameters carry values independently of the statement text. Migration compares the declared schema with the observed database state and produces the corresponding DDL. See the [Persist architecture](../02-code-quality/honest-persist-architecture.md).
 
 ### honest.fault: Error Flow
 
-Rejections and errors flow through chains as data, not exceptions. Exceptions only happen at the HTTP boundary.
-
-A fault carries five fields, all of them always present: `code`, `message`, `category`, `results`, and `detail`. The message names the facts in a sentence a person reads; `detail` carries those same facts as data a caller or a test can read. There are no optional fields and no implicit defaults. The authoritative schema is in `../02-code-quality/honest-type-architecture.md` section 13.2.
-
-```python
-from honest.fault import fault, catch_at_boundary
-
-# Inside a chain, faults are data. A fault bubbles up by return, caller to caller,
-# out to the boundary. Every field is passed; nothing defaults.
-def validate_email(manifest: dict) -> dict | fault:
-    if "@" not in manifest.get("email", ""):
-        return fault(
-            "invalid_email",
-            f"Bad email: {manifest.get('email')}",
-            "client",
-            [],
-            {"email": manifest.get("email")},
-        )
-    return manifest
-
-# At the HTTP boundary, faults become responses
-@catch_at_boundary
-async def create_user_handler(request: Request):
-    result = pipeline(request.state.manifest)
-    # If result is a fault, catch_at_boundary returns 400/422
-    # If result is data, it proceeds normally
-    return result
-```
+Faults propagate as returned data through a chain. A fault has the canonical `fault` discriminator and the required fields `code`, `message`, `category`, `results`, and `detail`. The human-readable message and structured detail describe the same facts. Each field is explicit. At the HTTP boundary the adapter maps fault data to the applicable error response, including HTTP 400 or 422 for client faults where appropriate. Successful data proceeds normally. See [Type §13.2](../02-code-quality/honest-type-architecture.md).
 
 ### honest.chain: Function Composition
 
@@ -770,20 +698,7 @@ An `h*-` attribute value is a declared string the developer wrote. The bootloade
 <span hf="currency USD 2">1299.99</span>
 ```
 
-The bootloader passes `"currency USD 2"` through honest-type:
-```javascript
-import { classify } from 'honest-type'
-
-const manifest = classify(
-  ['currency', 'USD', '2'],
-  formatVocab,
-  formatBinding,
-  formatContext
-)
-// { format: 'currency', currency: 'USD', decimals: 2 }
-```
-
-The module receives a typed manifest, not raw strings. The DOM attribute is the boundary. honest-type is the chokepoint.
+Both declarations resolve to equivalent format configuration. The bootloader passes the owning module the resolved configuration, including decimal precision as an integer. The declared HTML attribute is the client input boundary. See the [Boot architecture](../03-application-production/honest-boot-architecture.md).
 
 ### honest.observe: DOM State (from domx)
 
@@ -826,18 +741,7 @@ function FilterPanel() {
 
 ### Bootloader Architecture
 
-```javascript
-// honest.boot scans for any h*- prefixed attributes
-// Loads only the modules actually used on the page
-// Single shared MutationObserver via honest.bridge
-
-// On DOMContentLoaded:
-// 1. Scan document for h*- attributes
-// 2. Determine which modules are needed (hf- → honest.format, hd- → honest.drag, etc.)
-// 3. Dynamic import only those modules
-// 4. Initialize with shared observer
-// 5. Watch for new elements (HTMX swaps, dynamic content)
-```
+On document readiness, Boot resolves declared `h*-` attributes against the local vocabulary and loads only the modules required by the page from its module registry. It supplies each owner with its resolved configuration. Boot subscribes once to the shared observer supplied by honest-DOM, rescans swapped or inserted content and carries forward loaded module handles. See the [Boot architecture](../03-application-production/honest-boot-architecture.md).
 
 ---
 
@@ -847,93 +751,15 @@ A gem that bolts honest-type onto Rails via Rack middleware and ActiveSupport co
 
 ### Rack Middleware (The Chokepoint)
 
-```ruby
-# lib/honest/middleware.rb
-module Honest
-  class TypeMagic
-    def initialize(app, vocab:, bind:, context: nil)
-      @app     = app
-      @vocab   = vocab   # { type_name: Set or Proc }
-      @bind    = bind    # { type_name: slot_name }
-      @context = context # { [ctx, type] => slot_name }
-    end
-
-    def call(env)
-      request = Rack::Request.new(env)
-      tokens  = extract_tokens(request)
-      manifest = classify(tokens, @vocab, @bind, @context)
-
-      if manifest[:rejections].any?
-        return [400, { 'Content-Type' => 'application/json' },
-                [manifest[:rejections].to_json]]
-      end
-
-      env['honest.manifest'] = manifest
-      @app.call(env)
-    end
-
-    private
-
-    def classify(tokens, vocab, bind, context)
-      # Identical algorithm to Python and JS implementations
-      # Ruby Sets and lambdas map directly
-    end
-  end
-end
-```
+The Rack adapter classifies request tokens against the configured vocabulary, binding and context before controller execution. Rejected requests receive HTTP 400 with a JSON rejection payload. Accepted requests carry a typed manifest in the request environment. Recognition and binding follow the [Type architecture](../02-code-quality/honest-type-architecture.md).
 
 ### Railtie Integration
 
-```ruby
-# lib/honest/railtie.rb
-module Honest
-  class Railtie < Rails::Railtie
-    initializer 'honest.configure_middleware' do |app|
-      app.middleware.use Honest::TypeMagic,
-        vocab:   Honest.configuration.vocab,
-        bind:    Honest.configuration.bind,
-        context: Honest.configuration.context
-    end
-  end
-end
-```
+Rails integration registers the Rack adapter with the application’s declared vocabulary, binding and context during application setup.
 
 ### Controller Integration
 
-```ruby
-# app/controllers/application_controller.rb
-class ApplicationController < ActionController::Base
-  include Honest::Typed
-
-  # Access the classified manifest instead of raw params
-  def manifest
-    request.env['honest.manifest']
-  end
-end
-
-# app/controllers/cards_controller.rb
-class CardsController < ApplicationController
-  # Vocabulary declared per-controller (composable)
-  honest_vocab(
-    card_type: Set['note', 'reference', 'bookmark'],
-    priority:  Set['low', 'medium', 'high', 'critical'],
-    uuid:      ->(s) { s.match?(/^[0-9a-f-]{36}$/) },
-  )
-
-  honest_bind(
-    card_type: :type,
-    priority:  :priority,
-    uuid:      :id,
-  )
-
-  def create
-    # manifest[:type] is guaranteed to be one of note/reference/bookmark
-    # manifest[:priority] is guaranteed to be one of low/medium/high/critical
-    # No params.require().permit() ceremony
-    Card.create!(manifest.slice(:type, :priority, :title))
-  end
-end
-```
+Controllers read the typed request manifest. Controller-specific vocabularies and bindings compose with application declarations. For example, card type can be constrained to note, reference or bookmark, priority to low, medium, high or critical, and ID to the declared UUID recognizer. Persistence follows the framework’s explicit I/O boundary and the [Persist architecture](../02-code-quality/honest-persist-architecture.md).
 
 ---
 
