@@ -1,0 +1,12 @@
+# Ownership: this declaration owns python/honest-utilities/src/honest_utilities/_law.py.
+module honest-utilities-law
+
+  layer foundation
+
+  note "The pure constructor published by honest_utilities for building the law records consumed by the law runner."
+
+  type Law = foreign "honest-utilities.Law"
+
+  fn law : (identifier: str, statement: str, check: Callable) -> Law note "states one property as data, the pure constructor a sibling module imports to write its own generative conformance (Appendix A). identifier is the law's short name, carried into every violation it raises; statement is its plain-language property; check is the pure predicate it is proven by — a function from one subject's params to a list of violation messages, empty when the property holds and one message per violation otherwise, which never raises and never returns a bare boolean. It returns the Law record of those three fields. It reads no world and returns pure data."
+
+  entry "export honest_utilities" -> law

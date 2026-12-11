@@ -16,6 +16,7 @@ model, never an ok/err envelope.
 import json
 import sys
 from pathlib import Path
+from uuid import UUID
 
 from honest_utilities import (
     coerce_bool,
@@ -36,6 +37,14 @@ _COERCERS = {
 }
 
 
+_FAILURE_EXPECTATIONS = {
+    "int": "a whole number",
+    "bool": "a boolean word",
+    "float": "a number",
+    "UUID": "a UUID",
+}
+
+
 def _is_fault(value):
     """A fault is recognized by its shape: a record carrying a code (section 2.2
     of honest-type). A coerced value never does."""
@@ -46,9 +55,17 @@ def _check_coerce(case):
     spec = case["coerce"]
     got = _COERCERS[spec["type"]](spec["raw"])
     if case["expect"] == "fault":
-        return _is_fault(got), f"expected a fault for {spec['type']} {spec['raw']!r}, got {got!r}"
+        target = spec["type"]
+        expected = _FAILURE_EXPECTATIONS[target]
+        fault = {"is_err": True, "code": "uncoercible_value", "category": "server", "results": [],
+                 "message": f"value does not coerce to {target}; expected {expected}",
+                 "detail": {"target_type": target, "expected": expected}}
+        return got == fault, f"expected {fault!r}, got {got!r}"
     if _is_fault(got):
         return False, f"expected ok for {spec['type']} {spec['raw']!r}, got fault {got!r}"
+    if spec["type"] == "UUID":
+        expected = UUID(spec["raw"])
+        return got == expected, f"got {got!r}, expected {expected!r}"
     if "expect_value" in case:
         return got == case["expect_value"], f"got {got!r}, expected {case['expect_value']!r}"
     return True, ""

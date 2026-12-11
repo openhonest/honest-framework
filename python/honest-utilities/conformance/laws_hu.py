@@ -8,7 +8,7 @@ build_attempt decisions and its asynchronous loop, driven with an injected work,
 decide and stop over a short real cadence. Each probe returns a list of failure
 strings; run() aggregates.
 
-No classes, no mocks. Every check predicate handed to a law is a real pure
+Every check predicate handed to a law is a real pure
 function defined here, used as test input, not a stand-in. Every declaration is a
 real EnvRequest dict. Every function called is the real honest_utilities function,
 and a fault is recognized by its own shape (it carries a "code").
@@ -16,6 +16,10 @@ and a fault is recognized by its own shape (it carries a "code").
 
 import asyncio
 import os
+from unittest.mock import patch
+from uuid import UUID
+
+import honest_utilities
 
 from honest_utilities import (
     NOTHING,
@@ -29,6 +33,40 @@ from honest_utilities import (
     schedule,
     verify_laws,
 )
+
+
+def _probe_public_records():
+    from honest_utilities import NOTHING as absent
+
+    namespace = {}
+    exec("from honest_utilities import *", namespace)
+    fields = {
+        "Law": "identifier statement check",
+        "Subject": "name params",
+        "Violation": "identifier statement subject messages",
+        "LawRun": "passed total violations",
+        "EnvRequest": "name type_name required",
+        "EnvValues": "values",
+        "Fault": "code message category detail",
+        "Cadence": "interval_seconds deadline_seconds",
+        "ScheduleSpec": "key work cadence decide",
+        "ScheduleState": "next_due consecutive_faults attempted last_overran stopping",
+        "Attempt": "consecutive_faults attempted overran",
+        "TickPlan": "kind seconds reason",
+        "Disposition": "kind delay",
+        "RunReport": "key attempted succeeded faulted overran ended_reason in_flight_at_stop",
+    }
+    failures = [
+        f"{name} must require {expected}"
+        for name, expected in fields.items()
+        if getattr(honest_utilities, name).__required_keys__ != frozenset(expected.split())
+    ]
+    if absent is not None or "NOTHING" in namespace or namespace.get("schedule") is not schedule:
+        failures.append("explicit imports must expose NOTHING as None and wildcard imports must expose schedule without NOTHING")
+    expected_targets = {"str", "int", "bool", "float", "UUID", "key"}
+    if honest_utilities.TARGET_TYPES != expected_targets:
+        failures.append(f"TARGET_TYPES must expose exactly {expected_targets!r}")
+    return failures
 
 
 def _is_fault(value):
@@ -163,7 +201,7 @@ def _probe_resolve_env():
             bad.append(f"resolved values wrong: {values}")
 
     opt_absent = resolve_env(_DECLS, {"DB": "d", "SIZE": "1", "FLAG": NOTHING})
-    if _is_fault(opt_absent) or opt_absent.get("values", {}).get("FLAG") != NOTHING:
+    if opt_absent != {"values": {"DB": "d", "SIZE": 1, "FLAG": None}}:
         bad.append(f"an absent optional should resolve to NOTHING: {opt_absent}")
 
     req_absent = resolve_env(_DECLS, {"DB": NOTHING, "SIZE": "1", "FLAG": NOTHING})
@@ -179,10 +217,24 @@ def _probe_resolve_env():
         bad.append(f"the fault should name the uncoercible variable: {uncoercible}")
 
     both = resolve_env(_DECLS, {"DB": NOTHING, "SIZE": "bad", "FLAG": NOTHING})
-    if not _is_fault(both):
-        bad.append(f"several failures should still fault: {both}")
-    elif not ("DB" in both.get("message", "") and "SIZE" in both.get("message", "")):
-        bad.append(f"one fault should name every failing variable together: {both.get('message')!r}")
+    expected = {
+        "is_err": True, "code": "env_unresolved", "category": "server", "results": [],
+        "message": "environment configuration failed for: DB, SIZE",
+        "detail": {"variables": [{"name": "DB", "reason": "missing required variable"},
+                                 {"name": "SIZE", "reason": "value will not coerce"}]},
+    }
+    if both != expected:
+        bad.append(f"one fault should name both failures and their reasons: {both!r}")
+
+    routes = [
+        {"name": "PRICE", "type_name": "float", "required": True},
+        {"name": "USER", "type_name": "UUID", "required": True},
+        {"name": "TOKEN", "type_name": "key", "required": True},
+    ]
+    identity = "12345678-1234-5678-1234-567812345678"
+    routed = resolve_env(routes, {"PRICE": "1.25", "USER": identity, "TOKEN": "key-value"})
+    if routed != {"values": {"PRICE": 1.25, "USER": UUID(identity), "TOKEN": "key-value"}}:
+        bad.append(f"typed environment dispatch returned {routed!r}")
 
     # A present variable whose declared target type is outside the six-word vocabulary can only be a
     # construction bug; the no-match coercer answers a self-describing fault rather than guessing.
@@ -282,7 +334,7 @@ def _probe_plan_tick():
     no clock; now is handed in."""
     bad = []
     fresh = plan_tick(_state(next_due=NOTHING), 100.0)
-    if fresh.get("kind") != "fire":
+    if fresh != {"kind": "fire", "seconds": None, "reason": None}:
         bad.append(f"a fresh state (next_due NOTHING) should fire, got {fresh!r}")
     at_due = plan_tick(_state(next_due=100.0), 100.0)
     if at_due.get("kind") != "fire":
@@ -291,10 +343,10 @@ def _probe_plan_tick():
     if past_due.get("kind") != "fire":
         bad.append(f"now past next_due should fire, got {past_due!r}")
     waiting = plan_tick(_state(next_due=100.0), 90.0)
-    if waiting.get("kind") != "wait" or waiting.get("seconds") != 10.0:
+    if waiting != {"kind": "wait", "seconds": 10.0, "reason": None}:
         bad.append(f"now before next_due should wait the 10.0s gap, got {waiting!r}")
     halting = plan_tick(_state(next_due=0.0, stopping=True), 100.0)
-    if halting.get("kind") != "halt" or halting.get("reason") != "decided_stop":
+    if halting != {"kind": "halt", "seconds": None, "reason": "decided_stop"}:
         bad.append(f"a stopping state should halt with decided_stop even when due, got {halting!r}")
     return bad
 
@@ -317,11 +369,11 @@ def _probe_advance_schedule():
         bad.append(f"continue should not mark the state stopping, got {cont!r}")
 
     retry = advance_schedule(_state(), att, cad, _disposition("retry_after", 4.0), 100.0)
-    if retry.get("next_due") != 104.0:
+    if retry != _state(104.0, consecutive_faults=2, attempted=5, last_overran=True):
         bad.append(f"retry_after should set next_due to now + delay (104.0), got {retry!r}")
 
     halted = advance_schedule(_state(next_due=77.0), att, cad, _disposition("stop"), 100.0)
-    if not halted.get("stopping"):
+    if halted != _state(77.0, consecutive_faults=2, attempted=5, last_overran=True, stopping=True):
         bad.append(f"stop should mark the state stopping, got {halted!r}")
 
     # A disposition kind outside the closed vocabulary can only come from a misbehaving caller decide;
@@ -329,8 +381,8 @@ def _probe_advance_schedule():
     raised = False
     try:
         advance_schedule(_state(), att, cad, _disposition("bogus"), 100.0)
-    except KeyError:
-        raised = True
+    except KeyError as error:
+        raised = error.args == ("disposition kind 'bogus' matched no branch; accepted kinds are ['continue', 'retry_after', 'stop']",)
     if not raised:
         bad.append("advance_schedule should halt loudly on a disposition kind outside its vocabulary")
     return bad
@@ -360,6 +412,20 @@ def _probe_build_attempt():
     return bad
 
 
+def _bounded_schedule(case):
+    """Bound both sleeping and busy scheduler failures in these short fixtures."""
+    read_clock = honest_utilities.read_clock
+    remaining = iter(range(64))
+
+    def bounded_read_clock():
+        if next(remaining, None) is None:
+            raise AssertionError("scheduler exceeded the fixture clock-read budget")
+        return read_clock()
+
+    with patch.object(honest_utilities, "read_clock", bounded_read_clock):
+        return asyncio.run(asyncio.wait_for(case(), timeout=2))
+
+
 def _probe_schedule_loop():
     """The scheduler's asynchronous loop, driven through the real schedule door with
     an injected work, decide and stop over a short real cadence. Four runs of the
@@ -376,7 +442,7 @@ def _probe_schedule_loop():
         stop = asyncio.Event()
         return await schedule(work, _cadence(0.01), decide, stop)
 
-    a = asyncio.run(case_decided_stop())
+    a = _bounded_schedule(case_decided_stop)
     if a.get("attempted") != 3 or a.get("succeeded") != 3 or a.get("faulted") != 0:
         bad.append(f"decide-stop case: expected 3 attempted, 3 succeeded, 0 faulted, got {a!r}")
     if a.get("ended_reason") != "decided_stop":
@@ -384,23 +450,28 @@ def _probe_schedule_loop():
     if a.get("in_flight_at_stop"):
         bad.append(f"decide-stop case: a stop decided between runs is not in flight, got {a!r}")
 
+    retry_attempts = []
+
     async def case_retry():
         calls = {"n": 0}
         async def work():
             calls["n"] += 1
             return _FAULT if calls["n"] == 1 else _DONE
         def decide(outcome, attempt):
+            retry_attempts.append(attempt)
             if _is_fault(outcome):
                 return _disposition("retry_after", 0.0)
             return _disposition("stop")
         stop = asyncio.Event()
         return await schedule(work, _cadence(0.01), decide, stop)
 
-    b = asyncio.run(case_retry())
+    b = _bounded_schedule(case_retry)
     if b.get("attempted") != 2 or b.get("faulted") != 1 or b.get("succeeded") != 1:
         bad.append(f"retry case: expected 2 attempted, 1 faulted, 1 succeeded, got {b!r}")
     if b.get("ended_reason") != "decided_stop":
         bad.append(f"retry case: expected ended_reason decided_stop, got {b!r}")
+    if retry_attempts != [_attempt(consecutive_faults=1, attempted=1), _attempt(attempted=2)]:
+        bad.append(f"decide should see a first failure followed by a reset: {retry_attempts!r}")
 
     async def case_signalled_in_flight():
         stop = asyncio.Event()
@@ -411,7 +482,7 @@ def _probe_schedule_loop():
             return _disposition("continue")
         return await schedule(work, _cadence(0.01), decide, stop)
 
-    c = asyncio.run(case_signalled_in_flight())
+    c = _bounded_schedule(case_signalled_in_flight)
     if c.get("attempted") != 1:
         bad.append(f"stop-during-run case: expected 1 attempt before the stop, got {c!r}")
     if c.get("ended_reason") != "signalled_stop":
@@ -431,7 +502,7 @@ def _probe_schedule_loop():
             return _disposition("continue")
         return await schedule(work, _cadence(0.05), decide, stop)
 
-    d = asyncio.run(case_signalled_in_wait())
+    d = _bounded_schedule(case_signalled_in_wait)
     if d.get("ended_reason") != "signalled_stop":
         bad.append(f"stop-during-wait case: expected ended_reason signalled_stop, got {d!r}")
     if d.get("in_flight_at_stop"):
@@ -446,12 +517,120 @@ def _probe_schedule_loop():
         stop = asyncio.Event()
         return await schedule(work, _cadence(0.0, deadline_seconds=0.01), decide, stop)
 
-    e = asyncio.run(case_overran())
+    e = _bounded_schedule(case_overran)
     if e.get("attempted") != 1:
         bad.append(f"overran case: expected 1 attempt, got {e!r}")
     if e.get("overran") != 1:
         bad.append(f"overran case: a run past its deadline should tally overran == 1, got {e!r}")
     return bad
+
+
+def _probe_schedule_boundaries():
+    """Observe the wait result and the strict deadline without wall-clock races."""
+    async def waits():
+        stop = asyncio.Event()
+        elapsed = await honest_utilities.wait_until(0, stop)
+        stop.set()
+        signalled = await honest_utilities.wait_until(0.1, stop)
+        return elapsed, signalled
+
+    async def deadline():
+        async def work():
+            return _DONE
+
+        def decide(outcome, attempt):
+            return _disposition("stop")
+
+        return await schedule(work, _cadence(0, deadline_seconds=1), decide, asyncio.Event())
+
+    failures = []
+    elapsed, signalled = _bounded_schedule(waits)
+    if elapsed is not False or signalled is not True:
+        failures.append(f"wait must distinguish timeout from a signalled stop: {elapsed!r}, {signalled!r}")
+    # Monotonic clocks promise increasing ticks, not a particular origin.
+    ticks = iter((-102, -101, -100))
+    planned_attempt_counts = []
+
+    def observe_plan(state, now):
+        planned_attempt_counts.append(state["attempted"])
+        return plan_tick(state, now)
+
+    with (
+        patch.object(honest_utilities, "read_clock", lambda: next(ticks)),
+        patch.object(honest_utilities, "plan_tick", observe_plan),
+    ):
+        report = _bounded_schedule(deadline)
+    if not planned_attempt_counts or type(planned_attempt_counts[0]) is not int or planned_attempt_counts[0] != 0:
+        failures.append(f"the first plan must receive an integer zero attempt count: {planned_attempt_counts!r}")
+    expected = {"key": "", "attempted": 1, "succeeded": 1, "faulted": 0, "overran": 0,
+                "ended_reason": "decided_stop", "in_flight_at_stop": False}
+    if report != expected:
+        failures.append(f"reaching the deadline exactly must not count as overrun: {report!r}")
+    return failures
+
+
+def _probe_already_set_stop():
+    """An already-set signal must stop a due zero-interval schedule before work."""
+    called = []
+
+    async def run():
+        stop = asyncio.Event()
+        stop.set()
+
+        async def work():
+            called.append("work")
+            return _DONE
+
+        def decide(outcome, attempt):
+            called.append("decide")
+            # Bound the old behavior at one attempt so the red probe cannot loop.
+            return _disposition("stop")
+
+        return await schedule(work, _cadence(0.0), decide, stop)
+
+    report = _bounded_schedule(run)
+    expected = {"key": "", "attempted": 0, "succeeded": 0, "faulted": 0, "overran": 0,
+                "ended_reason": "signalled_stop", "in_flight_at_stop": False}
+    if report != expected or type(report["attempted"]) is not int or called:
+        return [f"pre-set stop expected {expected!r} and no calls, got {report!r} and {called!r}"]
+    return []
+
+
+def _probe_wait_stop_is_final():
+    """Once the wait observes a stop, the scheduler must exit that turn."""
+    wait_finished = False
+    extra_reads = []
+    real_wait = honest_utilities.wait_until
+
+    class ObservedStop(asyncio.Event):
+        def is_set(self):
+            if wait_finished:
+                extra_reads.append("stop read after the wait returned")
+            return super().is_set()
+
+    async def finish_wait(seconds, stop):
+        nonlocal wait_finished
+        stop.set()
+        result = await real_wait(seconds, stop)
+        wait_finished = result is True
+        return result
+
+    async def run():
+        async def work():
+            return _DONE
+
+        def decide(outcome, attempt):
+            return _disposition("continue")
+
+        return await schedule(work, _cadence(10.0), decide, ObservedStop())
+
+    with patch.object(honest_utilities, "wait_until", finish_wait):
+        report = _bounded_schedule(run)
+    expected = {"key": "", "attempted": 1, "succeeded": 1, "faulted": 0, "overran": 0,
+                "ended_reason": "signalled_stop", "in_flight_at_stop": False}
+    if report != expected or not wait_finished or extra_reads:
+        return [f"a stop observed by the wait must end that turn: {report!r}, {extra_reads!r}"]
+    return []
 
 
 def _probe_run_schedules():
@@ -471,7 +650,7 @@ def _probe_run_schedules():
         ]
         return await run_schedules(specs, stop)
 
-    reports = asyncio.run(two_specs())
+    reports = _bounded_schedule(two_specs)
     if not isinstance(reports, list) or len(reports) != 2:
         bad.append(f"run_schedules should return one report per spec, got {reports!r}")
         return bad
@@ -484,6 +663,7 @@ def _probe_run_schedules():
 
 def run():
     probes = {
+        "public_records": _probe_public_records(),
         "law": _probe_law(),
         "verify_laws": _probe_verify_laws(),
         "resolve_env": _probe_resolve_env(),
@@ -492,6 +672,9 @@ def run():
         "advance_schedule": _probe_advance_schedule(),
         "build_attempt": _probe_build_attempt(),
         "schedule_loop": _probe_schedule_loop(),
+        "schedule_boundaries": _probe_schedule_boundaries(),
+        "wait_stop_is_final": _probe_wait_stop_is_final(),
+        "already_set_stop": _probe_already_set_stop(),
         "run_schedules": _probe_run_schedules(),
     }
     violations = [(name, messages) for name, messages in probes.items() if messages]

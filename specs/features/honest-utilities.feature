@@ -143,3 +143,9 @@ Feature: honest-utilities — generated, one scenario per function (25 total)
     Given state: ScheduleState and outcome: any and overran: bool
     When build_attempt is called
     Then it builds the run history the caller's decide reads, the pure attempt-context helper and the one place the run counts fold; state is the schedule's memory, outcome is the work's opaque result, and overran is whether this run passed its deadline, measured by drive_schedule between two clock reads; it returns an Attempt — consecutive_faults is the state's running count plus one when this outcome is a fault and zero when it is a success, attempted is the state's count plus one, and overran is the observation passed through; advance_schedule later reads these folded counts off the Attempt, so the counting rule lives in exactly this one function; it reads only whether the outcome is a fault, never the fault's kind, and returns pure data
+
+  Scenario: drive_schedule observes an already-set stop before work
+    Given a zero-interval schedule whose stop signal is already set
+    When the schedule starts
+    Then its report records signalled_stop with zero attempts and no work in flight
+    And neither work nor decide is called
