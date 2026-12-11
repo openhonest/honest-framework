@@ -18,7 +18,7 @@ def check(bad, label, got, expect):
 
 CHILD = r"""
 import io, json, os, sys, types
-payload = json.loads(sys.argv[1])
+payload = json.load(sys.stdin)
 for name, source, file in payload["sources"]:
     module = types.ModuleType(name)
     module.__file__ = file
@@ -127,7 +127,7 @@ def call(bad, label, module, function, args, streams):
         payload = {"sources": sources, "module": module, "function": function, "args": args, "streams": streams, "result": str(result)}
         env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p), "PYTHONDONTWRITEBYTECODE": "1"}
         env.pop("PYTHONUNBUFFERED", None)
-        done = subprocess.run([sys.executable, "-c", CHILD, json.dumps(payload)], capture_output=True, text=True, env=env, cwd=tmp, timeout=60)
+        done = subprocess.run([sys.executable, "-c", CHILD], input=json.dumps(payload), capture_output=True, text=True, env=env, cwd=tmp, timeout=60)
         if not result.exists():
             bad.append(f"{label}: child: no result, exit {done.returncode}: {done.stderr[-300:]}")
             return None

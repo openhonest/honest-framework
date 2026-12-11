@@ -2,16 +2,14 @@
 # inherits: hd=python/honest-mutation/honest-mutation.hd::remove_run -> feature=specs/features/honest-mutation.feature::remove_run removes the record only after the directory
 """remove_run removes the record only after the directory."""
 
-import contextlib
-import io
-import json
+import errno
 import os
-import stat
 import sys
 import tempfile
 
+import honest_mutation.fixture_lifecycle as lifecycle
 import honest_mutation.run as unit
-from _run_scratch import campaign, identity, snapshot
+from _run_scratch import campaign
 from _support import canonical, check
 
 
@@ -34,11 +32,21 @@ def probe_remove_run_removes_the_record_only_after_the_direct():
         finally:
             os.chmod(c["directory"] + "/data", 0o700)
         c = make("33333333")
-        os.chflags(c["directory"] + ".owner", stat.UF_IMMUTABLE)
+        at_unlink = []
+
+        def refuse_record_unlink(frame, event, function):
+            if event == "c_call" and function is os.unlink and frame.f_code is lifecycle.delete_recorded.__code__:
+                at_unlink.append(state(c))
+                raise PermissionError(errno.EACCES, "fixture refused owner record unlink")
+
+        previous = sys.getprofile()
+        sys.setprofile(refuse_record_unlink)
         try:
-            check(bad, "record cannot be removed", [unit.remove_run(c), state(c)], [False, [False, True]])
+            removed = unit.remove_run(c)
         finally:
-            os.chflags(c["directory"] + ".owner", 0)
+            sys.setprofile(previous)
+        check(bad, "record unlink follows directory removal", at_unlink, [[False, True]])
+        check(bad, "record cannot be removed", [removed, state(c)], [False, [False, True]])
         c = make("44444444")
         os.symlink(tmp + "/outside", c["directory"] + "/link")
         check(bad, "link inside leaves its target", [unit.remove_run(c), os.path.exists(tmp + "/outside")], [True, True])

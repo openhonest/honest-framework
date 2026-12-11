@@ -12,7 +12,7 @@ import tempfile
 
 CHILD = r"""
 import json, sys, types
-payload = json.loads(sys.argv[1])
+payload = json.load(sys.stdin)
 for name, source, file in payload["sources"]:
     module = types.ModuleType(name)
     module.__file__ = file
@@ -34,7 +34,7 @@ def run(args, shared):
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"}
     env.pop("PYTHONUNBUFFERED", None)
     with tempfile.TemporaryDirectory() as tmp:
-        return subprocess.run([sys.executable, "-c", CHILD, json.dumps({"sources": sources, "args": args})],
+        return subprocess.run([sys.executable, "-c", CHILD], input=json.dumps({"sources": sources, "args": args}),
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT if shared else subprocess.PIPE,
                               encoding="utf-8", env=env, cwd=tmp, timeout=60)
 
