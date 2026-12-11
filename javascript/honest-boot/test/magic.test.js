@@ -60,3 +60,27 @@ test("readConfig composes Type Magic — including the currency slot — into th
     config: { format: "currency", currency: "USD", decimals: "2" },
   });
 });
+
+test("readConfig applies notation precedence one layer at a time", () => {
+  const verbose = { "hf-format": "date", "hf-decimals": "1" };
+  const colon = { ...verbose, "hf-format": "currency:USD:2" };
+  const classes = ["fmt-number-EUR-3"];
+  const magic = { ...colon, hf: "percent GBP 4" };
+  const json = { ...magic, "hf-opts": '{"format":"date","decimals":5}' };
+  assert.deepEqual(readConfig(el(verbose), VOCAB).config, { format: "date", decimals: "1" });
+  assert.deepEqual(readConfig(el(colon), VOCAB).config, { format: "currency", currency: "USD", decimals: "2" });
+  assert.deepEqual(readConfig(el(colon, classes), VOCAB).config, { format: "number", currency: "EUR", decimals: "3" });
+  assert.deepEqual(readConfig(el(magic, classes), VOCAB).config, { format: "percent", currency: "GBP", decimals: "4" });
+  assert.deepEqual(readConfig(el(json, classes), VOCAB).config, { format: "date", currency: "GBP", decimals: 5 });
+});
+
+test("readConfig admits only listed values for closed vocabulary entries", () => {
+  const vocabulary = { ...VOCAB, values: { "hf-format": ["date", "currency"] } };
+  assert.equal(readConfig(el({ "hf-format": "typo" }), vocabulary), null);
+  assert.deepEqual(readConfig(el({ "hf-format": "currency:USD:2" }), vocabulary).config,
+    { format: "currency", currency: "USD", decimals: "2" });
+  assert.deepEqual(readConfig(el({ "hf-format": "date", "hf-opts": '{"format":"typo","decimals":5}' }), vocabulary).config,
+    { decimals: 5 });
+  assert.deepEqual(readConfig(el({}, ["fmt-typo-EUR-3"]), vocabulary).config, { currency: "EUR", decimals: "3" });
+  assert.equal(readConfig(el({ hf: "percent" }), vocabulary), null);
+});
