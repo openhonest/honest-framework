@@ -1,4 +1,4 @@
-Feature: honest-rca — generated, one scenario per function (16 total)
+Feature: honest-rca — generated, one scenario per function (18 total)
 
   honest-rca is the apophatic root-cause solver (spec §1). It builds a causal graph from a
   bounded, hashable evidence set under a versioned method, traces upstream to a fixpoint, and
@@ -40,6 +40,11 @@ Feature: honest-rca — generated, one scenario per function (16 total)
     When relation_precedes is called
     Then it returns the item's precedes relation — the downstream item ids this item strictly happens-before in the event log, grounded from observe's log ordering — and returns an empty list where the relation is absent, which yields no edge; it is pure and raises nothing
 
+  Scenario: edges_from
+    Given an EvidenceItem under the enclosing signal kind and detector
+    When edges_from is called
+    Then it produces one grounded edge from the item id to each detected downstream id
+
   Scenario: signal_edges
     Given evidence: EvidenceSet and kind: SignalKind
     When signal_edges is called
@@ -49,6 +54,11 @@ Feature: honest-rca — generated, one scenario per function (16 total)
     Given evidence: EvidenceSet and method: Method and judgments: list<CausalEdge>
     When causal_graph is called
     Then for each deterministic signal kind enabled in method.signals it calls signal_edges(evidence, kind) and collects the grounded edges, then adds the supplied judgments only when judgment is enabled in method.signals, so an edge whose signal is not enabled is not built; the returned CausalGraph's nodes are the evidence items' ids and its edges are the grounded edges plus the enabled judgments, scoping the graph to exactly what the method grounds or enables; it is pure and raises nothing
+
+  Scenario: next_upstream
+    Given a node, visited ids, and the enclosing graph
+    When next_upstream is called
+    Then it returns the first unvisited cause of an edge pointing to the node or the empty string
 
   Scenario: trace
     Given graph: CausalGraph and symptom: Symptom
@@ -68,12 +78,12 @@ Feature: honest-rca — generated, one scenario per function (16 total)
   Scenario: attest
     Given symptom: Symptom and evidence: EvidenceSet and method: Method and graph: CausalGraph and chain: list<str> and poka_yoke: str
     When attest is called
-    Then it reads the evidence's hash into evidence_hash and the method's version into method_version, reads the marked judgment edges the chain relied on from the graph, calls terminus(chain) for the terminus id and bound(evidence, graph) for the Bound, copies the terminus item's category (empty for an ordinary terminus, the named bug category for a design root), copies the supplied poka_yoke, and assembles all of these into an Attestation; it reads no world and raises nothing, because a construction failure is caught by validate_attestation, not by a raise here
+    Then it reads the evidence's hash into evidence_hash and the method's version into method_version, reads the marked judgment edges the chain relied on from the graph, calls terminus(chain) for the terminus id and bound(evidence, graph) for the Bound, copies the terminus item's category (empty for an ordinary terminus, the named bug category for a design root), copies the supplied poka_yoke unchanged, and assembles all of these into a draft Attestation; it reads no world and raises nothing, because a construction failure is caught by validate_attestation, not by a raise here
 
   Scenario: validate_attestation
     Given attestation: Attestation
     When validate_attestation is called
-    Then it returns a list of honest-type Fault values, one for each missing element, and an empty list for a real RCA: a missing_evidence_hash fault when the evidence hash is empty, a missing_method_version fault when the method version is empty, a missing_terminus fault when there is no terminus, a missing_bound fault when the bound is absent (an empty bound is present and valid, an absent bound is not), and a missing_poka_yoke fault when the terminus is a design root (a non-empty category) but no poka_yoke is named; it is pure and returns its faults as data, never raising
+    Then it returns a list of honest-type Fault values, one for each violation, and an empty list for a real RCA: a missing_evidence_hash fault when the evidence hash is empty, a missing_method_version fault when the method version is empty, a missing_terminus fault when there is no terminus, a missing_bound fault when the bound is absent (an empty bound is present and valid, an absent bound is not), a missing_poka_yoke fault when the terminus is a design root (a non-empty category) but no poka_yoke is named, and an unexpected_poka_yoke fault when an ordinary terminus names one. Both faults identify detail.field as poka_yoke; it is pure and returns its faults as data, never raising
 
   Scenario: terminus_is_design_root
     Given item: EvidenceItem

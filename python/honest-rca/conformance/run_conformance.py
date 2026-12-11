@@ -196,6 +196,12 @@ def run(suite_path):
 if __name__ == "__main__":
     import laws_hr
 
+    progress_failures = laws_hr.trace_progress_failures()
+    if progress_failures:
+        for failure in progress_failures:
+            print(f"FAIL trace_progress: {failure}")
+        raise SystemExit(1)
+
     default = str(Path(__file__).parent / "suite.json")
     suite_status = run(sys.argv[1] if len(sys.argv) > 1 else default)
     laws_status = laws_hr.run()

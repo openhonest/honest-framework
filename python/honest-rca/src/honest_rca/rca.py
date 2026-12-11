@@ -14,6 +14,8 @@ import json
 from honest_type import fault, link
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::evidence_hash -> feature=specs/features/honest-rca.feature::evidence_hash -> test=python/honest-rca/conformance/laws_hr.py::law_evidence_hash_order_independent_and_change_sensitive
+# hd: evidence_hash
 def evidence_hash(items):
     """A pure, order-independent, change-sensitive digest of the evidence items (spec section 3). Each
     item is serialized to a canonical JSON string with its keys sorted; the per-item strings are then
@@ -24,6 +26,8 @@ def evidence_hash(items):
     return hashlib.sha256("\n".join(serialized).encode("utf-8")).hexdigest()
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::evidence_set -> feature=specs/features/honest-rca.feature::evidence_set -> test=python/honest-rca/conformance/laws_hr.py::law_evidence_set_preserves_items_and_digest
+# hd: evidence_set
 def evidence_set(items):
     """Assemble a bounded evidence set and stamp its hash (spec section 3). The items are already read
     from the world at the boundary — evidence_set does no collection itself — so it simply holds them
@@ -31,6 +35,8 @@ def evidence_set(items):
     return {"items": items, "hash": evidence_hash(items)}
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::relation_flows_to -> feature=specs/features/honest-rca.feature::relation_flows_to -> test=python/honest-rca/conformance/laws_hr.py::law_each_deterministic_signal_grounds_its_own_relation
+# hd: relation_flows_to
 def relation_flows_to(item):
     """The dataflow detector: the item's flows_to relation — the downstream ids whose value depends on
     this item, grounded from parse's data-flow facts (spec section 5). Empty where the relation is
@@ -38,6 +44,8 @@ def relation_flows_to(item):
     return item["flows_to"]
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::relation_controls -> feature=specs/features/honest-rca.feature::relation_controls -> test=python/honest-rca/conformance/laws_hr.py::law_each_deterministic_signal_grounds_its_own_relation
+# hd: relation_controls
 def relation_controls(item):
     """The controlflow detector: the item's controls relation — the downstream ids whose execution this
     item's branch gates, grounded from parse's control-flow facts (spec section 5). Empty where the
@@ -45,6 +53,8 @@ def relation_controls(item):
     return item["controls"]
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::relation_changed_with -> feature=specs/features/honest-rca.feature::relation_changed_with -> test=python/honest-rca/conformance/laws_hr.py::law_each_deterministic_signal_grounds_its_own_relation
+# hd: relation_changed_with
 def relation_changed_with(item):
     """The change_correlation detector: the item's changed_with relation — the downstream ids that
     changed together with this item, grounded from history's blame/change sets (spec section 5). Empty
@@ -52,6 +62,8 @@ def relation_changed_with(item):
     return item["changed_with"]
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::relation_precedes -> feature=specs/features/honest-rca.feature::relation_precedes -> test=python/honest-rca/conformance/laws_hr.py::law_each_deterministic_signal_grounds_its_own_relation
+# hd: relation_precedes
 def relation_precedes(item):
     """The temporal detector: the item's precedes relation — the downstream ids this item strictly
     happens-before in the event log, grounded from observe's log ordering (spec section 5). Empty where
@@ -72,6 +84,8 @@ by_signal = {
 }
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::signal_edges -> feature=specs/features/honest-rca.feature::signal_edges -> test=python/honest-rca/conformance/laws_hr.py::law_each_deterministic_signal_grounds_its_own_relation
+# hd: signal_edges
 def signal_edges(evidence, kind):
     """Build the grounded edges for one signal kind (spec section 5). It dispatches on kind through
     by_signal to pick the relation detector, applies that detector to each item, and emits one
@@ -83,6 +97,8 @@ def signal_edges(evidence, kind):
     # SIGNAL_KINDS word the table omits — falls to the empty detector, grounding no edges and no silent miss.
     detector = {kind: lambda item: [], **by_signal}[kind]
 
+    # inherits: hd=python/honest-rca/honest-rca.hd::edges_from -> feature=specs/features/honest-rca.feature::edges_from -> test=python/honest-rca/conformance/laws_hr.py::law_each_deterministic_signal_grounds_its_own_relation
+    # hd: edges_from
     def edges_from(item):
         return [
             {"cause": item["id"], "effect": downstream, "signal": kind, "marked": False}
@@ -92,6 +108,8 @@ def signal_edges(evidence, kind):
     return [edge for item in evidence["items"] for edge in edges_from(item)]
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::causal_graph -> feature=specs/features/honest-rca.feature::causal_graph -> test=python/honest-rca/conformance/laws_hr.py::law_causal_graph_honours_enabled_signals
+# hd: causal_graph
 def causal_graph(evidence, method, judgments):
     """Build the causal graph by applying each enabled signal's detector to E, then adding the supplied
     judgments only when judgment is enabled (spec section 5). For each kind in method.signals it calls
@@ -111,12 +129,16 @@ def causal_graph(evidence, method, judgments):
     }
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::trace -> feature=specs/features/honest-rca.feature::trace -> test=python/honest-rca/conformance/laws_hr.py::law_trace_reaches_a_fixpoint_even_on_a_cycle
+# hd: trace
 def trace(graph, symptom):
     """Follow the graph upstream from the symptom's site, cause by cause, to a fixpoint (spec section
     6). The upstream causes of a node N are the causes of edges whose effect is N. The traversal is
     deterministic and terminating: it never revisits a node, so a cycle terminates at its entry, and
     the returned chain runs from the site to the terminus — the node with no unvisited upstream cause.
     When the site has no upstream edge at all, the chain is the site alone. Pure; raises nothing."""
+    # inherits: hd=python/honest-rca/honest-rca.hd::next_upstream -> feature=specs/features/honest-rca.feature::next_upstream -> test=python/honest-rca/conformance/laws_hr.py::law_trace_reaches_a_fixpoint_even_on_a_cycle
+    # hd: next_upstream
     def next_upstream(node, visited):
         causes = [
             edge["cause"]
@@ -137,6 +159,8 @@ def trace(graph, symptom):
     return chain
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::terminus -> feature=specs/features/honest-rca.feature::terminus -> test=python/honest-rca/conformance/laws_hr.py::law_terminus_is_the_last_node
+# hd: terminus
 def terminus(chain):
     """The last node of a non-empty chain, the terminus X (spec section 6) — not 'the root', but the
     node past which this bounded search finds nothing. When the chain is the site alone, the terminus
@@ -144,6 +168,8 @@ def terminus(chain):
     return chain[-1]
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::bound -> feature=specs/features/honest-rca.feature::bound -> test=python/honest-rca/conformance/laws_hr.py::law_bound_always_states_both_modes
+# hd: bound
 def bound(evidence, graph):
     """Derive the stated limit from fact, never asserted (spec section 7.1). outside_evidence is the
     set of item ids the evidence's relations reference but that are not themselves items in E — a cause
@@ -169,6 +195,8 @@ def bound(evidence, graph):
     return {"outside_evidence": sorted(outside), "invisible_to_method": sorted(invisible)}
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::attest -> feature=specs/features/honest-rca.feature::attest -> test=python/honest-rca/conformance/laws_hr.py::law_poka_yoke_matches_the_terminus_category
+# hd: attest
 def attest(symptom, evidence, method, graph, chain, poka_yoke):
     """Assemble the negative claim (spec sections 2, 7, 8). It reads the evidence's hash into
     evidence_hash and the method's version into method_version, reads the marked judgment edges from
@@ -195,14 +223,16 @@ def attest(symptom, evidence, method, graph, chain, poka_yoke):
     }
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::validate_attestation -> feature=specs/features/honest-rca.feature::validate_attestation -> test=python/honest-rca/conformance/laws_hr.py::law_poka_yoke_matches_the_terminus_category
+# hd: validate_attestation
 def validate_attestation(attestation):
     """The poka-yoke guard: the runtime check that an attestation is a well-formed bounded-completeness
     statement (spec sections 7, 8). It returns one honest-type Fault per missing element and an empty
     list for a real RCA: missing_evidence_hash when the hash is empty, missing_method_version when the
     version is empty, missing_terminus when there is no terminus, missing_bound when the bound is
     absent (an empty-but-present bound is valid), and missing_poka_yoke when the terminus is a design
-    root — a non-empty category — but no poka_yoke is named. Pure; returns faults as data, never
-    raising."""
+    root but no poka_yoke is named. An ordinary terminus with a poka_yoke yields unexpected_poka_yoke.
+    Pure; returns faults as data, never raising."""
     bound_present = "bound" in attestation and attestation["bound"] is not None
     checks = [
         (attestation["evidence_hash"] == "", "missing_evidence_hash",
@@ -220,14 +250,18 @@ def validate_attestation(attestation):
         (attestation["category"] != "" and attestation["poka_yoke"] == "", "missing_poka_yoke",
          "the terminus is a design root (it carries a bug category) but the attestation names no "
          "poka-yoke; a fix that cannot name the category it eliminates has not reached a design root"),
+        (attestation["category"] == "" and attestation["poka_yoke"] != "", "unexpected_poka_yoke",
+         "the terminus is ordinary; the attestation may name a poka-yoke only for a design root"),
     ]
     return [
         fault(code=code, message=message, category="client", results=[],
-              detail={"field": code.removeprefix("missing_")})
+              detail={"field": code.removeprefix("missing_").removeprefix("unexpected_")})
         for _failed, code, message in filter(lambda check: check[0], checks)
     ]
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::terminus_is_design_root -> feature=specs/features/honest-rca.feature::terminus_is_design_root -> test=python/honest-rca/conformance/laws_hr.py::law_terminus_is_design_root_iff_category
+# hd: terminus_is_design_root
 def terminus_is_design_root(item):
     """Tell whether a terminus item is a design root rather than an instance (spec section 8): true
     exactly when the item carries a non-empty category — a design decision (a missing invariant, an
@@ -236,6 +270,8 @@ def terminus_is_design_root(item):
     return item["category"] != ""
 
 
+# inherits: hd=python/honest-rca/honest-rca.hd::run_rca -> feature=specs/features/honest-rca.feature::run_rca -> test=python/honest-rca/conformance/laws_hr.py::law_run_rca_sequences_the_pure_steps
+# hd: run_rca
 def run_rca(symptom, items, method, judgments, poka_yoke):
     """The one orchestrator: the sequenced RCA path (spec sections 3-7). It runs the pure steps in
     order, passing each its inputs — evidence_set(items) builds the hashed EvidenceSet; causal_graph
@@ -255,6 +291,8 @@ def run_rca(symptom, items, method, judgments, poka_yoke):
 
 
 @link(boundary=True)
+# inherits: hd=python/honest-rca/honest-rca.hd::diagnose -> feature=specs/features/honest-rca.feature::diagnose -> test=python/honest-rca/conformance/laws_hr.py::law_diagnose_delegates_to_run_rca
+# hd: diagnose
 def diagnose(symptom, items, method, judgments, poka_yoke):
     """The one door, the composition root the host calls (spec sections 1.3, 1.5). The host assembles
     the evidence from honest-observe's log, honest-parse/check's flow facts and version history, and

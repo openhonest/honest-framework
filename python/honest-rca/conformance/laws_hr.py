@@ -9,7 +9,12 @@ identical attestation, and no attestation carries a positive "X is the root" fie
 a list of failure strings; run() prints them and returns an exit code.
 """
 
+import hashlib
+import json
+import sys
+
 import honest_rca
+from honest_type import link_meta
 from honest_rca import (
     attest,
     bound,
@@ -19,6 +24,7 @@ from honest_rca import (
     evidence_set,
     run_rca,
     signal_edges,
+    terminus,
     terminus_is_design_root,
     trace,
     validate_attestation,
@@ -75,7 +81,27 @@ def law_evidence_hash_order_independent_and_change_sensitive():
     changed_kind = _item("a", flows_to=["b"], kind="event")
     if evidence_hash([a, b]) == evidence_hash([changed_kind, b]):
         out.append("evidence_hash did not change when an item's kind changed")
+    reordered_fields = dict(reversed(tuple(a.items())))
+    if evidence_hash([a, b]) != evidence_hash([reordered_fields, b]):
+        out.append("evidence_hash depends on the order of keys within an item")
+    canonical_items = sorted(json.dumps(item, sort_keys=True) for item in (a, b))
+    expected = hashlib.sha256((canonical_items[0] + "\n" + canonical_items[1]).encode()).hexdigest()
+    if evidence_hash([a, b]) != expected:
+        out.append("evidence_hash changed the published digest of the same evidence")
     return out
+
+
+def law_evidence_set_preserves_items_and_digest():
+    items = [_item("a"), _item("b")]
+    if evidence_set(items) != {"items": items, "hash": evidence_hash(items)}:
+        return ["evidence_set failed to preserve the items and stamp their digest"]
+    return []
+
+
+def law_terminus_is_the_last_node():
+    if terminus(["site", "cause"]) != "cause" or terminus(["site"]) != "site":
+        return ["terminus did not return the last node"]
+    return []
 
 
 def law_each_deterministic_signal_grounds_its_own_relation():
@@ -133,11 +159,51 @@ def law_trace_reaches_a_fixpoint_even_on_a_cycle():
         ],
     }
     cyclic_chain = trace(cyclic, {"id": "s", "description": "d", "site": "a"})
-    if not cyclic_chain:
-        out.append("cyclic trace returned an empty chain")
+    if cyclic_chain != ["a", "b"]:
+        out.append(f"cyclic trace returned {cyclic_chain!r}, expected ['a', 'b']")
     if len(set(cyclic_chain)) != len(cyclic_chain):
         out.append(f"cyclic trace revisited a node (did not terminate at the cycle entry): {cyclic_chain!r}")
+
+    entering_cycle = {
+        "nodes": ["site", "a", "b"],
+        "edges": [
+            {"cause": "a", "effect": "site", "signal": "dataflow", "marked": False},
+            {"cause": "a", "effect": "b", "signal": "dataflow", "marked": False},
+            {"cause": "b", "effect": "a", "signal": "dataflow", "marked": False},
+        ],
+    }
+    entry_chain = trace(entering_cycle, {"id": "s", "description": "d", "site": "site"})
+    if entry_chain != ["site", "a", "b"]:
+        out.append(f"trace entered a cycle and returned {entry_chain!r}, expected ['site', 'a', 'b']")
     return out
+
+
+def trace_progress_failures():
+    """Bound the small no-edge and cycle witnesses before the rest of conformance runs."""
+    trace_code = trace.__code__
+    remaining = 128
+
+    def count_lines(frame, event, arg):
+        nonlocal remaining
+        if frame.f_code is not trace_code:
+            return None
+        if event == "line":
+            remaining -= 1
+            if remaining == 0:
+                raise AssertionError("trace exceeded the line budget for the small fixtures")
+        return count_lines
+
+    old_tracer = sys.gettrace()
+    sys.settrace(count_lines)
+    try:
+        symptom = {"id": "s", "description": "d", "site": "a"}
+        if trace({"nodes": ["a"], "edges": []}, symptom) != ["a"]:
+            return ["trace did not terminate at a site with no upstream cause"]
+        return law_trace_reaches_a_fixpoint_even_on_a_cycle()
+    except AssertionError as error:
+        return [str(error)]
+    finally:
+        sys.settrace(old_tracer)
 
 
 def law_bound_always_states_both_modes():
@@ -151,7 +217,25 @@ def law_bound_always_states_both_modes():
         result = bound(evidence, graph)
         if set(result.keys()) != {"outside_evidence", "invisible_to_method"}:
             out.append(f"bound keys = {sorted(result.keys())}, expected both modes always stated")
+    evidence = {"items": [_item("a", flows_to=["b"], controls=["z"]), _item("b")], "hash": "h"}
+    graph = {"nodes": ["a", "b"], "edges": [
+        {"cause": "a", "effect": "b", "signal": "dataflow", "marked": False},
+    ]}
+    expected = {"outside_evidence": ["z"], "invisible_to_method": ["a->z"]}
+    if bound(evidence, graph) != expected:
+        out.append("bound did not distinguish grounded and ungrounded relations")
     return out
+
+
+def law_attest_treats_a_terminus_outside_the_evidence_as_ordinary():
+    symptom = {"id": "s", "description": "d", "site": "a"}
+    items = [_item("a")]
+    method = {"version": "v1", "signals": ["judgment"], "traversal": "u"}
+    judgments = [{"cause": "outside", "effect": "a", "signal": "judgment", "marked": True}]
+    result = diagnose(symptom, items, method, judgments, "")
+    if isinstance(result, list) or result["terminus"] != "outside" or result["category"] != "":
+        return [f"the externally referenced terminus did not remain ordinary: {result!r}"]
+    return []
 
 
 def law_validate_returns_the_fault_for_each_omission():
@@ -165,11 +249,57 @@ def law_validate_returns_the_fault_for_each_omission():
         ({**_well_formed_attestation(), "category": "missing_invariant"}, ["missing_poka_yoke"]),
         ({**_well_formed_attestation(), "category": "missing_invariant", "poka_yoke": "pk"}, []),
     )
+    message_parts = {
+        "missing_evidence_hash": ("carries no evidence hash", "EvidenceSet it searched"),
+        "missing_method_version": ("carries no method version", "compared against the same method"),
+        "missing_terminus": ("names no terminus", "found nothing upstream"),
+        "missing_bound": ("states no bound", "hides what may lie outside the evidence"),
+        "missing_poka_yoke": ("the terminus is a design root", "poka-yoke; a fix"),
+    }
     for attestation, want in cases:
-        codes = sorted(f["code"] for f in validate_attestation(attestation))
+        faults = validate_attestation(attestation)
+        codes = sorted(f["code"] for f in faults)
+        for fault in faults:
+            if not all(part in fault["message"] for part in message_parts.get(fault["code"], ())):
+                out.append(f"{fault['code']} did not explain the failure and its consequence")
         if codes != sorted(want):
             out.append(f"validate_attestation codes = {codes}, expected {sorted(want)} for {attestation.get('category')!r}/{attestation.get('evidence_hash')!r}")
     return out
+
+
+def law_poka_yoke_matches_the_terminus_category():
+    symptom = {"id": "s", "description": "d", "site": "a"}
+    method = {"version": "v1", "signals": [], "traversal": "u"}
+    cases = (
+        ("", "", None),
+        ("", "pk", "unexpected_poka_yoke"),
+        ("missing_invariant", "", "missing_poka_yoke"),
+        ("missing_invariant", "pk", None),
+    )
+    failures = []
+    for category, poka_yoke, expected_code in cases:
+        items = [_item("a", category=category)]
+        evidence = evidence_set(items)
+        graph = causal_graph(evidence, method, [])
+        draft = attest(symptom, evidence, method, graph, ["a"], poka_yoke)
+        if (draft["category"], draft["poka_yoke"]) != (category, poka_yoke):
+            failures.append(f"attest changed the draft pair {category!r}/{poka_yoke!r}")
+        faults = validate_attestation(draft)
+        result = diagnose(symptom, items, method, [], poka_yoke)
+        if expected_code is None:
+            if faults or result != draft:
+                failures.append(f"valid pair {category!r}/{poka_yoke!r} was refused")
+        else:
+            actual = [
+                (fault["is_err"], fault["code"], fault["category"], fault["detail"])
+                for fault in faults
+            ]
+            expected = [(True, expected_code, "client", {"field": "poka_yoke"})]
+            if actual != expected or result != faults:
+                failures.append(f"expected {expected_code} from validation and diagnose, got {actual}")
+            if faults and expected_code == "unexpected_poka_yoke" and "only for a design root" not in faults[0]["message"]:
+                failures.append("orphan fault did not explain when a poka-yoke can be named")
+    return failures
 
 
 def law_fixed_evidence_and_method_reproduce_the_attestation():
@@ -270,6 +400,9 @@ def law_diagnose_delegates_to_run_rca():
     if diagnose(symptom, items, method, [], "") != run_rca(symptom, items, method, [], ""):
         out.append("diagnose did not return exactly what run_rca returns for a well-formed run")
 
+    if link_meta(diagnose)["boundary"] is not True:
+        out.append("diagnose did not publish its host-boundary marker")
+
     bad_method = {"version": "", "signals": ["dataflow"], "traversal": "u"}
     if diagnose(symptom, items, bad_method, [], "") != run_rca(symptom, items, bad_method, [], ""):
         out.append("diagnose did not return exactly what run_rca returns for a malformed run")
@@ -278,11 +411,15 @@ def law_diagnose_delegates_to_run_rca():
 
 _LAWS = (
     law_evidence_hash_order_independent_and_change_sensitive,
+    law_evidence_set_preserves_items_and_digest,
+    law_terminus_is_the_last_node,
+    law_attest_treats_a_terminus_outside_the_evidence_as_ordinary,
     law_each_deterministic_signal_grounds_its_own_relation,
     law_causal_graph_honours_enabled_signals,
     law_trace_reaches_a_fixpoint_even_on_a_cycle,
     law_bound_always_states_both_modes,
     law_validate_returns_the_fault_for_each_omission,
+    law_poka_yoke_matches_the_terminus_category,
     law_fixed_evidence_and_method_reproduce_the_attestation,
     law_attestation_carries_no_positive_root_claim,
     law_terminus_is_design_root_iff_category,
