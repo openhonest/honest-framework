@@ -709,7 +709,7 @@ FUNCTION check_seams(caller, declarations, path):
                 EMIT error(HC-REF006, path, function.location,
                     f"'{function.name}' {side.direction} '{side.module}.{side.door}', and "
                     f"{side.module} declares no function of that name.")
-            ELSE IF target.role IS NOT "boundary_in" AND target.role IS NOT "edge":
+            ELSE IF target.role IS NOT "boundary_in":
                 EMIT error(HC-REF007, path, function.location,
                     f"'{function.name}' {side.direction} '{side.module}.{side.door}', which "
                     f"{side.module} declares as a {target.role} and not an entrance.")
@@ -2151,7 +2151,7 @@ src/pipelines/user.py:42: info
 | HC-REF004 | Error | Static | — | Behavioural attribute value is not a declared vocabulary member |
 | HC-REF005 | Error | Static | — | Declaration and implementation do not resolve to each other |
 | HC-REF006 | Error | Static | — | A seam enters `M.d` but module `M` declares no function `d` |
-| HC-REF007 | Error | Static | — | A seam enters `M.d` but `d` is not an entrance (`boundary_in` or `edge`) |
+| HC-REF007 | Error | Static | — | A side-effect seam enters `M.d` but `d` is not a `boundary_in`, or a pure call targets a function that is not a published pure entry |
 | HC-REF008 | Error | Static | — | A cross-module side effect names a module but no door |
 | HC-REF009 | Question | Static | — | Two modules meet at a named resource and neither names the other |
 | HC-REF010 | Question | Static | — | A world-less module that exactly one module calls |
