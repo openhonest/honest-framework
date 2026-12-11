@@ -367,6 +367,36 @@ def _reserved_field(module):
     ]
 
 
+# hd: _column_direction
+def _column_direction(module):
+    """Refuse declared invocations that cross a forbidden column boundary."""
+    forbidden = {
+        "fn": BOUNDARY_ROLES | {"reader", "orchestrator"},
+        "boundary_out": {"boundary_in", "reader", "orchestrator", "chain"},
+    }
+    roles = {f["name"]: f["role"] for f in module["functions"]}
+    roles.update({c["name"]: "chain" for c in module["chains"]})
+    targets_by_name = {name: [name] for name in roles}
+    targets_by_name.update({d["name"]: [entry["handler"] for entry in d["entries"]] for d in module["dispatches"]})
+    faults = []
+    for caller in filter(lambda f: f["role"] in forbidden, module["functions"]):
+        targets = (
+            target
+            for written in filter(lambda name: name in targets_by_name, caller["invokes"])
+            for target in targets_by_name[written]
+        )
+        for target in filter(lambda name: roles.get(name) in forbidden[caller["role"]], targets):
+            faults.append(fault(
+                "column_direction",
+                f"Function '{caller['name']}' in role '{caller['role']}' may not invoke "
+                f"'{target}' in role '{roles[target]}'",
+                "client",
+                {"caller": caller["name"], "caller_role": caller["role"],
+                 "target": target, "target_role": roles[target]},
+            ))
+    return faults
+
+
 def _door_called(module):
     """A door is where the world calls in, and nothing inside the module calls one: no invokes
     names it, and it is never a chain link after the first. A read the program initiates, a clock,
@@ -739,6 +769,7 @@ _CHECKS = (
     _fault_shape,
     _reserved_field,
     _unawaited_caller,
+    _column_direction,
     _door_called,
     _door_orchestrator,
     _reader_calls,

@@ -393,6 +393,12 @@ Feature: honest-design — reading, checking, drawing and tracing .hd itself
     When _unawaited_caller follows the awaited word up through the returns
     Then it faults a caller whose callee is awaited but which is not itself awaited
 
+  Scenario: _column_direction refuses calls that cross forbidden columns
+    Given direct invocations, invoked dispatches, and ordered chain steps
+    When _column_direction checks the declared functions
+    Then it faults a pure function invoking an orchestrator or boundary and an output boundary invoking a reader, input boundary, orchestrator, or chain
+    And consecutive ordered chain steps do not count as invocations
+
   Scenario: _door_called faults a function that invokes an input boundary
     Given a module's functions
     When _door_called checks each one's invokes and chain
