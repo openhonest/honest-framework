@@ -337,7 +337,7 @@ A component carries its own default styling, and every token it owns it reads wi
 
 ### 6.5 style.json: The CSS Token Contract
 
-Every organism ships a `style.json` file declaring every CSS custom property its CSS file references. It is the organism's public CSS API: every key is a supported customization point, nothing more and nothing less.
+Every organism ships a `style.json` file accounting for every CSS custom property its CSS references through `var()`. Its `tokens` are the public customization points it owns. Its `uses` lists shared Page dependencies.
 
 ```json
 {
@@ -348,13 +348,14 @@ Every organism ships a `style.json` file declaring every CSS custom property its
     "--data-table-header-bg":   "Header row background",
     "--data-table-row-hover":   "Row hover highlight",
     "--data-table-accent":      "Sort indicator and selection highlight"
-  }
+  },
+  "uses": ["--ht-space-md"]
 }
 ```
 
 `block` must match `data-component` on the organism's root element and the BEM block prefix used in its CSS file. All three are the same value.
 
-`tokens` maps every CSS custom property the organism uses to a human-readable description. Every property declared here must appear in the CSS file via `var(--...)`. Every property used in the CSS file must be declared here. No exceptions in either direction.
+`tokens` maps strictly block-owned names under `--<block>-` to human-readable descriptions. `uses` lists only names in the canonical honest-page §7 token set, without duplicates. An absent `uses` declares no shared dependencies. Every name in either field must appear in a CSS `var()` reference, including references inside fallbacks, and every such reference must appear in exactly one field. A foreign, misspelled or undeclared reference fails the contract. The startup merge includes only owned `tokens`, rejects duplicate ownership and allows several organisms to use the same Page name.
 
 `style.json` lists keys and descriptions, not values: it is the override contract, not where a token's default lives. The default is the component's own `var(--...)` fallback in its CSS (§6.4); `style.json` names each token so the host knows what it may override and the gate can check the bijection. The component declares only what it needs.
 

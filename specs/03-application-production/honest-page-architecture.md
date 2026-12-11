@@ -227,7 +227,7 @@ honest-page defines a minimum token set that every conformant implementation mus
 
 ### 7.1 Required Token Namespaces
 
-All honest-page tokens use the `--ht-` prefix. Tokens are organized by category.
+The [Page token manifest](../../python/honest-page/src/honest_page/static/tokens.json) is the canonical, closed set of shared `--ht-*` names. Components validates its `uses` entries against that set. The shipped `theme.css` declares each listed name once on `:root` and provides its value. The categories below describe the published names.
 
 **Color:**
 ```

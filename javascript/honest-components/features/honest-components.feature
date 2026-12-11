@@ -53,11 +53,27 @@ Feature: honest-components — interactive component behaviours
     Then it prefixes every selector the organism owns with the block, leaving already-namespaced, global, and group at-rule preludes alone
 
   Scenario: tokenContractViolations checks the style.json to CSS token bijection
-    Given an organism's style.json manifest and its CSS file
+    Given an organism manifest with owned tokens and declared Page uses and its CSS
     When tokenContractViolations compares them
-    Then it reports a non-namespaced token, a declared-but-unused token, and a used-but-undeclared token, exempting shared tokens
+    Then every real var reference must match exactly one valid declaration
+    And unused owned tokens, unused Page uses, duplicate uses, and foreign names are reported
 
   Scenario: mergeTokenContracts merges every component's tokens and fails loudly on a duplicate
     Given the style.json manifests of the installed components
     When mergeTokenContracts collects their tokens
     Then it returns one key-to-description contract, throwing and naming both owners when two components declare the same token
+
+  Scenario: owns reserves Page token names even for a component named ht
+    Given a component block and a CSS custom property name
+    When owns checks the block prefix and the Page namespace
+    Then only names in the component namespace outside the Page namespace are owned
+
+  Scenario: decodeCssIdentifier decodes escapes before comparing CSS names
+    Given an identifier with literal and hexadecimal CSS escapes
+    When decodeCssIdentifier normalizes the spelling
+    Then equivalent names match and an invalid code point becomes a replacement character
+
+  Scenario: cssVarReferences extracts custom property references from CSS
+    Given CSS with comments, quoted strings and nested functions
+    When cssVarReferences reads the text
+    Then it yields the exact names read by var functions, including fallbacks

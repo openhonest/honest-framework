@@ -9,12 +9,34 @@
 //   - mergeTokenContracts (§6.4): collect every component's declared tokens into one contract, failing
 //     loudly on a duplicate key so styling never depends on component load order.
 //
-// The §6.4 :root default-VALUE block is deliberately absent: §6.4 says the runtime "merges their declared
-// default values" while §6.5 says "token values are absent by design" and components "never declare their
-// own CSS custom property values", and the spec names no place those defaults live. The value merge waits
-// on that spec reconciliation; the key-level poka-yoke (duplicate detection) does not depend on it.
-
 import { splitRules } from "./rules.js";
+import pageTokens from "./page-tokens.json" with { type: "json" };
+
+const PAGE_TOKENS = new Set(pageTokens);
+const CSS_ESCAPE = String.raw`\\(?:(?:[0-9a-f]{6}|[0-9a-f]{1,5}(?![0-9a-f]))(?:\r\n|[\t\n\f\r ])?|[^0-9a-f\n\f\r])`;
+const CSS_IDENTIFIER = String.raw`(?:[\w\u0080-\uFFFF-]|${CSS_ESCAPE})+`;
+const CSS_COMMENT = String.raw`\/\*[\s\S]*?\*\/`;
+const CSS_QUOTED = String.raw`"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'`;
+const CSS_TOKENS = new RegExp(String.raw`${CSS_COMMENT}|${CSS_QUOTED}|(${CSS_IDENTIFIER})(?:\((?=(?:\s|${CSS_COMMENT})*(${CSS_IDENTIFIER})))?`, "gi");
+const CSS_ESCAPE_PARTS = /\\(?:([0-9a-f]{1,6})(?:\r\n|[\t\n\f\r ])?|([^\n\f\r]))/gi;
+
+// CSS identifiers compare after escapes are decoded. Custom property names remain case-sensitive.
+function decodeCssIdentifier(identifier) {
+  return identifier.replace(CSS_ESCAPE_PARTS, (_escape, hex, literal) => {
+    const point = Number.parseInt(hex, 16);
+    const scalar = point > 0 && point <= 0x10ffff && (point < 0xd800 || point > 0xdfff);
+    const character = { true: () => String.fromCodePoint(point), false: () => "\uFFFD" };
+    return hex === undefined ? literal : character[scalar]();
+  });
+}
+
+function cssVarReferences(cssText) {
+  const matches = [...cssText.matchAll(CSS_TOKENS)];
+  return new Set(matches.filter((match) => match[2] !== undefined)
+    .filter(([, name]) => decodeCssIdentifier(name).toLowerCase() === "var")
+    .map(([, , token]) => decodeCssIdentifier(token))
+    .filter((token) => token.startsWith("--")));
+}
 
 // The conditional group at-rules whose bodies hold nested style rules. Their preludes are left untouched
 // (prefixing `@media (...)` with a class is invalid CSS — this is what §6.2 means by "leave @media alone")
@@ -56,24 +78,38 @@ export function scopeCss(cssText, block) {
     .join("\n");
 }
 
-// The style.json <-> CSS token bijection for one organism (§6.5). A violation is raised for a declared
-// token that is not namespaced under `--<block>-`, a declared token never referenced via var() in the CSS,
-// or a block-namespaced var() reference the manifest does not declare. References to shared tokens from
-// other sources (honest-page's `--ht-` base tokens, §6.3/§6.4) are not block-namespaced and are left to
-// their own owner, so they are exempt from this bijection. Pure: manifest and CSS text in, findings out.
+// Match CSS references against the organism's owned tokens and its declared Page dependencies.
 export function tokenContractViolations(manifest, cssText) {
   const prefix = `--${manifest.block}-`;
-  const used = new Set([...cssText.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1]));
+  const owns = (token) => token.startsWith(prefix) && !token.startsWith("--ht-");
+  const used = cssVarReferences(cssText);
   const violations = [];
   for (const token of Object.keys(manifest.tokens)) {
     const messages = {
       true: () => used.has(token) ? [] : [`declared token ${token} is never referenced via var() in the CSS`],
       false: () => [`declared token ${token} is not namespaced under ${prefix}`],
     };
-    violations.push(...messages[token.startsWith(prefix)]());
+    violations.push(...messages[owns(token)]());
   }
-  for (const token of [...used].filter((name) => name.startsWith(prefix) && !Object.hasOwn(manifest.tokens, name))) {
-    violations.push(`CSS references ${token} but style.json does not declare it`);
+  const uses = new Set();
+  for (const token of manifest.uses ?? []) {
+    const messages = {
+      duplicate: () => [`Page use ${token} is declared more than once`],
+      foreign: () => [`declared use ${token} is not a canonical Page token`],
+      valid: () => used.has(token) ? [] : [`declared Page use ${token} is never referenced via var() in the CSS`],
+    };
+    const kind = uses.has(token) ? "duplicate" : { true: "valid", false: "foreign" }[PAGE_TOKENS.has(token)];
+    violations.push(...messages[kind]());
+    uses.add(token);
+  }
+  for (const token of used) {
+    const messages = {
+      owned: () => Object.hasOwn(manifest.tokens, token) ? [] : [`CSS references ${token} but style.json does not declare it`],
+      page: () => uses.has(token) ? [] : [`CSS references ${token} but style.json uses does not declare it`],
+      foreign: () => [`CSS references ${token} which is neither block-owned nor a canonical Page token`],
+    };
+    const kind = owns(token) ? "owned" : { true: "page", false: "foreign" }[PAGE_TOKENS.has(token)];
+    violations.push(...messages[kind]());
   }
   return violations;
 }
