@@ -306,7 +306,18 @@ When a molecule's template includes a button atom, the button's classes remain `
 
 **Atoms and molecules:** namespace is declared by convention, not enforced. The CSS file is a static asset. A well-named component author writes only namespaced classes. The convention is simple enough to follow without tooling.
 
-**Organisms:** namespace is enforced at mount time by the component runtime. Split selector lists only at top-level commas. An owned selector starts with the exact BEM block class, an element class (`.<block>__name`), or a modifier class (`.<block>--name`). A sibling combinator that can move the match outside the leading owned element requires scoping under the block. Only the bare selectors `html`, `body`, `:root` and `*` are intentionally global. Prefix every other selector with the block and a descendant combinator. At-rule statements and group preludes are preserved. The contained style rules of conditional groups and layers are scoped.
+**Organisms.** The component runtime enforces namespace ownership when it mounts the organism's stylesheet. Selector list separators are top-level, unescaped commas. Commas inside strings, attributes, functions, or escapes are part of the selector.
+
+| Selector or rule | Scope result |
+| --- | --- |
+| Bare `html`, `body`, `:root`, or `*` | Global. |
+| Leading exact BEM block, element (`.<block>__name`), or modifier (`.<block>--name`) class | Unchanged when the selector cannot escape that owned element. |
+| Leading owned class followed by a sibling combinator that can escape the owned element | Scoped beneath the block with a descendant combinator. |
+| Other selectors | Scoped beneath the block with a descendant combinator. |
+| At-rule statement or prelude | Preserved. |
+| Style rule within a conditional group or layer | The same selector rules apply inside the group. |
+
+Escaped selector punctuation does not act as a separator or combinator. Custom property declarations and references remain intact (§6.3).
 
 The rewriting is automatic. An organism author who writes `.row` inside `data-table.css` gets `.data-table .row` after the scan. An atom author who writes `.button` inside their own `button.css` is never scanned by the organism — the atom's CSS file is separate and mounted globally before any organism mounts.
 
@@ -363,16 +374,7 @@ Atoms and molecules have no `style.json`. Their CSS uses tokens from the applica
 
 At the organism boundary, every input arriving from an HTTP request must pass through `classify()` before the organism renders. The organism receives a typed manifest. Atoms and molecules receive only what the organism passes down to them as parameters. No raw string from an HTTP request may reach an atom or molecule.
 
-```python
-# Python example — same logic in all target languages
-manifest = classify(
-    tokens = [*path_params.values(), *query_params.values()],
-    vocab  = table_vocab,
-    bind   = table_binding,
-)
-# manifest: {"page": "2", "sort": "name", "order": "asc", "filter": "active"}
-# The organism template receives manifest, not raw query strings.
-```
+The organism's intake classifies the declared request values with the organism vocabulary and binding, including path and query parameters and domx state when present. Page intake owns the `_state` transport and the merge precedence (honest-page §10.3). The template receives the classified slots, such as page, sort, order, and filter, through the manifest contract.
 
 Atoms and molecules never call `classify()`. They receive only typed values passed down from the organism that composes them.
 
