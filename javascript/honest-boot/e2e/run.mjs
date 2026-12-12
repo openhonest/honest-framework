@@ -49,17 +49,25 @@ try {
   // Initial pass: the declared element's module loaded and inited it, and it was classified.
   assert.equal(await page.getAttribute("#first", "data-formatted"), "currency");
   assert.deepEqual(await page.evaluate(() => window.__classified), ["currency"]);
+  assert.deepEqual(await page.evaluate(() => window.__rendered), [
+    ["outer", { event_type: "hf.component.rendered", payload: { component: "panel" } }],
+    ["first", { event_type: "hf.component.rendered", payload: { component: "amount" } }],
+  ]);
 
   // Simulate an HTMX swap: insert a new declared element; the observer must drive a rescan.
   await page.evaluate(() => {
     const span = document.createElement("span");
     span.id = "second";
     span.setAttribute("hf-format", "date");
+    span.setAttribute("data-component", "amount");
     span.textContent = "5";
     document.body.appendChild(span);
   });
   await page.waitForFunction(() => document.getElementById("second")?.dataset.formatted === "date");
   assert.ok((await page.evaluate(() => window.__classified)).includes("date"));
+  assert.deepEqual((await page.evaluate(() => window.__rendered)).slice(2), [
+    ["second", { event_type: "hf.component.rendered", payload: { component: "amount" } }],
+  ]);
 
   console.log("e2e: passed — initial load/init/classify, and rescan on swap, in a real browser.");
 } catch (error) {

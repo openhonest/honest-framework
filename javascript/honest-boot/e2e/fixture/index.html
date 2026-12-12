@@ -5,7 +5,9 @@
     <title>honest-boot e2e fixture</title>
   </head>
   <body>
-    <span id="first" hf-format="currency">1299.99</span>
+    <section id="outer" data-component="panel">
+      <span id="first" data-component="amount" hf-format="currency">1299.99</span>
+    </section>
     <script type="module">
       // The composition root: the real browser wiring the unit tests could not exercise. It builds the
       // real deps — a DOM query, dynamic import from the registry, an emit sink, and a MutationObserver
@@ -21,11 +23,13 @@
       const registry = { "honest-format": "./honest-format.stub.js" };
 
       window.__classified = [];
+      window.__rendered = [];
       const deps = {
         query: (root, selector) => Array.from(root.querySelectorAll(selector)),
         vocabulary,
         importer: (name) => import(registry[name]),
         emit: (element, config) => window.__classified.push(config.config.format),
+        emitRendered: (element, event) => window.__rendered.push([element.id, event]),
         loaded: [],
         // Pass each inserted subtree to Boot. The observer ignores the module's attribute writes.
         subscribe: (cb) => new MutationObserver((records) => {

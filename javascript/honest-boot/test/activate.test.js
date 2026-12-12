@@ -88,3 +88,27 @@ test("activate includes a matching subtree root before its descendants", async (
     emit: assert.fail,
   }), []);
 });
+
+test("activate reports each rendered component, including a nested component with the same block", async () => {
+  const component = (block) => ({ matches: (selector) => selector === "[data-component]", getAttribute: (name) => {
+    assert.equal(name, "data-component");
+    return block;
+  } });
+  const root = component("card");
+  const nested = component("card");
+  const rendered = [];
+  const deps = {
+    query: (target, selector) => {
+      assert.equal(target, root);
+      return selector === "[data-component]" ? [nested] : [];
+    },
+    vocabulary: VOCAB,
+    importer: assert.fail,
+    loaded: [],
+    emit: assert.fail,
+    emitRendered: (element, event) => rendered.push([element, event]),
+  };
+  await activate(root, deps);
+  const event = { event_type: "hf.component.rendered", payload: { component: "card" } };
+  assert.deepEqual(rendered, [[root, event], [nested, event]]);
+});
