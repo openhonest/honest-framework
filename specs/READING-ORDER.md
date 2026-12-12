@@ -38,7 +38,7 @@ The longest track, and the one the build order was written for. Read in this ord
 7. `specs/honest-conformance-suite.md`, 775 lines. The 45 laws an implementation is measured against, by module.
 8. `specs/finite-testability.md`, 94 lines. The shared predicate that `honest-check` enforces as a gate and the Slop Audit measures as an instrument. Short, and it settles what "testable" means for both.
 9. The remaining code-quality specs, in build order: `honest-errors` (237), `honest-gherkin` (385), `honest-observe` (1,653), `honest-rca` (165), `honest-persist` (1,306), `honest-auth` (301), `honest-state` (113), `honest-features` (583).
-10. The application-production specs, in build order: `honest-page` (483), `honest-DOM` (377), `honest-format` (250), `honest-components` (489), `honest-alerts` (694), `honest-boot` (87). Read `honest-alerts` sections 1 and 2 before `honest-page` section 4, for the reason given under Known defects.
+10. The application-production specs, in build order: `honest-page` (483), `honest-DOM` (377), `honest-format` (250), `honest-components` (489), `honest-alerts` (694), the proposed `honest-dispatch` (322) as its last-mile companion, `honest-boot` (87). Read `honest-alerts` sections 1 and 2 before `honest-page` section 4, for the reason given under Known defects.
 
 `honest-estimate` (194 lines) is not in this track. It is authoring tooling that reads the `.hd` intermediate representation, and nothing depends on it.
 
@@ -129,6 +129,7 @@ One line per document. "Assumes" names what a reader needs first. "Canonical" me
 | `honest-format-architecture.md` | 250 | **Canonical** for the `hf-*` attribute grammar, the format vocabulary, and the declared manifest HC-REF004 resolves against. | honest-DOM |
 | `honest-components-architecture.md` | 489 | **Canonical** for atoms, molecules, organisms, and the CSS namespace contract. Its own orientation section comes first. | honest-page, honest-format |
 | `honest-alerts-architecture.md` | 694 | **Canonical** for actors, the mailbox as projection, the routing table, and `send_and_wait()`. | honest-observe, honest-persist, honest-auth |
+| [`honest-dispatch-architecture.md`](03-application-production/honest-dispatch-architecture.md) | 322 | **Draft** contract for delivery packets, channel adapters, and typed delivery outcomes. | honest-alerts |
 | `honest-boot-architecture.md` | 87 | **Canonical** for the client bootloader. Last in the build order, shortest document in the tier. | honest-DOM, honest-format, honest-components |
 
 ### Articles and implementation notes
