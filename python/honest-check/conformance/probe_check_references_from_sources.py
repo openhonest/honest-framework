@@ -50,6 +50,54 @@ def probe_check_references_from_sources() -> list[str]:
     observed = check(sources, {"hf-format": ["currency"]})
     match observed == expected:
         case True:
-            return []
+            return _static_route_controls(check)
         case False:
             return [f"check_references_from_sources: expected {expected!r}, got {observed!r}"]
+
+
+def _static_route_controls(check):
+    """Use the source-to-reference door for accepted tables and rejected lookalikes."""
+    listing = b'ROUTES = [{"method": "GET", "path": "/rows/{id}"}]\n'
+    singleton = b'ROUTES = ({"method": "GET", "path": "/rows/{id}"},)\n'
+    cases = (
+        ("returned literal table", listing, b"return ROUTES", True),
+        ("list copy", listing, b"return list(ROUTES)", True),
+        ("tuple copy", listing, b"return tuple(ROUTES)", True),
+        ("returned tuple table", singleton, b"return ROUTES", True),
+        ("copied rows", listing, b"return [dict(row) for row in ROUTES]", True),
+        ("ignored expression", listing, b"ROUTES\n    return []", False),
+        ("different function", listing, b"return custom(ROUTES)", False),
+        ("computed table", listing, b"return list(transform(ROUTES))", False),
+        ("wrong comprehension entry", listing, b"return [dict(unrelated) for row in ROUTES]", False),
+        ("different comprehension function", listing, b"return [copy(row) for row in ROUTES]", False),
+        ("shadowed table", listing, b"ROUTES = other\n    return ROUTES", False),
+        ("ambiguous tables", listing + listing, b"return ROUTES", False),
+        (
+            "damaged literal row",
+            b'ROUTES = [{"method": "GET", "path": "/rows/{id}", "chain": }]\n',
+            b"return ROUTES",
+            False,
+        ),
+        ("inline tuple expression", listing, b"return ROUTES,", False),
+    )
+    failures = []
+    template = {
+        "path": "rows.html",
+        "text": b'<a hx-get="/rows/{{ row.id }}">Row</a><a hx-get="/missing">Missing</a>',
+    }
+    for label, declarations, statement, mounted in cases:
+        source = declarations + b"def route_table():\n    " + statement + b"\n"
+        findings = check([{"path": "routes.py", "text": source}, template], None)
+        targets = ("/missing",) if mounted else ("/rows/{{ row.id }}", "/missing")
+        actual = [(finding["rule_id"], finding["source_location"], finding["message"]) for finding in findings]
+        expected = [
+            ("HC-REF001", "rows.html", f"template action targets GET {path!r}, which no route mounts")
+            for path in targets
+        ]
+        if actual != expected:
+            failures.append(f"{label}: expected {expected!r}, got {actual!r}")
+    for source in (b"def route_table():\n", b"def route_table(:\n    return ROUTES\n"):
+        findings = check([{"path": "routes.py", "text": listing + source}, template], None)
+        if findings:
+            failures.append(f"incomplete route definition armed reference checking: {findings!r}")
+    return failures
