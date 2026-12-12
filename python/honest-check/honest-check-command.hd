@@ -65,6 +65,8 @@ module honest-check-command
   # parse (§HC-R002: "a gate that reports clean over a declaration it could not open is no gate").
   # The raw reason travels by return. The private command route sends the CliAdmissionFault
   # from read_fault to terminal policy.
+  type ParseFailure = foreign "honest-parse.ParseFailure"
+
   type CliAdmissionFault = {
     problem: str
     remedy: str

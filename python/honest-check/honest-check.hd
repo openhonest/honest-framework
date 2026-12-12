@@ -18,6 +18,12 @@ module honest-check
              "honest-parse" : "the grammar-directed parser, which returns a tree with recovery or its original fault" }
   outputs = { "stderr" : "startup violations and parser failures reported by the configured warn or halt disposition" }
 
+  type HonestCheckError = foreign "honest_check.errors.HonestCheckError"
+  type SystemExit = foreign "builtins.SystemExit"
+  type T = foreign "caller" note "The caller determines the value type shared across occurrences of T in one signature."
+  type K = foreign "caller" note "The caller determines the key type shared across occurrences of K in one signature."
+  type Thunk = Callable note "A zero-argument callable whose return type is the argument of Thunk<T>."
+
   type Diagnostic = {
     rule_id: RuleId
     severity: str

@@ -11,7 +11,7 @@ from honest_design import read_hd
 from honest_design.type_resolution import check_type_references, collect_type_references
 
 
-_BUILTIN_NAMES = ("str", "int", "bool", "void", "any", "handle", "list", "dict", "set", "Callable")
+_BUILTIN_NAMES = ("str", "int", "bool", "void", "any", "handle", "list", "dict", "set", "Callable", "bytes", "float", "tuple")
 _REQUIREMENT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*")
 
 

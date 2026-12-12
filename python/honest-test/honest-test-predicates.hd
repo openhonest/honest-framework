@@ -16,6 +16,8 @@ module honest-test-predicates
 
   vocabulary PredicateClass = { predicate_classes } note "the closed class a predicate is sorted into (section 2); classify_predicate returns exactly one."
 
+  type Node = foreign "tree-sitter"
+
   type SuppliedCases = {
     valid: list<str>
     invalid: list<str>

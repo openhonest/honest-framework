@@ -12,6 +12,10 @@ module honest-errors
   outputs = {}
 
   # Foreign payloads arrive as data from the host.
+  type T = foreign "caller" note "The caller determines the value type shared across occurrences of T in one signature."
+  type K = foreign "caller" note "The caller determines the key type shared across occurrences of K in one signature."
+  type Thunk = Callable note "A zero-argument callable whose return type is the argument of Thunk<T>."
+
   type JSErrorPayload = foreign "browser" note "one raw browser JavaScript error object, the value a host's window.onerror (or equivalent) hands honest-errors' capture door (§2). A browser owns the shape, so it is foreign: honest-errors reads the keys classify_js_payload needs — message, source, lineno, colno, stack, url, user_agent, timestamp and a context dict (§2) — and never defines them. A required key missing from it is what classify_js_payload returns a malformed_payload Fault for (§3)."
 
   type PythonExceptionPayload = foreign "cpython" note "one raw server Python exception payload, the value a host's HTTP-framework error handler or @catch_at_boundary hands the capture door (§2). CPython owns the shape, so it is foreign: honest-errors reads the keys classify_py_payload needs — exception_type, message, tb_file, tb_line, tb_function, traceback and a context dict (§2) — and never defines them. A required key missing from it is what classify_py_payload returns a malformed_payload Fault for (§3)."
