@@ -226,7 +226,7 @@ def _validate_mutation_bounds(memory_limit_bytes, sample_interval_seconds, captu
 # inherits: hd=python/honest-test/honest-test.hd::_sample_group_rss -> feature=specs/features/honest-test.feature::_sample_group_rss reads and sums ps resident KiB for the requested process group and returns bytes -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
 # hd: _sample_group_rss
 def _sample_group_rss(group, timeout):
-    """Return summed RSS in bytes, with zero for a group that has already exited."""
+    """Return summed RSS in bytes and None when the group has no rows."""
     try:
         result = subprocess.run(
             ["ps", "-axo", "pgid=,rss="],
@@ -234,7 +234,8 @@ def _sample_group_rss(group, timeout):
         )
         pgid = _pick(group is None, os.getpgrp, lambda: group)
         rows = [tuple(map(int, line.split())) for line in result.stdout.splitlines()]
-        return sum(kib * 1024 for _, kib in filter(lambda row: row[0] == pgid, rows))
+        resident = [kib * 1024 for _, kib in filter(lambda row: row[0] == pgid, rows)]
+        return _pick(bool(resident), lambda: sum(resident), lambda: None)
     except subprocess.TimeoutExpired:
         return type_fault("sample_timeout", "The process sampler exhausted its deadline.", "server", [], {})
     except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -339,13 +340,16 @@ def _observe_mutation_child(child, memory_limit_bytes, sample_interval_seconds, 
                             return {"output": "", "completed": False}
                         case {"code": _}:
                             return rss
-                    match (_memory_ceiling_exceeded(rss, memory_limit_bytes), rss == 0 and not _mutation_child_exited(child)):
-                        case True, _:
-                            return {"output": "", "completed": False, "memory_limit": {
-                                "observed_bytes": rss, "ceiling_bytes": memory_limit_bytes,
-                            }}
-                        case _, True:
-                            return _unbounded_child("The sampler cannot observe the running source group.")
+                        case None:
+                            match _mutation_child_exited(child):
+                                case False:
+                                    return _unbounded_child("The sampler cannot observe the running source group.")
+                        case _:
+                            match _memory_ceiling_exceeded(rss, memory_limit_bytes):
+                                case True:
+                                    return {"output": "", "completed": False, "memory_limit": {
+                                        "observed_bytes": rss, "ceiling_bytes": memory_limit_bytes,
+                                    }}
                     next_sample = now + sample_interval_seconds
             wait = max(0, min(next_sample, deadline) - time.monotonic())
             for key, block in _read_mutation_events(selector, wait):
@@ -376,7 +380,7 @@ def _check_mutation_sampling(timeout, platform):
             return _unbounded_child(message)
         case {"code": _}:
             return rss
-        case 0:
+        case None | 0:
             return _unbounded_child("No supported sampler can observe this process group.")
     return None
 

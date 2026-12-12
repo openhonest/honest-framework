@@ -543,7 +543,7 @@ module honest-test
 
   fn _unbounded_child : (message: str) -> Fault pure_call "honest-type.fault" note "Builds the explicit Fault returned when sampling cannot be maintained."
 
-  reader fn _sample_group_rss : (group: int | NOTHING, timeout: float) -> int | Fault side_effect reads "process" pure_call "honest-type.fault" note "Reads and sums ps resident KiB for the requested process group and returns bytes."
+  reader fn _sample_group_rss : (group: int | NOTHING, timeout: float) -> int | NOTHING | Fault side_effect reads "process" pure_call "honest-type.fault" note "Reads and sums ps resident KiB for the requested process group and returns bytes. A group listed with zero RSS returns zero. A group absent from the process table returns NOTHING."
 
   fn _validate_mutation_bounds : (memory_limit_bytes: int, sample_interval_seconds: float, capture_limit_bytes: int) -> Fault | NOTHING pure_call "honest-type.fault" note "Validates positive integer byte limits and a positive finite sampling interval."
 

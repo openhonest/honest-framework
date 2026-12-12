@@ -100,6 +100,17 @@ def probe_sampler_scope():
             return [f"missing group observations must fail closed, got {results!r}"]
         if "running source group" not in missing_child["message"]:
             return [f"a lost child group must name the failed observation, got {missing_child!r}"]
+    child = boundary._start_mutation_child("from time import sleep; sleep(0.25)")
+    with child, _sampler(f"printf '%s 0\\n' {child.pid}"):
+        try:
+            observed = boundary._observe_mutation_child(
+                child, memory_limit_bytes=536870912, capture_limit_bytes=64,
+                sample_interval_seconds=0.01, deadline_seconds=2,
+            )
+        finally:
+            reject_cleanup_fault(boundary._stop_mutation_group(child))
+    if observed != {"output": "", "completed": True}:
+        return [f"a named group with zero RSS is a real sample, got {observed!r}"]
     return []
 
 
