@@ -126,7 +126,7 @@ def _run_startup(paths, severity, on_error):
                 break
             case ready:
                 for context in ready:
-                    findings.extend(check_source(context, None))
+                    findings.extend(check_source(context, None, startup=True))
     else:
         result = {
             "all": findings,

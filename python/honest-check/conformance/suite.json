@@ -4,6 +4,13 @@
   "note": "Per-rule test-of-record. Covers every rule check_source runs from a single source string with no declaration and no project context. Parse gate: HC-SYN. Construction (section 4.1): HC003/HC006/HC007/HC011, HC-SM01/HC-SM02/HC-SM05. Single-file static purity (section 4.2): HC-P001/P002/P003/P004/P005/P006/P007/P010/P011/P014/P015/P016/P019/P020, and the predicate rules HC009/HC011. Vocabulary-binding pairs are read from one file through a classify()/link() call with a bind= keyword, so these rules fire from a single source too: HC004 (dead base type), HC005 (unused binding key), HC-P013 (routing key bound to a predicate). Link purity and emission: HC008, HC010. State reachability: HC-SM03. Feature flags, read from a module-scope FEATURES dict literal and feature_state() call sites: HC-HF001, HC-HF002. Suppression directives: HC-SUP001 (dead directive), HC-SUP002 (directive with no reason). Deferred to the probes, because a single source string cannot carry the context they read: HC001/HC002 (route-derived boundary vocabulary), HC-REF001-012 (route map, template roots, stylesheet classes, format manifest, cross-module .hd seams), HC-R001-R006/HC-OR001/HC-OR003/HC-A002 (the .hd role map, which the runner passes as None), HC-A001 (project-wide AuthProvider), HC-P018 (dynamic-dispatch call graph), HC-ST001/HC-ST002 (persist and DOM manifest). HC-SM04 (dead state) reads the state-machine's terminal set; HC-SM05-100 now declares its sink state terminal so an HC-SM04 case and HC-SM05-100 both pass. HC-P017 (serializer not declared as a chain link) reads the declared return-type annotation: a function annotated with an HTTP response type must be a @link with an emits vocabulary. HC-SM04 and HC-P017 are not yet wired into check_source, so their firing cases (HC-SM04-001, HC-P017-001) are expected-RED until the rules land.",
   "cases": [
     {
+      "id": "HC-SYN-002",
+      "description": "An intact branch beside damaged syntax still reports HC-P001 after HC-SYN",
+      "category": "HC-SYN",
+      "input": {"language": "python", "source": "if flag:\n    pass\nbroken =\n"},
+      "expected": {"diagnostics": [{"rule": "HC-SYN", "severity": "error"}, {"rule": "HC-P001", "severity": "error", "line": 1}]}
+    },
+    {
       "id": "HC-SYN-001",
       "description": "Source that does not parse fires HC-SYN and gates every other rule; the finding is file-level, so it carries no single line",
       "category": "HC-SYN",

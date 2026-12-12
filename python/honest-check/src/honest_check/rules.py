@@ -206,13 +206,12 @@ def _sm04(ctx, machine, states, transitions, terminal, reachable):
     ]
 
 
-def _state_machine_rules(ctx, machine):
+def _state_machine_rules(ctx, machine, startup):
     keywords = call_arguments(ctx, machine)["keywords"]
     states = _vocab_members(ctx, read_or(keywords, "states", None))
     events = _vocab_members(ctx, read_or(keywords, "events", None))
     initial = _string_value(read_or(keywords, "initial", None))
     transitions = _transitions(ctx, read_or(keywords, "transitions", None))
-    terminal = _terminal_states(ctx, read_or(keywords, "terminal", None))
     bad_state = any(t["from"] not in states or t["to"] not in states for t in transitions)
     bad_event = any(t["event"] not in events for t in transitions)
     bad_initial = bool(initial is not None and initial not in states)
@@ -220,21 +219,21 @@ def _state_machine_rules(ctx, machine):
     # machine: a bad transition (HC-SM01), a bad event (HC-SM02) or a bad initial state
     # (HC-SM05) is the structural fault, and echoing it as a storm of unreachable or
     # dead states would bury the one finding that names the cause.
-    sound = not bad_state and not bad_event and not bad_initial
-    reachable = pick(sound, lambda: _sm_reachable(initial, transitions), lambda: set())
+    sound = not startup and not bad_state and not bad_event and not bad_initial
+    reachable = pick(sound, lambda: _sm_reachable(initial, transitions), set)
     return (
         pick(bad_state, lambda: [diagnostic(ctx, "HC-SM01", "error", "transition-table state not in the states vocabulary", machine)], lambda: [])
         + pick(bad_event, lambda: [diagnostic(ctx, "HC-SM02", "error", "transition-table event not in the events vocabulary", machine)], lambda: [])
         + pick(bad_initial, lambda: [diagnostic(ctx, "HC-SM05", "error", "initial state not in the states vocabulary", machine)], lambda: [])
         + pick(sound, lambda: _sm03(ctx, machine, states, initial, reachable), lambda: [])
-        + pick(sound, lambda: _sm04(ctx, machine, states, transitions, terminal, reachable), lambda: [])
+        + pick(sound, lambda: _sm04(ctx, machine, states, transitions, _terminal_states(ctx, read_or(keywords, "terminal", None)), reachable), lambda: [])
     )
 
 
-def _hc_state_machines(ctx):
+def _hc_state_machines(ctx, startup):
     out = []
     for machine in _calls_named(ctx, "state_machine"):
-        out.extend(_state_machine_rules(ctx, machine))
+        out.extend(_state_machine_rules(ctx, machine, startup))
     return out
 
 
@@ -504,6 +503,10 @@ def check_construction(ctx):
     state-machine rules, the vocabulary/binding pairing rules HC004/HC-P013, and
     the link rule HC008, dispatched by the framework constructor each call
     resolves to."""
+    return _startup_construction(ctx, False) + _hc004(ctx) + _hc_p013(ctx) + _hc008(ctx)
+
+
+def _startup_construction(ctx, startup):
     composed_findings = []
     for vocab in _calls_named(ctx, "vocabulary"):
         surface = vocabulary_types(ctx, vocab)
@@ -521,10 +524,7 @@ def check_construction(ctx):
         + _hc003(ctx)
         + composed_findings
         + _hc011(ctx)
-        + _hc_state_machines(ctx)
-        + _hc004(ctx)
-        + _hc_p013(ctx)
-        + _hc008(ctx)
+        + _hc_state_machines(ctx, startup)
     )
 
 
@@ -930,13 +930,19 @@ def _roles_from(declaration):
 
 # inherits: hd=python/honest-check/honest-check.hd::check_source -> feature=specs/features/honest-check.feature::check_source runs per-file rules with exact definition roles -> test=python/honest-check/conformance/probe_check_source_definition_roles.py::probe_check_source_definition_roles
 # hd: check_source
-def check_source(context, declaration):
+def check_source(context, declaration, *, startup=False):
     """The pure rule-running core (§3.4): the HC-SYN parse gate first, then the two
     rule sub-cores and the suppression pass. A violation returns as a Diagnostic,
     never an exception."""
+    syntax = []
     match context["root"].has_error:
         case True:
-            return [file_diagnostic(context["path"], "HC-SYN", "error", "source does not parse")]
+            syntax.append(file_diagnostic(context["path"], "HC-SYN", "error", "source does not parse"))
+            match startup:
+                case True:
+                    return syntax
+            statements = filter(lambda node: not node.has_error, context["root"].named_children)
+            context = {**context, "nodes": [node for statement in statements for node in walk(statement)]}
 
     match declaration:
         case None:
@@ -947,5 +953,9 @@ def check_source(context, declaration):
             roles = exact_roles
 
     ctx = {**context, "roles": roles}
-    combined = check_construction(ctx) + check_per_file(ctx) + _configured_findings(ctx)
-    return apply_suppression(ctx, combined)
+    match startup:
+        case True:
+            combined = _startup_construction(ctx, True)
+        case False:
+            combined = check_construction(ctx) + check_per_file(ctx) + _configured_findings(ctx)
+    return syntax + apply_suppression(ctx, combined)
