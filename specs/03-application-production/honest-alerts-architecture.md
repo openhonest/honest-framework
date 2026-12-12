@@ -485,6 +485,12 @@ alert_lifecycle = state_machine(
 
 State transitions produce events in honest-observe: `alert.delivered`, `alert.read`, `alert.acknowledged`, `alert.actioned`, `alert.escalated`, `alert.expired`, `alert.failed`. These events feed back into the mailbox projection.
 
+The pure helpers in `honest_alerts.lifecycle` take the current message state and explicit host-supplied evidence. `delivery_transition` selects `deliver` from the created state only after a confirmed delivery. Relay acceptance stops blind re-dispatch and preserves its external reference on the transport outcome, while the message state remains unchanged. `delivery_transition` selects `fail` only for a nonempty plan with every planned delivery terminally failed. Pending, accepted and retryable work keep the message open.
+
+`escalation_deadline` adds the rule's window to `sent_at` if the origin is omitted or explicitly `sent`. An explicit `delivered` origin waits for a confirmed delivery time. `timed_transition` selects the next transition from explicit deadlines and an optional valid reply for that tick. At the expiry deadline a valid reply or acknowledgment wins. Escalation is skipped on that expiry tick, and an unreplied message can expire once the clock strictly exceeds the deadline. After the expiry deadline, expiry takes precedence over escalation and replies arriving on the later tick. Escalation is selected from delivered or read.
+
+`lifecycle_event` builds message-correlated event records for terminal delivery failure, expiry and escalation. These helpers return data for the host. Durable claim and finalization remain a later schema-migration unit. In that unit an explicit Alerts orchestrator owns one transaction on a host-supplied connection and append seam, committing or rolling back queue state and delivery outcome event publication together.
+
 ---
 
 ## 8. send() and send_and_wait()
@@ -625,8 +631,10 @@ Body: { "option_id": "approve", "reply_payload": {} }
 
 The reply endpoint:
 1. Appends `alert.replied` to honest-observe with the option and actor
-2. Appends `alert.acknowledged` to honest-observe
+2. Appends `alert.acknowledged` for a standard reply, or `alert.actioned` when the chosen option explicitly declares a non-acknowledging action
 3. Returns an empty fragment that HTMX uses to remove the surface from the DOM
+
+The pure `reply_events` helper builds these two event records in order. The host supplies the validated option and its explicit acknowledgment or action intent. The option ID alone does not determine intent.
 
 ---
 
