@@ -33,6 +33,7 @@ from honest_gherkin.cli import (
     read_feature_source,
     run_cli,
 )
+from honest_gherkin import ir
 from honest_gherkin.run import _classify_exception, run_feature
 from honest_type import fault
 
@@ -634,6 +635,7 @@ def run():
         "io": _probe_io(),
         "entry_point": _probe_entry_point(),
         "structural": _probe_structural_contracts(),
+        "ir_fields": _probe_ir_fields(),
     }
     violations = [(name, messages) for name, messages in probes.items() if messages]
     for name, messages in violations:
@@ -641,6 +643,31 @@ def run():
     passed = sum(1 for messages in probes.values() if not messages)
     print(f"HG laws: {passed} passed, {len(violations)} failed, {len(probes)} total")
     return 0 if not violations else 1
+
+
+def _probe_ir_fields():
+    """Check the field names and requiredness of the declared Python IR records."""
+    fields = {
+        ir.Step: "kind resolved_kind text source_line",
+        ir.Scenario: "name steps tags source_line",
+        ir.Feature: "name description scenarios background_steps source_path",
+        ir.CompiledPattern: "regex captures",
+        ir.StepPattern: "kind pattern handler",
+        ir.StepRegistry: "patterns",
+        ir.StepMatch: "pattern captures",
+        ir.StepResult: "step status fault",
+        ir.ScenarioReport: "name status step_results duration_ms",
+        ir.FeatureReport: "feature_name source_path scenarios total_passed total_failed",
+        ir.StepFault: "code scenario_name step_text detail",
+    }
+    failures = []
+    for record, names in fields.items():
+        keys = frozenset(names.split())
+        required, optional = (frozenset(), keys) if record is ir.Step else (keys, frozenset())
+        if (record.__required_keys__, record.__optional_keys__) != (required, optional):
+            failures.append(f"{record.__name__} must declare required fields {sorted(required)!r} "
+                            f"and optional fields {sorted(optional)!r}")
+    return failures
 
 
 if __name__ == "__main__":
