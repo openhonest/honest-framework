@@ -90,7 +90,12 @@ def _check_route_intake():
         actual = [(d["rule"], d["line"], d["message"]) for d in json.loads(output.getvalue())["diagnostics"]]
         if (result, actual) != ("1", [("HC002", 4, expected)]):
             failures.append(f"route intake returned {result!r}, {actual!r}")
-    route.write_text(route.read_text().replace("@link(accepts=accepted)", "@link(accepts=accepted, boundary=True)"))
+    initial_route = route.read_text()
+    for expression in ("chosen_chain", "build(other)", "chain(external)"):
+        route.write_text(initial_route.replace("chain(accept)", expression), encoding="utf-8")
+        if _run(["routes.py", "rows.html", "--rule", "HC002"]) != "0":
+            failures.append(f"An unverified first link in {expression} must supply no intake evidence")
+    route.write_text(initial_route.replace("@link(accepts=accepted)", "@link(accepts=accepted, boundary=True)"))
     if _run(["routes.py", "rows.html", "--rule", "HC002"]) != "0":
         failures.append("an explicit boundary link must receive the raw input")
     return failures

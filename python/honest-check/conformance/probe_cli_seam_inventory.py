@@ -133,8 +133,13 @@ def probe_cli_seam_inventory():
         evidence = io.StringIO()
         with redirect_stdout(evidence):
             result = run_check([str(caller), "--format", "json"])
-        actual = [(d["rule"], d["severity"], d["line"]) for d in json.loads(evidence.getvalue())["diagnostics"]]
+        findings = json.loads(evidence.getvalue())["diagnostics"]
+        actual = [(d["rule"], d["severity"], d["line"]) for d in findings]
         expected = [("HC-ST001", "error", 3), ("HC-ST001", "error", 3), ("HC-REF008", "error", None)]
         if (result, actual) != ("1", expected):
             return [f"Expected two interior writes and a bare seam, got {result!r}, {actual!r}"]
+        messages = [d["message"] for d in findings if d["rule"] == "HC-ST001"]
+        expected_message = "Persisted state write in an interior function. Move it to a declared I/O boundary."
+        if messages != [expected_message, expected_message]:
+            return [f"Expected an actionable remedy on each persisted-state finding, got {messages!r}"]
     return []

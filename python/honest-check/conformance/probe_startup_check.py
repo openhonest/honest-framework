@@ -34,6 +34,7 @@ _CASES = (
     (("broken.py",), "raise", {"raise": (_RECOVERED_MESSAGE,), "parse_failure": False, "stderr": ""}),
     (("broken.py",), "halt", {"exit": (int, 1), "stderr": _RECOVERED_MESSAGE + "\n"}),
     (("clean.py",), "halt", {"return": []}),
+    (("machine.py",), "halt", {"return": []}),
 )
 
 
@@ -77,6 +78,11 @@ def probe_startup_check():
         "chain.py": b"p = chain(links=[])\n",
         "broken.py": b"def broken(  :::\n",
         "clean.py": b"answer = 42\n",
+        "machine.py": (
+            b'machine = state_machine(states=vocabulary({"state": {"a", "b"}}), '
+            b'events=vocabulary({"event": {"go"}}), initial="a", '
+            b'transitions={("a", "go"): "a"})\n'
+        ),
     }
     bad = []
     for sources, cases in ((legacy_sources, _CASES), (_MIXED_SOURCES, _MIXED_CASES)):
