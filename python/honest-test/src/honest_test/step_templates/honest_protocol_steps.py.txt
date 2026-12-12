@@ -1,0 +1,190 @@
+# Standard honest-test steps. Do not edit.
+from functools import partial
+from html import unescape
+from json import loads
+import re
+
+from honest_gherkin import register_step
+from honest_parse import parse_root_node, walk
+
+
+def _request_field(context, field, value):
+    request = context.get("request", {})
+    return {**context, "request": {**request, field: value}}
+
+
+def _request_named(context, field, name, value):
+    items = context.get("request", {}).get(field, {})
+    return _request_field(context, field, {**items, name: value})
+
+
+def _request_content_type(context, value):
+    return _request_named(context, "headers", "Content-Type", value)
+
+
+def _send(context, path, method, **captures):
+    request = {**context.get("request", {}), "method": method, "path": path, **captures}
+    response = context["client"](request)
+    return {**context, "request": request, "previous_response": context.get("response"), "response": response}
+
+
+def _equals(context, field, expected):
+    actual = context["response"][field]
+    assert actual == expected, f"expected {field} {expected!r}, got {actual!r}"
+    return context
+
+
+def _status_class(context, status_class):
+    actual = context["response"]["status"]
+    assert f"{actual // 100}xx" == status_class, f"expected status in {status_class}, got {actual}"
+    return context
+
+
+def _headers(context):
+    return {key.casefold(): value for key, value in context["response"]["headers"].items()}
+
+
+def _media_type(context, expected):
+    actual = _headers(context).get("content-type", "").partition(";")[0].strip()
+    assert actual == expected, f"expected Content-Type {expected!r}, got {actual!r}"
+    return context
+
+
+def _header_equals(context, name, value):
+    actual = _headers(context).get(name.casefold())
+    assert actual == value, f"expected header {name!r} = {value!r}, got {actual!r}"
+    return context
+
+
+def _no_header(context, name):
+    assert name.casefold() not in _headers(context), f"unexpected response header {name!r}"
+    return context
+
+
+def _body_bytes(context, literal):
+    return _equals(context, "body", literal.encode("utf-8"))
+
+
+def _schema(context, schema):
+    value = loads(context["response"]["body"])
+    assert context["schemas"][schema](value), f"response body does not conform to {schema!r}"
+    return context
+
+
+def _tag_matches(tag, compound):
+    if tag is None:
+        return False
+    parts = re.findall(r"[*]|[.#]?[\w-]+", compound)
+    assert parts and "".join(parts) == compound, f"unsupported CSS selector {compound!r}"
+    attrs = {}
+    name = ""
+    for node in tag.named_children:
+        if node.type == "tag_name":
+            name = node.text.decode("utf-8")
+        if node.type == "attribute":
+            key = node.named_children[0].text.decode("utf-8")
+            values = node.named_children[1:]
+            attrs[key] = unescape(values[0].text.decode("utf-8").strip("\x27\x22")) if values else ""
+    for part in parts:
+        if part.startswith("."):
+            if part[1:] not in attrs.get("class", "").split():
+                return False
+        elif part.startswith("#"):
+            if part[1:] != attrs.get("id"):
+                return False
+        elif part != "*" and part.casefold() != name.casefold():
+            return False
+    return True
+
+
+def _tag(node):
+    return next((child for child in node.named_children if child.type in ("start_tag", "self_closing_tag")), None)
+
+
+def _selector(context, selector):
+    root = parse_root_node(context["response"]["body"], "html")
+    compounds = selector.split()
+    for node in walk(root):
+        if not _tag_matches(_tag(node), compounds[-1]):
+            continue
+        ancestor = node.parent
+        for part in reversed(compounds[:-1]):
+            while ancestor is not None and not _tag_matches(_tag(ancestor), part):
+                ancestor = ancestor.parent
+            if ancestor is None:
+                break
+            ancestor = ancestor.parent
+        else:
+            return context
+    raise AssertionError(f"response body contains no element matching {selector!r}")
+
+
+def _cookie_value(context, name, value):
+    cookie = context["response"]["cookies"].get(name, {})
+    assert cookie.get("value") == value, f"expected cookie {name!r} = {value!r}, got {cookie!r}"
+    return context
+
+
+def _cookie_attribute(context, name, attribute):
+    cookie = context["response"]["cookies"].get(name, {})
+    attrs = {key.casefold() for key in cookie.get("attributes", {})}
+    assert attribute.casefold() in attrs, f"expected cookie {name!r} to carry {attribute!r}"
+    return context
+
+
+def _cookie_age(context, name, expected):
+    cookie = context["response"]["cookies"].get(name, {})
+    attrs = {key.casefold(): value for key, value in cookie.get("attributes", {}).items()}
+    actual = attrs.get("max-age")
+    assert actual is not None and int(actual) == expected, f"expected Max-Age {expected} for {name!r}, got {actual!r}"
+    return context
+
+
+def _reuse_cookies(context):
+    cookies = context["response"]["cookies"]
+    return _request_field(context, "cookies", {name: cookie["value"] for name, cookie in cookies.items()})
+
+
+def _reuse_session(context):
+    name = context["session_cookie_name"]
+    value = context["response"]["cookies"][name]["value"]
+    return _request_named(context, "cookies", name, value)
+
+
+def _same_session(context):
+    name = context["session_cookie_name"]
+    before = context["previous_response"]["cookies"].get(name, {})
+    after = context["response"]["cookies"].get(name, {})
+    assert "value" in before and before["value"] == after.get("value"), f"session cookie {name!r} changed"
+    return context
+
+
+def register(registry):
+    steps = (
+        ("given", 'a request with header "{name}" = "{value}"', partial(_request_named, field="headers")),
+        ("given", 'a request with cookie "{name}" = "{value}"', partial(_request_named, field="cookies")),
+        ("given", 'a request with body "{value}"', partial(_request_field, field="body")),
+        ("given", 'a request with Content-Type "{value}"', _request_content_type),
+        ("when", 'a POST request is sent to "{path}" with body "{body}"', partial(_send, method="POST")),
+        ("when", 'a GET request is sent to "{path}"', partial(_send, method="GET")),
+        ("when", 'a DELETE request is sent to "{path}"', partial(_send, method="DELETE")),
+        ("when", "the previous response's Set-Cookie is used as the next request's Cookie", _reuse_cookies),
+        ("when", "the session from the previous response is reused", _reuse_session),
+        ("then", "the response status is {expected:int}", partial(_equals, field="status")),
+        ("then", "the response status is in {status_class}", _status_class),
+        ("then", 'the response Content-Type is "{expected}"', _media_type),
+        ("then", 'the response charset is "{expected}"', partial(_equals, field="charset")),
+        ("then", 'the response header "{name}" equals "{value}"', _header_equals),
+        ("then", 'the response has no header "{name}"', _no_header),
+        ("then", 'the response body bytes equal "{literal}"', _body_bytes),
+        ("then", "the response body is JSON conforming to {schema}", _schema),
+        ("then", 'the response body is HTML containing the selector "{selector}"', _selector),
+        ("then", 'the response sets cookie "{name}" with value "{value}"', _cookie_value),
+        ("then", 'the response cookie "{name}" has attribute "{attribute}"', _cookie_attribute),
+        ("then", 'the response cookie "{name}" has Max-Age {expected:int}', _cookie_age),
+        ("then", 'the response location is "{expected}"', partial(_equals, field="location")),
+        ("then", "the response and the previous response share the same session cookie value", _same_session),
+    )
+    for kind, pattern, handler in steps:
+        registry = register_step(registry, kind, pattern, handler)
+    return registry

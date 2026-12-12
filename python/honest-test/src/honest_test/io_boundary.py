@@ -32,7 +32,7 @@ from honest_type.state_machine import transition
 from honest_test._gate_honesty import _finding
 from honest_test._util import _choose, _pick, _read_or
 from honest_test.analyze import classify_mutant_result, parse_source, read_numeric_inventory, resolve_supplied_config, source_mutants
-from honest_test.generate import adversarial_neighbors, enumerate_sets, enumerate_test_cases
+from honest_test.generate import adversarial_neighbors, enumerate_sets, enumerate_test_cases, generate_scaffolding
 from honest_test.honesty import (
     body_findings,
     chain_contract_findings,
@@ -154,14 +154,14 @@ def load_under_test(src_dir):
     vocabularies = list(filter(lambda value: hasattr(value, "get") and "base_types" in value, attributes))
     machines = list(filter(lambda value: hasattr(value, "get") and "transitions" in value and "states" in value, attributes))
     named_chains = [
-        pair for module in modules
-        for pair in filter(lambda item: is_chain(item[1]), vars(module).items())
+        (module.__name__, name, value) for module in modules
+        for name, value in filter(lambda item: is_chain(item[1]), vars(module).items())
     ]
-    chains = [value for _, value in named_chains]
+    chains = [value for _, _, value in named_chains]
 
     # inherits: hd=python/honest-test/honest-test.hd::_contract -> feature=specs/features/honest-test.feature::_contract builds a link contract row from the declared chain metadata -> test=python/honest-test/conformance/probe_load_under_test.py::probe_load_under_test
     # hd: _contract
-    def _contract(name, chain):
+    def _contract(module, name, chain):
         chain_links = chain_meta(chain)["links"]
         flattened = list(chain_links)
         index = 0
@@ -174,7 +174,7 @@ def load_under_test(src_dir):
                     index += 1
         upstream = link_meta(next(iter(flattened), None))
         return {
-            "name": name, "links": chain_links,
+            "name": name, "module": module, "links": chain_links,
             "vocab": _read_or(upstream, "accepts", None),
             "binding": _read_or(upstream, "binds", None) or {},
             "boundary": any(map(lambda link: _read_or(link_meta(link), "boundary", False), flattened)),
@@ -186,7 +186,7 @@ def load_under_test(src_dir):
         "links": links,
         "link_declarations": [link_meta(link) for link in links],
         "chains": chains,
-        "chain_declarations": [_contract(name, chain) for name, chain in named_chains],
+        "chain_declarations": [_contract(module, name, chain) for module, name, chain in named_chains],
         "machines": machines,
         "schemas": [],
         "components": components,
@@ -933,12 +933,31 @@ def run_suite(src_dir):
             f"  {finding['code']} ({finding['location']}): {finding['message']}\n"
             for finding in findings
         )
+        match scaffolding is not None:
+            case True:
+                templates = Path(__file__).with_name("step_templates")
+                for library in ("honest_protocol_steps", "honest_value_steps"):
+                    write_scaffolding(scaffolding / f"{library}.py", read_template(templates / f"{library}.py.txt"))
+                for entry in live["chain_declarations"]:
+                    module, name = entry["module"], entry["name"]
+                    links = [
+                        {**link_meta(link), "name": link.__name__}
+                        for link in entry["links"]
+                    ]
+                    generated = generate_scaffolding(f"{module}.{name}", links)
+                    write_scaffolding(scaffolding / f"steps_{module}_{name}.py", generated)
         print_report(render_report(report) + evidence + details)
         write_coverage(report)
         return report
 
     config = read_config(str(Path(src_dir) / "honest-test.toml"))
     supplied = resolve_supplied_config(config)
+    bdd = _read_or(config, "bdd", None)
+    scaffolding = _pick(
+        bdd is not None and _read_or(bdd, "auto_generate_scaffolding", True),
+        lambda: Path(_read_or(bdd, "scaffolding_dir", "test_scaffolding")),
+        lambda: None,
+    )
     auth_context = _read_or(_read_or(config, "auth", {}), "context", {})
     runner = _read_or(config, "runner", {})
     match isinstance(runner, dict):
@@ -1003,7 +1022,9 @@ def write_coverage(report):
 def write_scaffolding(path, source):
     """Write one do-not-edit scaffolding file into the configured scaffolding directory
     (sections 8.2, 10)."""
-    Path(path).write_text(source, encoding="utf-8")
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(source, encoding="utf-8")
     return None
 
 

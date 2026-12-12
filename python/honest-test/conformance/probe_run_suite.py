@@ -587,6 +587,9 @@ def probe_component_isolation():
             "alias = second\n"
         )
         module.write_text(definition, encoding="utf-8")
+        (Path(source) / "honest-test.toml").write_text(
+            "[runner]\nsample_interval_seconds = 2.0\n", encoding="utf-8",
+        )
         (Path(source) / "views.hd").write_text(
             "module views\n  expose component first\n", encoding="utf-8",
         )
@@ -652,6 +655,90 @@ def probe_predicate_generation():
     return []
 
 
+def probe_bdd_scaffolding():
+    import subprocess
+
+    with tempfile.TemporaryDirectory() as source:
+        folder = Path(source)
+        (folder / "views.py").write_text(
+            "from honest_type import chain, link, vocabulary\n"
+            "colors = vocabulary(dict(color={'red'}))\n"
+            "@link(accepts=colors, binds=dict(color='chosen'))\n"
+            "def select(manifest): return manifest\n"
+            "selection = chain(select)\n",
+            encoding="utf-8",
+        )
+        generated = folder / "generated"
+        config = folder / "honest-test.toml"
+        config.write_text(
+            f"[bdd]\nscaffolding_dir = {str(generated)!r}\nauto_generate_scaffolding = true\n",
+            encoding="utf-8",
+        )
+        report = _run_in(source)
+        expected = {"steps_views_selection.py", "honest_protocol_steps.py", "honest_value_steps.py"}
+        files = {path.name for path in generated.glob("*.py")}
+        if files != expected:
+            return [f"expected generated chain and standard steps, got {files!r} from {report!r}"]
+        feature = folder / "selection.feature"
+        feature.write_text(
+            "Feature: Color selection\n"
+            "  Scenario: The selected color reaches the chain\n"
+            "    Given a selection manifest with chosen \"red\"\n"
+            "    When the selection pipeline runs\n"
+            "    Then the field \"chosen\" of the result is red\n",
+            encoding="utf-8",
+        )
+        engine = Path(__file__).resolve().parents[2] / "honest-gherkin/src"
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join((str(engine), source, str(generated), os.environ.get("PYTHONPATH", "")))}
+        command = [sys.executable, "-c", "from honest_gherkin.cli import entry_point; raise SystemExit(entry_point())",
+                   "run", str(feature), "--steps", "steps_views_selection", "--steps", "honest_value_steps",
+                   "--steps", "honest_protocol_steps"]
+        good = subprocess.run(command, cwd=source, env=env, capture_output=True, text=True, timeout=10)
+        if good.returncode != 0 or "1 passed, 0 failed" not in good.stdout:
+            return [f"normal honest-gherkin invocation did not pass: {good.stdout!r} {good.stderr!r}"]
+        feature.write_text(feature.read_text(encoding="utf-8").replace("result is red", "result is blue"), encoding="utf-8")
+        bad = subprocess.run(command, cwd=source, env=env, capture_output=True, text=True, timeout=10)
+        if bad.returncode != 1 or "0 passed, 1 failed" not in bad.stdout:
+            return [f"a wrong expected result should fail: {bad.stdout!r} {bad.stderr!r}"]
+        (generated / "http_fixture.py").write_text(
+            "from honest_gherkin import register_step\n"
+            "def page(request):\n"
+            "    assert request['method'] == 'GET' and request['path'] == '/colors'\n"
+            "    assert request['headers'] == {'Accept': 'text/html'}\n"
+            "    return dict(status=200, charset='utf-8', headers={'Content-Type': 'text/html; charset=utf-8'},"
+            " cookies={}, location=None, body=b'<main id=palette><p class=color>red</p></main>')\n"
+            "def register(registry):\n"
+            "    return register_step(registry, 'given', 'the color application',"
+            " lambda context: {**context, 'client': page})\n",
+            encoding="utf-8",
+        )
+        feature.write_text(
+            "Feature: HTTP color selection\n"
+            "  Scenario: The color page is HTML\n"
+            "    Given the color application\n"
+            "    And a request with header \"Accept\" = \"text/html\"\n"
+            "    When a GET request is sent to \"/colors\"\n"
+            "    Then the response status is 200\n"
+            "    And the response Content-Type is \"text/html\"\n"
+            "    And the response charset is \"utf-8\"\n"
+            "    And the response body is HTML containing the selector \"#palette .color\"\n",
+            encoding="utf-8",
+        )
+        protocol = subprocess.run(
+            command + ["--steps", "http_fixture"], cwd=source, env=env, capture_output=True, text=True, timeout=10,
+        )
+        if protocol.returncode != 0 or "1 passed, 0 failed" not in protocol.stdout:
+            return [f"generated protocol steps did not pass: {protocol.stdout!r} {protocol.stderr!r}"]
+        config.write_text(
+            f"[bdd]\nscaffolding_dir = {str(folder / 'disabled')!r}\nauto_generate_scaffolding = false\n",
+            encoding="utf-8",
+        )
+        disabled = _run_in(source)
+        if "problem" in disabled or "is_err" in disabled or (folder / "disabled").exists():
+            return [f"disabled scaffolding should complete without writing: {disabled!r}"]
+    return []
+
+
 def run():
     failed = 0
     for name, probe in (
@@ -660,6 +747,7 @@ def run():
         ("probe_registered_auth_honesty", probe_registered_auth_honesty),
         ("probe_component_isolation", probe_component_isolation),
         ("probe_predicate_generation", probe_predicate_generation),
+        ("probe_bdd_scaffolding", probe_bdd_scaffolding),
         ("probe_run_suite_monitor_samples", probe_run_suite_monitor_samples),
         ("probe_run_suite_purity_and_config", probe_run_suite_purity_and_config),
         ("probe_run_suite_non_ascii_mutation_spans", probe_run_suite_non_ascii_mutation_spans),

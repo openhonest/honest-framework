@@ -1,0 +1,80 @@
+# Standard honest-test steps. Do not edit.
+from ast import literal_eval
+from functools import partial
+from json import JSONDecodeError, loads
+
+from honest_gherkin import register_step
+from honest_test.oracle import run_resolved_call
+from honest_type import is_fault
+
+
+def _value(text):
+    try:
+        return loads(text)
+    except JSONDecodeError:
+        try:
+            return literal_eval(text)
+        except (SyntaxError, ValueError):
+            return text
+
+
+def _given(context, value):
+    return {**context, "input": _value(value)}
+
+
+def _call(context, function):
+    arguments = {
+        "function": context["functions"][function],
+        "args": [context["input"]],
+        "kwargs": {},
+    }
+    return {**context, "result": run_resolved_call(arguments)}
+
+
+def _returns(context, expected):
+    result = context["result"]
+    assert result == expected, f"expected {expected!r}, got {result!r}"
+    return context
+
+
+def _returns_literal(context, value):
+    return _returns(context, _value(value))
+
+
+def _fault_code(context, code):
+    result = context["result"]
+    assert is_fault(result) and result["code"] == code, f"expected fault {code!r}, got {result!r}"
+    return context
+
+
+def _success(context):
+    result = context["result"]
+    assert not is_fault(result), f"expected a success value, got {result!r}"
+    return context
+
+
+def _field(context, name, value):
+    result = context["result"]
+    expected = _value(value)
+    assert name in result and result[name] == expected, f"expected {name!r} = {expected!r} in {result!r}"
+    return context
+
+
+def register(registry):
+    steps = (
+        ("given", "the input {value}", _given),
+        ("when", "{function} is called", _call),
+        ("then", 'it returns "{value}"', _returns_literal),
+        ("then", "it returns {expected:int}", _returns),
+        ("then", "it returns {expected:float}", _returns),
+        ("then", "it returns true", partial(_returns, expected=True)),
+        ("then", "it returns false", partial(_returns, expected=False)),
+        ("then", "it returns null", partial(_returns, expected=None)),
+        ("then", "it returns a fault with code {code}", _fault_code),
+        ("then", 'the result has a fault code "{code}"', _fault_code),
+        ("then", "the result is a success value", _success),
+        ("then", 'the field "{name}" of the result is {value}', _field),
+    )
+    for kind, pattern, handler in steps:
+        registry = register_step(registry, kind, pattern, handler)
+    return registry

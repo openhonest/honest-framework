@@ -4,11 +4,12 @@ vocabulary or a string and returns data.
 """
 
 from itertools import product
+from textwrap import dedent
 
 from honest_type.recognizers import is_bounded, members
 from honest_type.vocabulary import is_maybe, unwrap_maybe
 
-from honest_test._util import _choose, _read_or
+from honest_test._util import _choose, _pick, _read_or
 
 _ALPHA = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
@@ -164,25 +165,63 @@ def generate_scaffolding(chain_name, links):
     (section 8.2): pure handlers wired through a register(registry) that returns the
     registry, matching honest-gherkin's step-module contract. The developer writes only
     the .feature files against it and never edits the generated file."""
-    def _handler(link_name):
-        return (
-            f"def _step_{link_name}(context, **captures):\n"
-            f"    # pure handler for the '{link_name}' link: takes the immutable context and bound\n"
-            f"    # captures and returns a new context, never mutating a shared one.\n"
-            f"    return context\n\n"
-        )
+    module, _, name = chain_name.rpartition(".")
+    name = name or chain_name
+    title = name.replace("_", " ")
+    first = next(iter(links), {})
+    vocab = _read_or(first, "accepts", None)
+    declared_binding = _read_or(first, "binds", None)
+    names = _pick(vocab is None, list, lambda: list(vocab["base_types"]))
+    match declared_binding:
+        case None:
+            slots = names
+        case _:
+            slots = [unwrap_maybe(_read_or(declared_binding, field, field)) for field in names]
+    captures = [f'{slot} "{{slot_{index}}}"' for index, slot in enumerate(slots)]
+    with_slots = f"a {title} manifest with " + " and ".join(captures)
+    given = _choose(bool(slots), with_slots, f"an empty {title} manifest")
+    when = f"the {title} pipeline runs"
+    declared = ", ".join(link["name"] for link in links)
+    return dedent(f'''\
+        # Auto-generated scaffolding for honest-test. Do not edit.
+        # Chain {chain_name}, links in execution order: {declared}
+        import asyncio
+        from importlib import import_module
+        from inspect import isawaitable
 
-    def _register(links):
-        bindings = "".join(
-            f'    registry = registry.bind("{chain_name}:{link["name"]}", _step_{link["name"]})\n'
-            for link in links
-        )
-        return "def register(registry):\n" + bindings + "    return registry\n"
+        from honest_gherkin import register_step
+        from honest_type import classify, is_fault
 
-    header = (
-        "# auto-generated scaffolding for honest-test — do not edit\n"
-        f"# chain: {chain_name}\n"
-        "# The developer writes the .feature file against the steps below; this file is regenerated.\n\n"
-    )
-    handlers = "".join(_handler(link["name"]) for link in links)
-    return header + handlers + _register(links)
+
+        def register(registry):
+            module_name = {module!r}
+            chain_name = {name!r}
+            app = import_module(module_name) if module_name else None
+
+            def given(context, **captures):
+                chain = vars(app)[chain_name] if app is not None else context["chains"][chain_name]
+                # The registered chain is the same callable the app exposes.
+                from honest_type.chains import chain_meta, is_chain, link_meta
+
+                links = list(chain_meta(chain)["links"])
+                while links and is_chain(links[0]):
+                    links[:1] = chain_meta(links[0])["links"]
+                entry = link_meta(links[0]) if links else {{}}
+                vocab = entry.get("accepts")
+                tokens = list(captures.values())
+                manifest = classify(tokens, vocab, entry.get("binds")) if vocab else {{}}
+                return {{**context, "honest_chain": chain, "honest_manifest": manifest}}
+
+            def when(context):
+                manifest = context["honest_manifest"]
+                result = manifest if is_fault(manifest) else context["honest_chain"](manifest)
+                if isawaitable(result):
+                    async def resolve():
+                        return await result
+                    result = asyncio.run(resolve())
+                return {{**context, "result": result}}
+
+            registry = register_step(registry, "given", {given!r}, given)
+            registry = register_step(registry, "when", {when!r}, when)
+            return registry
+        ''')
