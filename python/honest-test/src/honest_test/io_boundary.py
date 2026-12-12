@@ -170,7 +170,7 @@ def load_under_test(src_dir):
             match is_chain(link):
                 case True:
                     flattened[index:index + 1] = chain_meta(link)["links"]
-                case False:
+                case _:
                     index += 1
         upstream = link_meta(next(iter(flattened), None))
         return {
@@ -319,31 +319,30 @@ def _memory_ceiling_exceeded(resident_bytes, ceiling_bytes):
 
 # inherits: hd=python/honest-test/honest-test.hd::_observe_mutation_child -> feature=specs/features/honest-test.feature::_observe_mutation_child drains the streams and records either completion, deadline, or sampled memory evidence -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
 # hd: _observe_mutation_child
-def _observe_mutation_child(child, memory_limit_bytes, sample_interval_seconds, capture_limit_bytes, deadline_seconds):
-    started = time.monotonic()
-    deadline = started + deadline_seconds
-    next_sample = started + sample_interval_seconds
-    buffers = (bytearray(), bytearray())
-    with selectors.DefaultSelector() as selector:
-        selector.register(child.stdout, selectors.EVENT_READ, buffers[0])
-        selector.register(child.stderr, selectors.EVENT_READ, buffers[1])
-        while selector.get_map() or not _mutation_child_exited(child):
-            now = time.monotonic()
+def _observe_mutation_child(memory_limit_bytes, sample_interval_seconds, capture_limit_bytes, deadline_seconds):
+    # inherits: feature=python/honest-test/features/honest-test.feature::_observe_mutation_child applies the deadline and collects child evidence -> test=python/honest-test/conformance/probe_mutation_observation_steps.py::run
+    def _observation_steps(memory_limit_bytes, sample_interval_seconds, capture_limit_bytes, deadline_seconds):
+        buffers = (bytearray(), bytearray())
+        started = yield "clock", ()
+        deadline = started + deadline_seconds
+        next_sample = started + sample_interval_seconds
+        while (yield "registered", ()) or not (yield "exited", ()):
+            now = yield "clock", ()
             match _mutation_due(now, deadline):
                 case True:
                     return {"output": "", "completed": False}
             match _mutation_due(now, next_sample):
                 case True:
-                    rss = _sample_group_rss(child.pid, deadline - now)
+                    rss = yield "rss", (deadline - now,)
                     match rss:
                         case {"code": "sample_timeout"}:
                             return {"output": "", "completed": False}
                         case {"code": _}:
                             return rss
                         case None:
-                            match _mutation_child_exited(child):
+                            match (yield "exited", ()):
                                 case False:
-                                    return _unbounded_child("The sampler cannot observe the running source group.")
+                                    return (yield "unbounded", ("The sampler cannot observe the running source group.",))
                         case _:
                             match _memory_ceiling_exceeded(rss, memory_limit_bytes):
                                 case True:
@@ -351,15 +350,18 @@ def _observe_mutation_child(child, memory_limit_bytes, sample_interval_seconds, 
                                         "observed_bytes": rss, "ceiling_bytes": memory_limit_bytes,
                                     }}
                     next_sample = now + sample_interval_seconds
-            wait = max(0, min(next_sample, deadline) - time.monotonic())
-            for key, block in _read_mutation_events(selector, wait):
-                _pick(
-                    bool(block),
-                    lambda: key.data.extend(block[:max(0, capture_limit_bytes - len(key.data))]),
-                    lambda: selector.unregister(key.fileobj),
-                )
-    stdout, stderr = (buffer.decode("utf-8", errors="replace") for buffer in buffers)
-    return {"output": stdout + stderr, "completed": True}
+            wait = max(0, min(next_sample, deadline) - (yield "clock", ()))
+            for key, block in (yield "events", (wait,)):
+                match bool(block):
+                    case True:
+                        buffer = buffers[key.data]
+                        buffer.extend(block[:max(0, capture_limit_bytes - len(buffer))])
+                    case _:
+                        yield "unregister", (key.fileobj,)
+        stdout, stderr = (buffer.decode("utf-8", errors="replace") for buffer in buffers)
+        return {"output": stdout + stderr, "completed": True}
+
+    return _observation_steps(memory_limit_bytes, sample_interval_seconds, capture_limit_bytes, deadline_seconds)
 
 
 # inherits: hd=python/honest-test/honest-test.hd::_supports_mutation_sampling -> feature=specs/features/honest-test.feature::_supports_mutation_sampling recognizes the supported platforms -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_released_bounds
@@ -370,11 +372,7 @@ def _supports_mutation_sampling(platform):
 
 # inherits: hd=python/honest-test/honest-test.hd::_check_mutation_sampling -> feature=specs/features/honest-test.feature::_check_mutation_sampling verifies platform and process group sampling before launch -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_sampler_scope
 # hd: _check_mutation_sampling
-def _check_mutation_sampling(timeout, platform):
-    match _supports_mutation_sampling(platform):
-        case False:
-            return _unbounded_child("No supported sampler can observe this process group.")
-    rss = _sample_group_rss(None, timeout)
+def _check_mutation_sampling(rss):
     match rss:
         case {"code": "sample_timeout", "message": message}:
             return _unbounded_child(message)
@@ -399,13 +397,36 @@ def _start_mutation_child(source):
 
 # inherits: hd=python/honest-test/honest-test.hd::_launch_bounded_child -> feature=specs/features/honest-test.feature::_launch_bounded_child launches and reaps the sampled source process -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_memory_limit
 # hd: _launch_bounded_child
-def _launch_bounded_child(source, bounds, *, include_exit_status=False):
+def _launch_bounded_child(source, bounds, *, deadline_seconds, include_exit_status=False):
     child = _start_mutation_child(source)
     match child:
         case {"code": _}:
             return child
     try:
-        observation = _observe_mutation_child(child, **bounds, deadline_seconds=_MUTATION_DEADLINE_SECONDS)
+        with selectors.DefaultSelector() as selector:
+            selector.register(child.stdout, selectors.EVENT_READ, 0)
+            selector.register(child.stderr, selectors.EVENT_READ, 1)
+            readers = {
+                "clock": time.monotonic,
+                "registered": selector.get_map,
+                "exited": lambda: _mutation_child_exited(child),
+                "rss": lambda timeout: _sample_group_rss(child.pid, timeout),
+                "events": lambda wait: _read_mutation_events(selector, wait),
+                "unregister": selector.unregister,
+                "unbounded": _unbounded_child,
+            }
+
+            # inherits: feature=python/honest-test/features/honest-test.feature::_launch_bounded_child preserves the final process observation -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_deadline_and_group_cleanup
+            def include_observation(steps):
+                yield None, (yield from steps)
+
+            steps = _observe_mutation_child(**bounds, deadline_seconds=deadline_seconds)
+            program = include_observation(steps)
+            result = None
+            while (request := program.send(result))[0] is not None:
+                operation, args = request
+                result = readers[operation](*args)
+            observation = request[1]
     finally:
         cleanup = _stop_mutation_group(child)
         child.stdout.close()
@@ -429,8 +450,12 @@ def run_mutant_suite(source, **settings):
     match invalid is not None:
         case True:
             return invalid
-    unavailable = _check_mutation_sampling(_MUTATION_DEADLINE_SECONDS, sys.platform)
-    return _pick(unavailable is not None, lambda: unavailable, lambda: _launch_bounded_child(source, bounds))
+    unavailable = _check_mutation_sampling(_pick(
+        _supports_mutation_sampling(sys.platform),
+        lambda: _sample_group_rss(None, _MUTATION_DEADLINE_SECONDS),
+        lambda: None,
+    ))
+    return _pick(unavailable is not None, lambda: unavailable, lambda: _launch_bounded_child(source, bounds, deadline_seconds=_MUTATION_DEADLINE_SECONDS))
 
 
 # inherits: hd=python/honest-test/honest-test.hd::io_monitor -> feature=specs/features/honest-test.feature::io_monitor records the link's I/O calls while leaving its result unchanged -> test=python/honest-test/conformance/probe_io_monitor.py::probe_io_monitor
@@ -627,13 +652,17 @@ def run_suite(src_dir):
         active = list(filter(lambda source: bool(source[2]), sources))
         match bool(active):
             case True:
-                unavailable = _check_mutation_sampling(_MUTATION_DEADLINE_SECONDS, sys.platform)
+                unavailable = _check_mutation_sampling(_pick(
+                    _supports_mutation_sampling(sys.platform),
+                    lambda: _sample_group_rss(None, _MUTATION_DEADLINE_SECONDS),
+                    lambda: None,
+                ))
                 match unavailable is not None:
                     case True:
                         return unavailable
         baselines = []
         for path, text, mutants in active:
-            baseline = _launch_bounded_child(text, bounds, include_exit_status=True)
+            baseline = _launch_bounded_child(text, bounds, deadline_seconds=_MUTATION_DEADLINE_SECONDS, include_exit_status=True)
             match is_fault(baseline):
                 case True:
                     return baseline
@@ -662,7 +691,7 @@ def run_suite(src_dir):
                     case False:
                         observation = baseline
                     case _:
-                        observation = _launch_bounded_child(edit["source"], bounds)
+                        observation = _launch_bounded_child(edit["source"], bounds, deadline_seconds=_MUTATION_DEADLINE_SECONDS)
                 match is_fault(observation):
                     case True:
                         return observation
@@ -857,7 +886,7 @@ def run_suite(src_dir):
                             case True:
                                 values = fibonacci_sequence(scaled_limit, _read_or(settings, "negative", True))
                                 sampled = [_pick(floating, lambda: str(value / scale), lambda: str(value)) for value in values]
-                            case False:
+                            case _:
                                 observations.append(_finding("failure", "predicate_case_failed", "Use a positive finite Fibonacci limit.", name))
                     case "length_bounded":
                         lengths = enumerate_lengths(body)

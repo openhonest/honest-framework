@@ -35,6 +35,7 @@ def _run_honest_test(src_dir: Path, work_dir: Path, *, in_process=False) -> subp
         args = [sys.executable, "-m", "honest_test", str(src_dir)]
         original_argv = sys.argv
         original_directory = Path.cwd()
+        entry_module = sys.modules.pop("honest_test.__main__", None)
         status = SUCCESS_EXIT_STATUS
         try:
             sys.argv = [str(src_dir), str(src_dir)]
@@ -46,6 +47,8 @@ def _run_honest_test(src_dir: Path, work_dir: Path, *, in_process=False) -> subp
         finally:
             os.chdir(original_directory)
             sys.argv = original_argv
+            if entry_module is not None:
+                sys.modules["honest_test.__main__"] = entry_module
         return subprocess.CompletedProcess(args, status, stdout.getvalue(), stderr.getvalue())
     return subprocess.run(
         [sys.executable, "-m", "honest_test", str(src_dir)],

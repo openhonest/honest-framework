@@ -7,6 +7,7 @@ from subprocess import TimeoutExpired
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from _cleanup_control import observe_existing_child
 from honest_test import io_boundary
 
 
@@ -17,14 +18,12 @@ def probe_group_ownership():
         assert io_boundary._mutation_child_exited(child)
         assert io_boundary._mutation_child_exited(child)
         assert child.returncode is None
-        observed = io_boundary._observe_mutation_child(
-            child, memory_limit_bytes=536870912, capture_limit_bytes=64,
-            sample_interval_seconds=1, deadline_seconds=1,
-        )
-        assert observed == {"output": "retained output\n", "completed": True}
         with patch.object(io_boundary.os, "killpg", side_effect=ProcessLookupError):
-            assert io_boundary._stop_mutation_group(child) is None
-
+            observed = observe_existing_child(
+                child, memory_limit_bytes=536870912, capture_limit_bytes=64,
+                sample_interval_seconds=1, deadline_seconds=1,
+            )
+        assert observed == {"output": "retained output\n", "completed": True}
         assert child.returncode == 0
 
 
@@ -102,9 +101,13 @@ def probe_fault_precedes_completion():
         children.append(child)
         return child
 
+    def apparent_observation(**bounds):
+        yield from ()
+        return {"output": "apparent result", "completed": True}
+
     with patch.object(io_boundary, "_start_mutation_child", side_effect=track):
         with patch.object(io_boundary.os, "killpg", side_effect=PermissionError(1, "group denied")):
-            with patch.object(io_boundary, "_observe_mutation_child", return_value={"output": "apparent result", "completed": True}):
+            with patch.object(io_boundary, "_observe_mutation_child", side_effect=apparent_observation):
                 result = io_boundary.run_mutant_suite("from time import sleep; sleep(1)")
     child, = children
     assert result["code"] == "mutation_cleanup_failed"

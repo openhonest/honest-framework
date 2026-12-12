@@ -76,6 +76,29 @@ def _run_in(src_dir):
             os.chdir(start)
 
 
+def _run_value_fixture(source):
+    # These probes exercise loaded declarations. Keep their fixture source out of
+    # nested mutation so the tests that assert mutation outcomes stay in control of it.
+    root = Path(source)
+    module, = root.glob("*.py")
+    with tempfile.TemporaryDirectory() as work:
+        scan = Path(work, "scan")
+        scan.mkdir()
+        imported = f"_fixture_{module.stem}"
+        Path(work, f"{imported}.py").write_bytes(module.read_bytes())
+        (scan / module.name).write_text(f"from {imported} import *\n", encoding="utf-8")
+        for name in ("honest-test.toml", f"{module.stem}.hd"):
+            sidecar = root / name
+            if sidecar.is_file():
+                (scan / name).write_bytes(sidecar.read_bytes())
+        sys.path.insert(0, work)
+        try:
+            return _run_in(str(scan))
+        finally:
+            sys.path.remove(work)
+            sys.modules.pop(imported, None)
+
+
 def probe_run_suite():
     """A trivial parseable source directory runs to a RunReport carrying the nine
     declared fields with integer counts and a CoverageReport; a source directory
@@ -148,7 +171,7 @@ def probe_run_suite():
     # report a blanket 0. Two example adopter surfaces prove it: the honest one has no
     # dishonest link and must report 0 failures; the dishonest one mutates its manifest
     # and must report at least one.
-    honest = _run_in(str(_FIXTURES / "adopter_honest"))
+    honest = _run_value_fixture(_FIXTURES / "adopter_honest")
     if _is_fault(honest):
         bad.append(f"the honest adopter should run to a report, got fault {honest}")
     elif not isinstance(honest, dict):
@@ -164,7 +187,7 @@ def probe_run_suite():
         if honest.get("failures") != 0:
             bad.append(f"the honest adopter has no dishonest link, so failures should be 0, got {honest.get('failures')!r}")
 
-    dishonest = _run_in(str(_FIXTURES / "adopter_dishonest"))
+    dishonest = _run_value_fixture(_FIXTURES / "adopter_dishonest")
     if _is_fault(dishonest):
         bad.append(f"the dishonest adopter should run to a report, got fault {dishonest}")
     elif not isinstance(dishonest, dict):
@@ -179,7 +202,7 @@ def probe_run_suite():
     # to a report with zero failures and does not crash. Its boundary link even mutates its
     # manifest: running honesty over it would wrongly fault it, and enumerate_sets(None)
     # would raise — the skip guard is what this pins.
-    boundary = _run_in(str(_FIXTURES / "adopter_boundary"))
+    boundary = _run_value_fixture(_FIXTURES / "adopter_boundary")
     if _is_fault(boundary):
         bad.append(f"the boundary adopter should run to a report, got fault {boundary}")
     elif not isinstance(boundary, dict):
@@ -197,7 +220,7 @@ def probe_run_suite():
     # The honest chain's join holds, so it reports 0 failures; the dishonest chain's
     # downstream link rejects a valid upstream output with a server fault, so it reports
     # at least one.
-    chain_ok = _run_in(str(_FIXTURES / "adopter_chain_honest"))
+    chain_ok = _run_value_fixture(_FIXTURES / "adopter_chain_honest")
     if _is_fault(chain_ok):
         bad.append(f"the honest-chain adopter should run to a report, got fault {chain_ok}")
     elif not isinstance(chain_ok, dict):
@@ -208,7 +231,7 @@ def probe_run_suite():
         if chain_ok.get("failures") != 0:
             bad.append(f"the honest chain's join holds, so failures should be 0, got {chain_ok.get('failures')!r}")
 
-    chain_broken = _run_in(str(_FIXTURES / "adopter_chain_dishonest"))
+    chain_broken = _run_value_fixture(_FIXTURES / "adopter_chain_dishonest")
     if _is_fault(chain_broken):
         bad.append(f"the dishonest-chain adopter should run to a report, got fault {chain_broken}")
     elif not isinstance(chain_broken, dict):
@@ -225,7 +248,7 @@ def probe_run_suite():
     # A chain whose upstream link declares no vocabulary cannot be contract-checked: it is
     # discovered but skipped, so run_suite runs to a report with zero failures and does not
     # crash on enumerate_test_cases(None).
-    chain_untyped = _run_in(str(_FIXTURES / "adopter_chain_untyped"))
+    chain_untyped = _run_value_fixture(_FIXTURES / "adopter_chain_untyped")
     if _is_fault(chain_untyped):
         bad.append(f"the untyped-chain adopter should run to a report, got fault {chain_untyped}")
     elif not isinstance(chain_untyped, dict):
@@ -251,7 +274,7 @@ def probe_run_suite():
             "pipeline = chain(reject, downstream)\n",
             encoding="utf-8",
         )
-        upstream_fault = _run_in(src_dir)
+        upstream_fault = _run_value_fixture(src_dir)
     actual_upstream = (upstream_fault.get("chains"), upstream_fault.get("failures"))
     if actual_upstream != (1, 0):
         bad.append(f"an upstream fault does not constitute a failed chain join, got {actual_upstream!r}")
@@ -268,7 +291,7 @@ def probe_run_suite():
     # machine driven with honest-type's correct transition cannot fail, so the observable
     # is the adversarial-rejection count: every adversarial neighbor of a state or event
     # is correctly rejected, so adversarial_rejected is non-zero and failures stays 0.
-    machine = _run_in(str(_FIXTURES / "adopter_machine"))
+    machine = _run_value_fixture(_FIXTURES / "adopter_machine")
     if _is_fault(machine):
         bad.append(f"the machine adopter should run to a report, got fault {machine}")
     elif not isinstance(machine, dict):
@@ -292,7 +315,7 @@ def probe_run_suite():
             "{('bat', 'go'): 'cat'}, 'bat')\n",
             encoding="utf-8",
         )
-        overlap = _run_in(src_dir)
+        overlap = _run_value_fixture(src_dir)
     total_neighbors = sum(len(adversarial_neighbors(name)) for name in ("bat", "cat", "go", "no"))
     expected_overlap = (0, total_neighbors - 4)
     actual_overlap = (overlap.get("failures"), overlap.get("adversarial_rejected"))
@@ -302,7 +325,7 @@ def probe_run_suite():
     # run_suite must drive the boundary-isolation check (§4.4): a non-boundary link that
     # performs I/O raises an io_detected warning. The dishonest adopter opens a file, so it
     # reports at least one warning; the honest adopter does no I/O, so it reports zero.
-    io_bad = _run_in(str(_FIXTURES / "adopter_io_dishonest"))
+    io_bad = _run_value_fixture(_FIXTURES / "adopter_io_dishonest")
     if _is_fault(io_bad):
         bad.append(f"the io-dishonest adopter should run to a report, got fault {io_bad}")
     elif not isinstance(io_bad, dict):
@@ -325,11 +348,11 @@ def probe_run_suite():
             "    return dict(manifest)\n",
             encoding="utf-8",
         )
-        single = _run_in(src_dir)
+        single = _run_value_fixture(src_dir)
         if single.get("permutations") != 1 or single.get("warnings") != 1:
             bad.append(f"run_suite must monitor the only case of a link: {single!r}")
 
-    io_ok = _run_in(str(_FIXTURES / "adopter_honest"))
+    io_ok = _run_value_fixture(_FIXTURES / "adopter_honest")
     if isinstance(io_ok, dict) and io_ok.get("warnings") != 0:
         bad.append(f"the honest adopter does no I/O or nondeterminism, so warnings should be 0, got {io_ok.get('warnings')!r}")
 
@@ -337,7 +360,7 @@ def probe_run_suite():
     # a non-deterministic source (the clock) raises a nondeterminism_detected warning. The
     # link ignores the value, so its result stays stable and the purity check passes — only
     # call_monitor catches it, which is the point of §4.5.
-    nd_bad = _run_in(str(_FIXTURES / "adopter_nd_dishonest"))
+    nd_bad = _run_value_fixture(_FIXTURES / "adopter_nd_dishonest")
     if _is_fault(nd_bad):
         bad.append(f"the nondeterminism-dishonest adopter should run to a report, got fault {nd_bad}")
     elif not isinstance(nd_bad, dict):
@@ -365,7 +388,7 @@ def probe_run_suite():
             ("fspath('inert')", "", 0),
         ):
             source.write_text(template.format(call=call, boundary=boundary), encoding="utf-8")
-            report = _run_in(src_dir)
+            report = _run_value_fixture(src_dir)
             if report.get("warnings") != expected:
                 bad.append(f"expected {expected} warnings for {call}{boundary}, got {report!r}")
 
@@ -422,7 +445,7 @@ def probe_run_suite_purity_and_config():
             "def changing(manifest): return next(answers)\n",
             encoding="utf-8",
         )
-        report = _run_in(src_dir)
+        report = _run_value_fixture(src_dir)
         if report.get("failures") != 1:
             bad.append(f"a non-boundary link returning distinct answers must produce a failure: {report!r}")
 
@@ -514,22 +537,22 @@ def probe_chain_idempotency():
             "    return manifest\n"
             "def changing(manifest):\n"
             "    return dict(value=object())\n"
-            "pipeline = chain(entry, changing)\n",
+            "pipeline = chain(chain(entry), changing)\n",
             encoding="utf-8",
         )
-        report = _run_in(source)
+        report = _run_value_fixture(source)
         named = [item for item in report.get("findings", ()) if item["code"] == "not_idempotent"]
         if len(named) != 1 or named[0]["location"] != "pipeline" or report["failures"] != 1:
             return [f"expected one idempotency failure identifying pipeline, got {report!r}"]
 
         text = module.read_text(encoding="utf-8")
         module.write_text(text.replace("boundary=False", "boundary=True"), encoding="utf-8")
-        exempt = _run_in(source)
+        exempt = _run_value_fixture(source)
         if exempt.get("failures") != 0:
             return [f"boundary chain should be exempt, got {exempt!r}"]
 
         module.write_text(text.replace("object()", "manifest"), encoding="utf-8")
-        stable = _run_in(source)
+        stable = _run_value_fixture(source)
         if stable.get("failures") != 0:
             return [f"stable chain should pass, got {stable!r}"]
     return []
@@ -555,19 +578,19 @@ def probe_registered_auth_honesty():
             "[auth.context]\ntenant = 'test'\n", encoding="utf-8",
         )
         module.write_text(base + "auth_registry = empty_registry()\n", encoding="utf-8")
-        absent = _run_in(source)
+        absent = _run_value_fixture(source)
         if absent.get("failures") != 0:
             return [f"unregistered provider should be skipped, got {absent!r}"]
 
-        registration = "registry = register_auth_provider(empty_registry(), provider)\n"
+        registration = "registry = register_auth_provider(empty_registry(), provider)\nregistry_alias = registry\n"
         module.write_text(base + registration, encoding="utf-8")
-        broken = _run_in(source)
+        broken = _run_value_fixture(source)
         named = [item for item in broken.get("findings", ()) if item["code"] == "auth_honesty"]
         if len(named) != 1 or " expired " not in named[0]["message"] or named[0]["location"] != "synthetic":
             return [f"expected an auth failure naming the provider and expired class, got {broken!r}"]
 
         module.write_text(base.replace("answers=dict(expired=dict(user_id='u1'))", "") + registration, encoding="utf-8")
-        sound = _run_in(source)
+        sound = _run_value_fixture(source)
         if sound.get("failures") != 0:
             return [f"sound registered provider should pass, got {sound!r}"]
     return []
@@ -591,9 +614,9 @@ def probe_component_isolation():
             "[runner]\nsample_interval_seconds = 2.0\n", encoding="utf-8",
         )
         (Path(source) / "views.hd").write_text(
-            "module views\n  expose component first\n", encoding="utf-8",
+            "module views\n  expose component first\n  expose gate unrelated\n", encoding="utf-8",
         )
-        report = _run_in(source)
+        report = _run_value_fixture(source)
         codes = sorted(item["code"] for item in report.get("findings", ()))
         expected = ["css_namespace_collision", "route_collision", "startup_cascade"]
         if codes != expected or report["failures"] != len(expected):
@@ -604,7 +627,7 @@ def probe_component_isolation():
             "name='second', template='<b class=\"second\">', routes=[dict(path='/second')]",
         ).replace(" or 'first' in loaded", "")
         module.write_text(isolated, encoding="utf-8")
-        sound = _run_in(source)
+        sound = _run_value_fixture(source)
         if sound.get("failures") != 0:
             return [f"independent component should survive the other startup failure, got {sound!r}"]
     return []
@@ -613,11 +636,14 @@ def probe_component_isolation():
 def probe_predicate_generation():
     from contextlib import redirect_stdout
     from io import StringIO
+    from unittest.mock import patch
+
+    from honest_test import io_boundary
 
     with tempfile.TemporaryDirectory() as source:
         module = Path(source) / "predicates.py"
         module.write_text(
-            "from honest_type import predicate, vocabulary\n"
+            "from honest_type import is_fault, predicate, vocabulary\n"
             "def numeric(token):\n"
             "    print('numeric', token)\n"
             "    return bool(float(token))\n"
@@ -628,22 +654,36 @@ def probe_predicate_generation():
             "    return token.startswith('x')\n"
             "def missing(token):\n"
             "    return token.endswith('y')\n"
+            "def delegated(token): return characters(token)\n"
+            "characters = lambda token: token.isalpha()\n"
+            "def throwing(token): return {}[token]\n"
+            "def recursive(token): return recursive(token)\n"
+            "def relocated(token): return token.startswith('m')\n"
+            "relocated.__code__ = relocated.__code__.replace(co_name='relocated_code')\n"
             "vocab = vocabulary(dict(numeric=predicate(numeric), length=predicate(length),"
-            " external=predicate(external), missing=predicate(missing)))\n",
+            " external=predicate(external), missing=predicate(missing), delegated=predicate(delegated),"
+            " throwing=predicate(throwing), invalid_limit=predicate(numeric), recursive=predicate(recursive),"
+            " imported=predicate(is_fault), builtin=predicate(str.isdigit), relocated=predicate(relocated)))\n"
+            "alias = vocab\n",
             encoding="utf-8",
         )
         (Path(source) / "honest-test.toml").write_text(
             "[predicates.numeric]\nstrategy = 'fibonacci'\nlimit = 0.03\nnegative = false\n"
-            "[predicates.external]\nvalid = ['xray']\ninvalid = ['xball', 'other']\n",
+            "[predicates.external]\nvalid = ['xray']\ninvalid = ['xball', 'other']\n"
+            "[predicates.invalid_limit]\nstrategy = 'fibonacci'\nlimit = 0.0\n"
+            "[predicates.throwing]\nstrategy = 'supplied_only'\nvalid = ['failure']\n"
+            "[predicates.imported]\nstrategy = 'supplied_only'\ninvalid = ['value']\n"
+            "[predicates.builtin]\nstrategy = 'supplied_only'\nvalid = ['1']\n",
             encoding="utf-8",
         )
         out = StringIO()
-        with redirect_stdout(out):
+        # Keep source parsing and live declarations, and leave nested mutation to its own probes.
+        with redirect_stdout(out), patch.object(io_boundary, "source_mutants", return_value=[]):
             report = _run_in(source)
         failures = sorted(item["location"] for item in report.get("findings", ()) if item["kind"] == "failure")
         warnings = [item["location"] for item in report.get("findings", ()) if item["kind"] == "warning"]
-        if failures != ["external", "length"] or warnings != ["missing"]:
-            return [f"expected two acceptance failures and one missing-values warning, got {report!r}"]
+        if failures != ["external", "invalid_limit", "length", "throwing"] or warnings != ["missing", "recursive", "relocated"]:
+            return [f"expected the predicate case failures and missing-values warnings, got {report!r}"]
         lines = out.getvalue().splitlines()
         expected_numeric = {"numeric 0.0", "numeric 0.01", "numeric 0.02", "numeric 0.03"}
         numeric = [line for line in lines if line.startswith("numeric ")]
@@ -674,7 +714,7 @@ def probe_bdd_scaffolding():
             f"[bdd]\nscaffolding_dir = {str(generated)!r}\nauto_generate_scaffolding = true\n",
             encoding="utf-8",
         )
-        report = _run_in(source)
+        report = _run_value_fixture(source)
         expected = {"steps_views_selection.py", "honest_protocol_steps.py", "honest_value_steps.py"}
         files = {path.name for path in generated.glob("*.py")}
         if files != expected:
@@ -733,7 +773,7 @@ def probe_bdd_scaffolding():
             f"[bdd]\nscaffolding_dir = {str(folder / 'disabled')!r}\nauto_generate_scaffolding = false\n",
             encoding="utf-8",
         )
-        disabled = _run_in(source)
+        disabled = _run_value_fixture(source)
         if "problem" in disabled or "is_err" in disabled or (folder / "disabled").exists():
             return [f"disabled scaffolding should complete without writing: {disabled!r}"]
     return []

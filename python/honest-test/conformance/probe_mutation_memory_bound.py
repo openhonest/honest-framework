@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from _cleanup_control import reject_cleanup_fault, run_mutant_suite
+from _cleanup_control import observe_existing_child, reject_cleanup_fault, run_mutant_suite
 from honest_test import io_boundary as boundary
 
 
@@ -102,13 +102,10 @@ def probe_sampler_scope():
             return [f"a lost child group must name the failed observation, got {missing_child!r}"]
     child = boundary._start_mutation_child("from time import sleep; sleep(0.25)")
     with child, _sampler(f"printf '%s 0\\n' {child.pid}"):
-        try:
-            observed = boundary._observe_mutation_child(
-                child, memory_limit_bytes=536870912, capture_limit_bytes=64,
-                sample_interval_seconds=0.01, deadline_seconds=2,
-            )
-        finally:
-            reject_cleanup_fault(boundary._stop_mutation_group(child))
+        observed = observe_existing_child(
+            child, memory_limit_bytes=536870912, capture_limit_bytes=64,
+            sample_interval_seconds=0.01, deadline_seconds=2,
+        )
     if observed != {"output": "", "completed": True}:
         return [f"a named group with zero RSS is a real sample, got {observed!r}"]
     return []
@@ -134,7 +131,7 @@ def probe_sampler_errors_and_deadline():
     stalled = "/bin/sleep 0.25"
     with _sampler(stalled):
         timed_out = boundary._sample_group_rss(None, 0.04)
-        preflight = boundary._check_mutation_sampling(0.04, sys.platform)
+        preflight = boundary._check_mutation_sampling(timed_out)
     if (timed_out.get("code"), timed_out.get("category")) != ("sample_timeout", "server"):
         failures.append(f"sampler timeout must propagate its server Fault category: {timed_out!r}")
     if (preflight.get("code"), preflight.get("category"), preflight.get("message")) != (
@@ -148,14 +145,11 @@ def probe_sampler_errors_and_deadline():
     clock = SimpleNamespace(monotonic=lambda: next(ticks))
     child = boundary._start_mutation_child("from signal import pause; pause()")
     with child:
-        try:
-            with patch.object(boundary, "time", clock), patch.object(boundary, "_sample_group_rss", return_value=fault):
-                observed = boundary._observe_mutation_child(
-                    child, memory_limit_bytes=536870912, capture_limit_bytes=64,
-                    sample_interval_seconds=0.005, deadline_seconds=0.5,
-                )
-        finally:
-            reject_cleanup_fault(boundary._stop_mutation_group(child))
+        with patch.object(boundary, "time", clock), patch.object(boundary, "_sample_group_rss", return_value=fault):
+            observed = observe_existing_child(
+                child, memory_limit_bytes=536870912, capture_limit_bytes=64,
+                sample_interval_seconds=0.005, deadline_seconds=0.5,
+            )
     if observed != fault:
         failures.append(f"a failed live sample must return its processing Fault: {observed!r}")
 
@@ -167,13 +161,10 @@ def probe_sampler_errors_and_deadline():
             child = boundary._start_mutation_child("from time import sleep; sleep(1)")
             started = time.monotonic()
             with child:
-                try:
-                    observed = boundary._observe_mutation_child(
-                        child, memory_limit_bytes=536870912, capture_limit_bytes=64,
-                        sample_interval_seconds=interval, deadline_seconds=deadline,
-                    )
-                finally:
-                    reject_cleanup_fault(boundary._stop_mutation_group(child))
+                observed = observe_existing_child(
+                    child, memory_limit_bytes=536870912, capture_limit_bytes=64,
+                    sample_interval_seconds=interval, deadline_seconds=deadline,
+                )
         if observed != expected or time.monotonic() - started > 0.7:
             failures.append(f"deadline must promptly produce the legacy incomplete observation: {observed!r}")
 
@@ -198,15 +189,12 @@ def probe_deadline_and_group_cleanup():
     failures = []
     child = boundary._start_mutation_child("from time import sleep; sleep(0.4)")
     with child:
-        try:
-            observed = boundary._observe_mutation_child(
-                child, memory_limit_bytes=536870912, capture_limit_bytes=64,
-                sample_interval_seconds=1.0, deadline_seconds=0.0,
-            )
-            if observed != {"output": "", "completed": False}:
-                failures.append(f"an already-expired deadline must return immediately: {observed!r}")
-        finally:
-            reject_cleanup_fault(boundary._stop_mutation_group(child))
+        observed = observe_existing_child(
+            child, memory_limit_bytes=536870912, capture_limit_bytes=64,
+            sample_interval_seconds=1.0, deadline_seconds=0.0,
+        )
+        if observed != {"output": "", "completed": False}:
+            failures.append(f"an already-expired deadline must return immediately: {observed!r}")
 
     # This child shares the probe's group and has no separate group named by its PID.
     # The boundary must fall back to killing this single child and reap it.
@@ -238,7 +226,7 @@ def probe_released_bounds():
     for platform, supported in (("darwin", True), ("linux", True), ("win32", False), ("", False)):
         if boundary._supports_mutation_sampling(platform) is not supported:
             failures.append(f"unexpected sampling capability for {platform!r}")
-    unsupported = boundary._check_mutation_sampling(1, "win32")
+    unsupported = boundary._check_mutation_sampling(None)
     if (unsupported.get("code"), unsupported.get("message")) != (
         "unbounded_child", "No supported sampler can observe this process group."
     ):
