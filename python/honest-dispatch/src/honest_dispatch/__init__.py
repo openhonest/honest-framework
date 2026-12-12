@@ -142,7 +142,7 @@ def dispatch_packet(registry, packet):
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::deliver -> feature=specs/features/honest-dispatch.feature::deliver hands a single packet to delivery -> test=python/honest-dispatch/conformance/run_conformance.py::test_delivery
 # hd: deliver
 def deliver(registry, packet):
-    return _run_dispatch(dispatch_packet(registry, packet))
+    return _run_dispatch(dispatch_packet, registry, packet)
 
 
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::execute_plan -> feature=specs/features/honest-dispatch.feature::execute_plan collects all independent outcomes -> test=python/honest-dispatch/conformance/run_conformance.py::test_plan
@@ -168,7 +168,7 @@ def execute_plan(registry, packets):
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::deliver_plan -> feature=specs/features/honest-dispatch.feature::deliver_plan runs every delivery independently in order -> test=python/honest-dispatch/conformance/run_conformance.py::test_plan
 # hd: deliver_plan
 def deliver_plan(registry, packets):
-    return _run_dispatch(execute_plan(registry, packets))
+    return _run_dispatch(execute_plan, registry, packets)
 
 
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::verify_adapter -> feature=specs/features/honest-dispatch.feature::verify_adapter checks the outcomes of all five fixtures -> test=python/honest-dispatch/conformance/run_conformance.py::test_verifier
@@ -208,18 +208,18 @@ def verify_adapter(adapter, context):
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::dispatch_honesty -> feature=specs/features/honest-dispatch.feature::dispatch_honesty reports the adapter fixture outcomes -> test=python/honest-dispatch/conformance/run_conformance.py::test_verifier
 # hd: dispatch_honesty
 def dispatch_honesty(adapter, context):
-    return _run_dispatch(verify_adapter(adapter, context))
+    return _run_dispatch(verify_adapter, adapter, context)
 
 
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::_run_dispatch -> feature=python/honest-dispatch/features/honest-dispatch.feature::_run_dispatch resumes delivery with each observed callback result -> test=python/honest-dispatch/conformance/run_conformance.py::test_callback_order
 # hd: _run_dispatch
-def _run_dispatch(steps):
+def _run_dispatch(prepare, subject, value):
     # The terminal pair carries the result in place of callback arguments.
     # inherits: feature=python/honest-dispatch/features/honest-dispatch.feature::_run_dispatch yields the completed delivery result -> test=python/honest-dispatch/conformance/run_conformance.py::test_delivery
     def include_result(steps):
         yield None, (yield from steps)
 
-    program = include_result(steps)
+    program = include_result(prepare(subject, value))
     result = None
     while (request := program.send(result))[0] is not None:
         callback, args = request

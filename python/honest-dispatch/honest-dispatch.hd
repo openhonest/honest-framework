@@ -68,13 +68,13 @@ module honest-dispatch
   fn checked_outcome : (packet: DeliveryPacket, outcome: any) -> DeliveryReceipt | DispatchFault pure_call "honest-dispatch-registry.dispatch_fault" pure_call "honest-type.is_fault" note "The boundary admits only matching receipts and classified adapter faults."
   reader fn invoke_adapter : (callback: Callable, args: list<any>) -> any side_effect reads "process" note "An unhandled callback exception becomes a framework adapter fault."
   fn dispatch_packet : (registry: Registry, packet: DeliveryPacket) -> DeliverySteps invokes packet_is_valid, checked_outcome pure_call "honest-dispatch-registry.registered_channel" pure_call "honest-dispatch-registry.registered_channels" pure_call "honest-dispatch-registry.dispatch_fault" note "The packet reaches the adapter only after its recipient and payload pass."
-  boundary_in fn deliver : (registry: Registry, packet: DeliveryPacket) -> DeliveryReceipt | DispatchFault invokes dispatch_packet, _run_dispatch note "Single-packet delivery returns a receipt or a bare fault."
-  boundary_in fn deliver_plan : (registry: Registry, packets: list<DeliveryPacket>) -> PlanOutcome | DispatchFault invokes execute_plan, _run_dispatch note "Plan delivery preserves order and accounts for every input."
+  boundary_in fn deliver : (registry: Registry, packet: DeliveryPacket) -> DeliveryReceipt | DispatchFault invokes _run_dispatch note "Single-packet delivery returns a receipt or a bare fault."
+  boundary_in fn deliver_plan : (registry: Registry, packets: list<DeliveryPacket>) -> PlanOutcome | DispatchFault invokes _run_dispatch note "Plan delivery preserves order and accounts for every input."
   fn execute_plan : (registry: Registry, packets: list<DeliveryPacket>) -> DeliverySteps invokes dispatch_packet pure_call "honest-dispatch-registry.dispatch_fault" pure_call "honest-type.is_fault" note "A failed packet leaves the other packets eligible for delivery."
-  boundary_in fn dispatch_honesty : (adapter: ChannelAdapter, context: any) -> VerificationReport invokes verify_adapter, _run_dispatch note "An adapter must pass all five observable fixture classes."
+  boundary_in fn dispatch_honesty : (adapter: ChannelAdapter, context: any) -> VerificationReport invokes _run_dispatch note "An adapter must pass all five observable fixture classes."
   fn verify_adapter : (adapter: ChannelAdapter, context: any) -> DeliverySteps invokes dispatch_packet pure_call "honest-dispatch-registry.empty_registry" pure_call "honest-dispatch-registry.register_channel" pure_call "honest-dispatch-registry.dispatch_fault" pure_call "honest-type.is_fault" note "Verification rejects framework adapter errors and preflight sends."
 
-  orchestrator fn _run_dispatch : (steps: DeliverySteps) -> DeliveryReceipt | DispatchFault | PlanOutcome | VerificationReport invokes invoke_adapter note "Runs the requested adapter effects and returns the completed delivery result."
+  orchestrator fn _run_dispatch : (prepare: Callable, subject: Registry | ChannelAdapter, value: any) -> DeliveryReceipt | DispatchFault | PlanOutcome | VerificationReport invokes dispatch_packet, execute_plan, verify_adapter, invoke_adapter note "Prepares the selected delivery program from its caller inputs, runs the requested adapter effects and returns the completed result."
 
   entry "export honest_dispatch" -> deliver
   entry "export honest_dispatch" -> deliver_plan
