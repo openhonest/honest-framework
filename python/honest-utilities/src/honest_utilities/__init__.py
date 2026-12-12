@@ -30,6 +30,7 @@ from typing import Any, Callable, TypedDict
 from honest_type import fault
 
 from ._law import law
+from .schedules import run_schedules, schedule
 
 # ---------------------------------------------------------------------------
 # The absence sentinel. An optional field holds a value or NOTHING, which is
@@ -163,23 +164,24 @@ def read_env(declarations):
 # inherits: hd=python/honest-utilities/honest-utilities.hd::load_env -> feature=specs/features/honest-utilities.feature::load_env -> test=python/honest-utilities/conformance/laws_hu.py::_probe_read_env
 # hd: load_env
 def load_env(declarations):
-    """The reader's orchestrator (Appendix B): reads the environment once through read_raw_env, then
-    hands the declarations and the raw map to resolve_env and returns its answer."""
+    # Read each declared variable and collect the raw values before coercion.
+
     names = [declaration["name"] for declaration in declarations]
-    raw = read_raw_env(names)
+    raw = {name: read_environment_value(name) for name in names}
     return resolve_env(declarations, raw)
 
 
 # inherits: hd=python/honest-utilities/honest-utilities.hd::read_raw_env -> feature=specs/features/honest-utilities.feature::read_raw_env -> test=python/honest-utilities/conformance/laws_hu.py::_probe_read_env
 # hd: read_raw_env
 def read_raw_env(names):
-    """The capability's boundary (Appendix B): the one place the process environment is touched. Maps
-    each declared name to its raw string, or to NOTHING when the variable is absent. The open-key read
-    of the environment is guarded by its no-match row rather than a silent default."""
-    return {
-        name: {True: lambda: os.environ[name], False: lambda: NOTHING}[name in os.environ]()
-        for name in names
-    }
+    # Preserve the named raw map for direct callers.
+    return {name: read_environment_value(name) for name in names}
+
+
+# inherits: hd=python/honest-utilities/honest-utilities.hd::read_environment_value -> feature=python/honest-utilities/features/honest-utilities.feature::read_environment_value reads one named environment value -> test=python/honest-utilities/conformance/laws_hu.py::_probe_read_env
+# hd: read_environment_value
+def read_environment_value(name):
+    return os.environ.get(name)
 
 
 # inherits: hd=python/honest-utilities/honest-utilities.hd::resolve_env -> feature=specs/features/honest-utilities.feature::resolve_env -> test=python/honest-utilities/conformance/laws_hu.py::_probe_resolve_env
@@ -555,9 +557,9 @@ def run_decide(decide, outcome, attempt):
 # ---------------------------------------------------------------------------
 
 
-# inherits: hd=python/honest-utilities/honest-utilities.hd::drive_schedule -> feature=specs/features/honest-utilities.feature::drive_schedule observes an already-set stop before work -> test=python/honest-utilities/conformance/laws_hu.py::_probe_already_set_stop
-# hd: drive_schedule
-async def drive_schedule(spec, stop):
+# inherits: hd=python/honest-utilities/honest-utilities.hd::_drive_schedule -> feature=python/honest-utilities/features/honest-utilities.feature::_drive_schedule runs one schedule until its stop condition -> test=python/honest-utilities/conformance/laws_hu.py::_probe_already_set_stop
+# hd: _drive_schedule
+async def _drive_schedule(spec, stop):
     """The scheduler's one orchestrator (Appendix C), the per-work loop both doors hand a schedule to.
     Each turn it reads the clock, asks the pure plan_tick whether to wait, fire, or halt, and acts: on
     wait it sleeps through wait_until and ends recording signalled_stop when the stop fired; on fire it
@@ -644,30 +646,10 @@ async def drive_schedule(spec, stop):
     }
 
 
-# ---------------------------------------------------------------------------
-# The scheduler's two doors (Appendix C): schedule drives one unit of work;
-# run_schedules drives a set concurrently under one awaited call and one stop.
-# ---------------------------------------------------------------------------
-
-
-# inherits: hd=python/honest-utilities/honest-utilities.hd::schedule -> feature=specs/features/honest-utilities.feature::schedule -> test=python/honest-utilities/conformance/laws_hu.py::_probe_schedule_loop
-# hd: schedule
-async def schedule(work, cadence, decide, stop):
-    """The single-work scheduler door (Appendix C): wrap the work, cadence and decide in a ScheduleSpec
-    under the fixed key "", hand it and the stop to drive_schedule, and return the RunReport. It is
-    awaited for the life of the one schedule."""
-    spec = {"key": "", "work": work, "cadence": cadence, "decide": decide}
-    return await drive_schedule(spec, stop)
-
-
-# inherits: hd=python/honest-utilities/honest-utilities.hd::run_schedules -> feature=specs/features/honest-utilities.feature::run_schedules -> test=python/honest-utilities/conformance/laws_hu.py::_probe_run_schedules
-# hd: run_schedules
-async def run_schedules(specs, stop):
-    """The many-schedule scheduler door (Appendix C), the surface the host awaits for process lifetime.
-    It drives each spec through its own drive_schedule loop and awaits them together under one stop,
-    returning one RunReport per spec in order."""
-    reports = await asyncio.gather(*[drive_schedule(spec, stop) for spec in specs])
-    return list(reports)
+# inherits: hd=python/honest-utilities/honest-utilities.hd::drive_schedule -> feature=specs/features/honest-utilities.feature::drive_schedule observes an already-set stop before work -> test=python/honest-utilities/conformance/laws_hu.py::_probe_already_set_stop
+# hd: drive_schedule
+async def drive_schedule(spec, stop):
+    return await _drive_schedule(spec, stop)
 
 
 __all__ = [

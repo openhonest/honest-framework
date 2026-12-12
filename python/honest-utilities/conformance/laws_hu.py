@@ -29,6 +29,7 @@ from honest_utilities import (
     law,
     plan_tick,
     read_env,
+    read_raw_env,
     resolve_env,
     run_schedules,
     schedule,
@@ -275,6 +276,10 @@ def _probe_read_env():
                 bad.append(f"an absent optional HU_OPT should be NOTHING: {values}")
             if values.get("HU_KEY") != secret:
                 bad.append("a key variable should pass through as its string")
+
+        os.environ["HU_DB"] = ""
+        if read_raw_env(names) != {"HU_DB": "", "HU_OPT": NOTHING, "HU_KEY": secret}:
+            bad.append("the raw reader must preserve an empty value and report missing names as NOTHING")
 
         os.environ.pop("HU_DB", None)
         missing = read_env(decls)
