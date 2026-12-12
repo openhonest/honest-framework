@@ -655,7 +655,9 @@ def probe_predicate_generation():
             "def missing(token):\n"
             "    return token.endswith('y')\n"
             "def delegated(token): return characters(token)\n"
-            "characters = lambda token: token.isalpha()\n"
+            "characters = lambda token: (print('character', repr(token)), token.isalpha())[1]\n"
+            "def integer(token): return (print('integer', token), token.startswith('x'))[1]\n"
+            "def unbounded(token): return len(token) > 100\n"
             "def throwing(token): return {}[token]\n"
             "def recursive(token): return recursive(token)\n"
             "def relocated(token): return token.startswith('m')\n"
@@ -663,13 +665,15 @@ def probe_predicate_generation():
             "vocab = vocabulary(dict(numeric=predicate(numeric), length=predicate(length),"
             " external=predicate(external), missing=predicate(missing), delegated=predicate(delegated),"
             " throwing=predicate(throwing), invalid_limit=predicate(numeric), recursive=predicate(recursive),"
-            " imported=predicate(is_fault), builtin=predicate(str.isdigit), relocated=predicate(relocated)))\n"
+            " imported=predicate(is_fault), builtin=predicate(str.isdigit), relocated=predicate(relocated),"
+            " integer=predicate(integer), unbounded=predicate(unbounded)))\n"
             "alias = vocab\n",
             encoding="utf-8",
         )
         (Path(source) / "honest-test.toml").write_text(
             "[predicates.numeric]\nstrategy = 'fibonacci'\nlimit = 0.03\nnegative = false\n"
             "[predicates.external]\nvalid = ['xray']\ninvalid = ['xball', 'other']\n"
+            "[predicates.integer]\nstrategy = 'fibonacci'\nlimit = 0.03\nfloat = true\nnegative = false\n"
             "[predicates.invalid_limit]\nstrategy = 'fibonacci'\nlimit = 0.0\n"
             "[predicates.throwing]\nstrategy = 'supplied_only'\nvalid = ['failure']\n"
             "[predicates.imported]\nstrategy = 'supplied_only'\ninvalid = ['value']\n"
@@ -682,9 +686,27 @@ def probe_predicate_generation():
             report = _run_in(source)
         failures = sorted(item["location"] for item in report.get("findings", ()) if item["kind"] == "failure")
         warnings = [item["location"] for item in report.get("findings", ()) if item["kind"] == "warning"]
-        if failures != ["external", "invalid_limit", "length", "throwing"] or warnings != ["missing", "recursive", "relocated"]:
+        if failures != ["external", "invalid_limit", "length", "throwing"] or warnings != ["missing", "recursive", "relocated", "unbounded"]:
             return [f"expected the predicate case failures and missing-values warnings, got {report!r}"]
+        keyed = {item["location"]: item for item in report["findings"]}
+        if (keyed["invalid_limit"]["code"], keyed["invalid_limit"]["message"]) != (
+            "predicate_case_failed", "Use a positive finite Fibonacci limit.",
+        ):
+            return [f"invalid configuration must retain its reported code and advice: {keyed['invalid_limit']!r}"]
+        if (keyed["unbounded"]["code"], keyed["unbounded"]["message"]) != (
+            "missing_supplied_values", "Supply valid and invalid inputs in honest-test.toml.",
+        ):
+            return [f"unbounded length must request supplied values: {keyed['unbounded']!r}"]
         lines = out.getvalue().splitlines()
+        character_cases = ("", "a", "A", "0", "a0", "é", "Ω", "١", "²", "_", " ")
+        characters = [line for line in lines if line.startswith("character ")]
+        if characters[-len(character_cases):] != [f"character {token!r}" for token in character_cases]:
+            return [f"observed wrong character samples: {characters[-len(character_cases):]!r}"]
+        integers = [line for line in lines if line.startswith("integer ")]
+        expected_integers = ["integer 0.0", "integer 0.01", "integer 0.01", "integer 0.02", "integer 0.03"]
+        negative_integers = ["integer -0.01", "integer -0.01", "integer -0.02", "integer -0.03"]
+        if integers[-5:] != expected_integers or integers[-9:] == negative_integers + expected_integers:
+            return [f"explicit float and nonnegative strategies must reach the predicate: {integers[-8:]!r}"]
         expected_numeric = {"numeric 0.0", "numeric 0.01", "numeric 0.02", "numeric 0.03"}
         numeric = [line for line in lines if line.startswith("numeric ")]
         if set(numeric[-5:]) != expected_numeric:

@@ -5,7 +5,22 @@ from types import SimpleNamespace
 from honest_test.io_boundary import _observe_mutation_child
 
 
+def probe_sampler_timeout():
+    steps = _observe_mutation_child(1024, 0.5, 4, 2.0)
+    assert next(steps) == ("clock", ())
+    assert steps.send(0.0) == ("registered", ())
+    assert steps.send(True) == ("clock", ())
+    assert steps.send(0.5) == ("rss", (1.5,))
+    try:
+        steps.send({"code": "sample_timeout"})
+    except StopIteration as completed:
+        assert completed.value == {"output": "", "completed": False}
+    else:
+        raise AssertionError("A timed-out sample must finish observation without another read")
+
+
 def run():
+    probe_sampler_timeout()
     streams = (SimpleNamespace(data=0, fileobj=10), SimpleNamespace(data=1, fileobj=11))
     steps = _observe_mutation_child(1024, 0.5, 4, 2.0)
     exchange = (

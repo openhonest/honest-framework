@@ -158,9 +158,11 @@ def probe_failed_baseline_preflight():
         failures = []
         detail = report.get("detail", {})
         baseline = detail.get("baseline", {})
-        if (report.get("code"), baseline.get("observation"), baseline.get("cause"),
+        if (report.get("code"), report.get("category"), baseline.get("source"),
+                baseline.get("observation"), baseline.get("cause"),
                 baseline.get("exit_status"), baseline.get("output")) != (
-                    "mutation_baseline_failed", "undecided", "harness_fault", 7, "1\n"):
+                    "mutation_baseline_failed", "server", str(root / "b_failed.py"),
+                    "undecided", "harness_fault", 7, "1\n"):
             failures.append(f"unchanged exit 7 failed to produce baseline evidence: {report!r}")
         inventory = detail.get("mutation_not_run", [])
         if (detail.get("mutation_caught") != 0 or not inventory
