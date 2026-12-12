@@ -51,11 +51,17 @@ module honest-page
 
   fn extract_tokens : (path_params: dict<str, str>, query_params: dict<str, str>, state: dict<str, any>) -> dict<str, any> note "Merges the path parameters, query parameters, and page-collected state into one manifest. State takes precedence over query parameters, which take precedence over path parameters."
 
-  orchestrator fn build_manifest : (path_params: dict<str, str>, query_params: dict<str, str>, state: dict<str, any>) -> dict<str, any> invokes extract_tokens note "Passes the request's path parameters, query parameters, and page-collected state to extract_tokens and returns the classified manifest."
+  fn build_manifest : (path_params: dict<str, str>, query_params: dict<str, str>, state: dict<str, any>) -> dict<str, any> invokes extract_tokens note "Passes the request's path parameters, query parameters, and page-collected state to extract_tokens."
+
+  reader fn route_inputs : (request: any) -> any side_effect reads "HTTP:given" note "Identifies path parameters and the intake contract for the route before dispatch."
+
+  fn classify_manifest : (merged: dict<str, any>, contract: any) -> dict<str, any> note "Serializes merged transport values into tokens for the route's honest-type vocabulary and binding, and screens classification rejections."
 
   reader fn _submitted_state : (request: any, query_state: str) -> str awaited side_effect reads "HTTP:given" note "Returns the encoded GET query state directly, or reads the encoded form field for a body-based request."
 
-  boundary_in fn intake : (request: any, call_next: any) -> any awaited invokes _submitted_state, build_manifest side_effect reads "HTTP:given" note "Reads the request's path and query parameters and submitted page state. GET reads the reserved _state query field. POST reads the reserved _state form field. The transport field is not copied into the manifest. Builds one manifest before dispatch, stores it on the request, and awaits the next handler. Returns its response and echoes the request ID when supplied."
+  orchestrator fn request_manifest : (request: any, query: dict<str, str>) -> any awaited invokes _submitted_state, route_inputs, build_manifest, classify_manifest note "Decodes the appropriate state transport, merges values by specificity, and classifies the result with the route contract."
+
+  boundary_in fn intake : (request: any, call_next: any) -> any awaited invokes request_manifest side_effect reads "HTTP:given" note "Client Faults answer 422 and server Faults answer 500. Successful classification supplies the handler manifest. The response echoes the incoming request ID when supplied."
 
   boundary_in fn index : (request: any) -> any invokes build_home side_effect reads "HTTP:given" note "Handles the site root. Builds the home template context and returns the rendered full page for the request."
 
@@ -67,11 +73,11 @@ module honest-page
 
   fn assembly : (bundle: dict<str, str>, routes: list<RouteEntry>) -> Assembly note "what to mount, in order: static, templates, intake ahead of every route, one handler per route-map entry"
 
-  boundary_out fn install : (plan: Assembly) -> any side_effect writes "HTTP:given" note "creates the application object and applies the plan; FastAPI is the Python driver, served by any ASGI host"
+  boundary_out fn install : (plan: Assembly) -> any side_effect writes "HTTP:given" note "Creates the FastAPI application and mounts each route in the plan."
 
   orchestrator fn build_app : () -> any invokes read_bundle, route_table, assembly, install note "Reads the bundled asset paths and route table, builds the ordered installation plan, installs it, and returns the application."
 
-  boundary_in fn create_app : (stream_door: any) -> any invokes build_app, mount_alert_stream note "the composition root: the host imports it and calls it for the app the ASGI server runs"
+  boundary_in fn create_app : (stream_door: any, reply_door: any, intake_contracts: any) -> any invokes build_app, mount_alert_stream note "The composition root binds the host's optional stream and reply doors and per-route vocabulary and binding data."
 
   # The SSE extension hook (spec §4.5): a custom module registers its own source against one declared
   # surface. honest-page names no custom module; the registering module names this door in its own
@@ -86,7 +92,9 @@ module honest-page
 
   boundary_in fn alert_stream : (request: any) -> any awaited invokes deliver_alert_stream side_effect reads "HTTP:given" note "Delegates the incoming request and the registration snapshot to the configured Alerts stream door. Without a configured door returns 204 and starts no sources."
   orchestrator fn deliver_alert_stream : (request: any, door: any) -> any awaited note "Returns a 204 when no Alerts door is configured or awaits the configured door with a snapshot of the registered sources."
-  boundary_out fn mount_alert_stream : (app: any, stream_door: any) -> any side_effect writes "HTTP:given" note "Mounts the stream endpoint on the Page app and binds its optional Alerts doorway."
+  boundary_out fn mount_alert_stream : (app: any, stream_door: any) -> any side_effect writes "HTTP:given" note "Binds the optional Alerts doorway to the declared stream endpoint mounted by install."
+  boundary_in fn alert_reply : (request: any) -> any awaited invokes deliver_alert_reply side_effect reads "HTTP:given" note "Passes the incoming reply request and the host's configured Alerts door to reply delivery."
+  orchestrator fn deliver_alert_reply : (request: any, door: any) -> any awaited note "Delegates the original request to the host reply door or returns 503 when replies are unavailable."
 
   route "GET /" -> index
   route "GET /search" -> search

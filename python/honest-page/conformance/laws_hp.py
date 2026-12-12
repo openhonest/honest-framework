@@ -19,9 +19,11 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
 
+import honest_page
 from honest_page import (
     assembly,
     attach_stream,
+    build_app,
     create_app,
     extract_tokens,
     page_context,
@@ -31,6 +33,7 @@ from honest_page import (
     surface_slot,
 )
 from honest_page.hook import _REGISTERED_SOURCES
+from honest_type import predicate, vocabulary
 
 # The laws read the bundle the factory ships, so a template or stylesheet that moves out of the package
 # fails here rather than passing against a copy left behind in the tree.
@@ -271,10 +274,16 @@ def _law_application_factory():
     mounts static, carries the template environment, and registers one handler per route-map entry."""
     bad = []
     routes = route_table()
-    if [(e["method"], e["path"]) for e in routes] != [("GET", "/"), ("GET", "/search")]:
-        bad.append("route_table must declare GET / and GET /search as data")
-    if {e["chain"] for e in routes} != {"index", "search"}:
+    if [(e["method"], e["path"]) for e in routes] != [
+        ("GET", "/"), ("GET", "/search"), ("GET", "/api/alerts/stream"), ("POST", "/api/alerts/{message_id}/reply"),
+    ]:
+        bad.append("route_table must declare the home, search, stream, and reply routes")
+    if {e["chain"] for e in routes} != {"index", "search", "alert_stream", "alert_reply"}:
         bad.append("each route entry must name the handler that path runs")
+    amended = route_table()
+    amended[0]["path"] = "/amended"
+    if route_table()[0]["path"] != "/":
+        bad.append("callers changing a returned row must not mutate the static declaration")
 
     plan = assembly(_BUNDLE, routes)
     if plan["routes"] is not routes or plan["template_dir"] != _BUNDLE["template_dir"] or plan["static_dir"] != _BUNDLE["static_dir"]:
@@ -284,12 +293,24 @@ def _law_application_factory():
 
     app = create_app()
     paths = {getattr(route, "path", None) for route in app.routes}
-    for required in ("/", "/search", "/static"):
+    for required in ("/", "/search", "/static", "/api/alerts/stream", "/api/alerts/{message_id}/reply"):
         if required not in paths:
             bad.append(f"the built application must serve {required}")
     if not hasattr(app.state, "templates"):
         bad.append("the factory must register the template environment on the application")
     return bad
+
+
+def _law_public_exports():
+    expected = {
+        "extract_tokens", "search_chain", "page_context", "build_manifest", "run_search", "build_home",
+        "intake", "index", "search", "read_bundle", "route_table", "assembly", "install", "build_app",
+        "create_app", "surface_slot", "register_source", "attach", "attach_stream",
+    }
+    exports = honest_page.__all__
+    if set(exports) != expected or len(exports) != len(expected):
+        return [f"Page must advertise the declared public functions once each: {exports!r}"]
+    return [f"Page public export {name!r} is not callable" for name in exports if not callable(getattr(honest_page, name))]
 
 
 def _law_request_path_renders():
@@ -353,6 +374,12 @@ def _law_request_path_renders():
                                      query=urlencode({"search": "be", "_state": '{"search":"al"}'}).encode())
         if no_post_state["status"] != 200 or "beta" not in no_post_state["body"].decode():
             bad.append("POST without form state must use ordinary query parameters")
+        posted_number = await _drive(app, "POST", "/search", body=b"_state=%7B%22search%22%3A3%7D")
+        if posted_number["status"] != 200 or b"alpha" in posted_number["body"]:
+            bad.append("numeric POST state must be classified by the method-specific search contract")
+        spaced_search = await _drive(app, "GET", "/search", query=b"search=alpha+beta")
+        if spaced_search["status"] != 200 or b"alpha" in spaced_search["body"]:
+            bad.append("the declared search vocabulary must accept multiword terms")
         query_only = await _drive(app, "GET", "/search", query=b"search=be")
         if query_only["status"] != 200 or "beta" not in query_only["body"].decode() or "alpha" in query_only["body"].decode():
             bad.append("ordinary GET query filtering must work without collected state")
@@ -474,7 +501,71 @@ def _law_alert_stream_delegates_to_host():
     return asyncio.run(run())
 
 
+def _law_classified_intake_and_reply():
+    async def run():
+        calls = []
+
+        async def reply(request):
+            calls.append((request.path_params["message_id"], request.state.manifest, await request.body()))
+            return Response(content="", media_type="text/html", status_code=200)
+
+        template = "/api/alerts/{message_id}/reply"
+        app = create_app(
+            reply_door=reply,
+            intake_contracts={("POST", template): {
+                "vocabulary": vocabulary({"message": {"m1", "m2", "m3"}, "choice": {"approve", "3"}}),
+                "binding": {"message": "message_id", "choice": "option"},
+            }},
+        )
+        path = "/api/alerts/m1/reply"
+        query = urlencode({"message_id": "m2", "option_id": "unknown"}).encode()
+        body = urlencode({"_state": '{"message_id":"m3","option_id":3}'}).encode()
+        good = await _drive(app, "POST", path, query=query, body=body)
+        numeric_search = await _drive(app, "GET", "/search", query=urlencode({"_state": '{"search":3}'}).encode())
+        rejected = await _drive(app, "POST", path, query=b"option_id=unknown",
+                                headers=[(b"x-request-id", b"failed-reply")])
+        bad_state = await _drive(app, "POST", path, body=b"_state=%5B%5D")
+        malformed = await _drive(app, "GET", "/search", query=b"_state=%7B")
+        unconfigured = await _drive(create_app(), "POST", path)
+        base = build_app()
+        base_stream = await _drive(base, "GET", "/api/alerts/stream")
+        base_reply = await _drive(base, "POST", path)
+        wrong_method = await _drive(app, "GET", path)
+        broken = create_app(reply_door=reply, intake_contracts={("POST", template): {
+            "vocabulary": vocabulary({"first": {"m1"}, "second": predicate(lambda token: token == "m1")}),
+            "binding": {"first": "one", "second": "two"},
+        }})
+        server_fault = await _drive(broken, "POST", path)
+        bad = []
+        if good["status"] != 200 or good["body"] or calls != [("m1", {"message_id": "m3", "option": "3"}, body)]:
+            bad.append("reply must receive the original request and classified merged manifest exactly once")
+        if numeric_search["status"] != 200 or b"alpha" in numeric_search["body"]:
+            bad.append("numeric JSON search must classify as a token and return the filtered fragment")
+        for response, code in ((rejected, "unrecognized"), (bad_state, "invalid_state"), (malformed, "invalid_state")):
+            if response["status"] != 422:
+                bad.append(f"{code} must answer 422")
+            elif (record := json.loads(response["body"]))["code"] != code or record["category"] != "client" or not record["is_err"]:
+                bad.append(f"{code} must return a structured client Fault")
+            elif code == "invalid_state" and record["message"] != "_state must contain a JSON object":
+                bad.append("invalid state must name the required JSON object transport")
+        if unconfigured["status"] != 503:
+            bad.append("an unconfigured reply must report the service unavailable")
+        if (base_stream["status"], base_reply["status"]) != (204, 503):
+            bad.append("build_app must mount stream and reply with their declared unconfigured responses")
+        if wrong_method["status"] != 405:
+            bad.append("a request with the wrong method must not select the reply contract")
+        if dict(rejected["headers"]).get(b"x-request-id") != b"failed-reply":
+            bad.append("classification faults must echo the request ID")
+        if server_fault["status"] != 500 or json.loads(server_fault["body"])["code"] != "vocabulary_overlap":
+            bad.append("faults in configured vocabulary must be returned as structured server faults")
+        return bad
+
+    return asyncio.run(run())
+
+
 _LAWS = {
+    "public_exports": _law_public_exports,
+    "classified_intake_and_reply": _law_classified_intake_and_reply,
     "alert_stream_delegates_to_host": _law_alert_stream_delegates_to_host,
     "surfaces_in_document_order": _law_surfaces_in_document_order,
     "body_activates_domx": _law_body_activates_domx,

@@ -13,6 +13,9 @@ import json
 from urllib.parse import parse_qsl
 
 from fastapi import Request
+from fastapi.responses import JSONResponse
+from honest_type import check_rejections, classify, fault, is_fault
+from starlette.routing import Match
 
 
 # §6 context defaults. Every context variable is optional: a handler may pass none of them and the
@@ -43,13 +46,35 @@ def extract_tokens(path_params, query_params, state):
 def build_manifest(path_params, query_params, state):
     """Classify one request into one manifest (§10.3): hand the three sources to extract_tokens."""
     return extract_tokens(path_params, query_params, state)
+
+
+# inherits: hd=python/honest-page/honest-page.hd::route_inputs -> feature=specs/features/honest-page.feature::route_inputs matches the actual method and route template before dispatch -> test=python/honest-page/conformance/laws_hp.py::_law_classified_intake_and_reply
+# hd: route_inputs
+def route_inputs(request):
+    for route in request.app.routes:
+        match, scope = route.matches(request.scope)
+        if match is Match.FULL:  # honest: ignore HC-P001: first full Starlette route wins
+            return scope.get("path_params", {}), request.app.state.intake_contracts.get((request.method, route.path))
+    return {}, None
+
+
+# inherits: hd=python/honest-page/honest-page.hd::classify_manifest -> feature=specs/features/honest-page.feature::classify_manifest applies a route vocabulary and binding to merged transport values -> test=python/honest-page/conformance/laws_hp.py::_law_classified_intake_and_reply
+# hd: classify_manifest
+def classify_manifest(merged, contract):
+    match contract:
+        case None:
+            return merged
+        case _:
+            tokens = [value if isinstance(value, str) or value is None else json.dumps(value) for value in merged.values()]
+            result = classify(tokens, contract["vocabulary"], contract["binding"])
+            return result if is_fault(result) else check_rejections(result)
 # inherits: hd=python/honest-page/honest-page.hd::search_chain -> feature=python/honest-page/features/honest-page.feature::search_chain filters the rows the manifest asks for -> test=python/honest-page/conformance/laws_hp.py::_law_request_path_renders
 # hd: search_chain
 def search_chain(manifest):
     """The chain the (GET, /search) route runs (§10.2): the classified manifest in, the rows out. Pure.
     The reference keeps the body trivial; the route map names it so honest-check can check this chain's
     first link against the fields the templates targeting /search send."""
-    query = {"search": "", **manifest}["search"]
+    query = manifest.get("search") or ""
     return list(filter(lambda row: query in row, _SEARCH_ROWS))
 # inherits: hd=python/honest-page/honest-page.hd::run_search -> feature=python/honest-page/features/honest-page.feature::run_search runs the search chain over a manifest -> test=python/honest-page/conformance/laws_hp.py::_law_request_path_renders
 # hd: run_search
@@ -68,18 +93,35 @@ def page_context(page_title):
 def build_home(page_title):
     """Build the home page context (§10.2): delegate to page_context."""
     return page_context(page_title)
+# inherits: hd=python/honest-page/honest-page.hd::request_manifest -> feature=specs/features/honest-page.feature::request_manifest coordinates decoding and classification before dispatch -> test=python/honest-page/conformance/laws_hp.py::_law_classified_intake_and_reply
+# hd: request_manifest
+async def request_manifest(request, query):
+    query_state = query.pop("_state", "{}")
+    try:  # honest: ignore HC-P002: transport decoding faults are returned at the HTTP seam
+        decoded = json.loads(await _submitted_state(request, query_state))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        decoded = None
+    match decoded:
+        case dict() as state:
+            path_params, contract = route_inputs(request)
+            result = classify_manifest(build_manifest(path_params, query, state), contract)
+            return result, contract is not None and is_fault(result)
+        case _:
+            return fault("invalid_state", "_state must contain a JSON object", "client", [], {}), True
+
+
 # inherits: hd=python/honest-page/honest-page.hd::intake -> feature=python/honest-page/features/honest-page.feature::intake classifies every request before it reaches a handler -> test=python/honest-page/conformance/laws_hp.py::_law_request_path_renders
 # hd: intake
 async def intake(request: Request, call_next):
-    """The intake door (§10.3): classify what the request carries once, and hand the interior one
-    manifest. Installed before every route, so each route reads `request.state.manifest` already
-    resolved and no handler re-reads the request for its inputs. Async, because it awaits the request
-    body and the next handler. The one HTTP read on the request path."""
-    query = dict(request.query_params)
-    query_state = query.pop("_state", "{}")
-    state = json.loads(await _submitted_state(request, query_state))
-    request.state.manifest = build_manifest(dict(request.path_params), query, state)
-    response = await call_next(request)
+    """Classify once before route dispatch and translate Faults at the HTTP boundary."""
+    result, failed = await request_manifest(request, dict(request.query_params))
+    match failed:
+        case True:
+            statuses = {"client": 422, "server": 500}
+            response = JSONResponse(result, status_code=statuses[result["category"]])
+        case _:
+            request.state.manifest = result
+            response = await call_next(request)
     request_id = request.headers.get("X-Request-ID")
     response.headers.update({True: {"X-Request-ID": request_id}, False: {}}[request_id is not None])
     return response
