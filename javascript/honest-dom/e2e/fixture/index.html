@@ -11,11 +11,12 @@
     <input class="member" value="Ada" />
     <input class="enabled" type="checkbox" checked />
     <input class="enabled" type="checkbox" />
+    <input id="unrelated" />
     <script type="module">
       // The composition root honest-DOM's src deliberately does not contain: the real bus (a shared
       // MutationObserver, delegated event listeners, rAF batching) and the real query. honest-DOM's
       // pure functions have only ever run against injected stubs; here they run against a real browser.
-      import { collect, apply, observe } from "../../src/index.js";
+      import { collect, apply, observe, instrumentChanges } from "../../src/index.js";
 
       const query = (selector) => Array.from(document.querySelectorAll(selector));
 
@@ -31,7 +32,7 @@
           return () => mutationHandlers.delete(handler);
         },
         onEvent(type, handler) {
-          const listener = () => handler();
+          const listener = (event) => handler(event);
           document.body.addEventListener(type, listener, { passive: true });
           return () => document.body.removeEventListener(type, listener);
         },
@@ -41,7 +42,7 @@
       };
 
       // Expose the pure API for the runner to call against the real DOM.
-      window.__api = { collect, apply, query };
+      window.__api = { collect, apply, query, instrumentChanges, bus };
 
       // observe through the real bus: record the latest state each callback sees.
       window.__observedName = null;
