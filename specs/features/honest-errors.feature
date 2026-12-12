@@ -79,17 +79,17 @@ Feature: honest-errors — generated, one scenario per function (17 total)
   Scenario: expire_elapsed
     Given state: CadenceState and now: str
     When expire_elapsed is called
-    Then it removes every LiveDisplay whose until time has passed relative to now and returns an AdvanceResult carrying the trimmed CadenceState and a hide DisplayAction for each entry it removed; it returns a new AdvanceResult and never mutates the state it was given, and now is the ISO-8601 current time passed as an argument, never read from a clock
+    Then it removes every LiveDisplay whose until time has passed relative to now and returns an AdvanceResult carrying the trimmed CadenceState and a hide DisplayAction carrying the removed display’s retained report (Absent for legacy state); it returns a new AdvanceResult and never mutates the state it was given, and now is the ISO-8601 current time passed as an argument, never read from a clock
 
   Scenario: release_due
     Given state: CadenceState and now: str
     When release_due is called
-    Then it flips every Pending LiveDisplay whose due time has arrived relative to now to Showing and returns an AdvanceResult carrying the updated CadenceState and the show (and send) DisplayActions for the entries it released; it returns a new AdvanceResult and never mutates the state it was given, and now is an argument
+    Then it flips every Pending LiveDisplay whose due time has arrived relative to now to Showing and returns an AdvanceResult carrying the updated CadenceState and the show (and send) DisplayActions for the entries it released; each release action carries the recorded report (Absent for legacy state); release clears their due time, skips showing entries even when they carry an old due time, and does not repeat the action on subsequent advances; it returns a new AdvanceResult and never mutates the state it was given, and now is an argument
 
   Scenario: add_display
     Given state: CadenceState and report: ExceptionReport and cadence: Cadence and now: str
     When add_display is called
-    Then it reads cadence.display: when display is Absent it adds nothing; when present it adds a LiveDisplay keyed by dedup_key(report), Showing with an until when timing is Immediate (a period duration setting how long it stays) or Pending with a due when timing is Scheduled; a Once display keyed to a report already live is not added again; it returns an AdvanceResult carrying the updated CadenceState and the show DisplayAction for an immediate display (none for a scheduled one, which becomes due later), never mutates its argument, and now is an argument
+    Then it reads cadence.display: when display is Absent it adds nothing; when present it adds a LiveDisplay keyed by dedup_key(report), Showing with an until for an immediate period or Pending with a due when timing is Scheduled; an immediate Once returns its show action without creating a live entry, so a subsequent capture can show the same key if it is still free; any new live entry retains the original report; a Once display keyed to a report already live is not added again; it returns an AdvanceResult carrying the updated CadenceState and the show DisplayAction for an immediate display (none for a scheduled one, which becomes due later), never mutates its argument, and now is an argument
 
   Scenario: advance_cadence
     Given state: CadenceState and report: ExceptionReport and cadence: Cadence and now: str

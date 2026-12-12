@@ -3,7 +3,7 @@
 
 from copy import deepcopy
 
-from honest_errors import NOTHING, add_display
+from honest_errors import NOTHING, add_display, expire_elapsed, release_due
 
 _NOW = "2026-11-15T12:00:00Z"
 _DUE = "2026-11-15T12:01:00Z"
@@ -38,11 +38,20 @@ _CASES = [
         "expect": {"state": {"live": [_SHOWING]}, "actions": []},
     },
     {
+        "name": "immediate Once",
+        "live": [{**_SHOWING, "key": {**_KEY, "line": 89}}],
+        "display": {"duration": _ONCE, "timing": _IMMEDIATE},
+        "expect": {
+            "state": {"live": [{**_SHOWING, "key": {**_KEY, "line": 89}}]},
+            "actions": [{"key": _KEY, "report": _REPORT, "kind": "show"}],
+        },
+    },
+    {
         "name": "scheduled display",
         "live": [],
         "display": {"duration": _ONCE, "timing": {"kind": "scheduled", "scheduled": {"at": _DUE}}},
         "expect": {
-            "state": {"live": [{"key": _KEY, "status": "pending", "until": NOTHING, "due": _DUE}]},
+            "state": {"live": [{"key": _KEY, "status": "pending", "until": NOTHING, "due": _DUE, "report": _REPORT}]},
             "actions": [],
         },
     },
@@ -52,7 +61,7 @@ _CASES = [
         "display": {"duration": {"kind": "period", "period": {"seconds": 30}}, "timing": _IMMEDIATE},
         "expect": {
             "state": {
-                "live": [{"key": _KEY, "status": "showing", "until": "2026-11-15T12:00:30Z", "due": NOTHING}],
+                "live": [{"key": _KEY, "status": "showing", "until": "2026-11-15T12:00:30Z", "due": NOTHING, "report": _REPORT}],
             },
             "actions": [{"key": _KEY, "report": _REPORT, "kind": "show"}],
         },
@@ -74,6 +83,18 @@ def probe_add_display():
         result = add_display(**given)
         if result != case["expect"]:
             failures.append(f'{case["name"]}: got {result!r}, expected {case["expect"]!r}')
+        if case["name"] == "scheduled display":
+            released = release_due(result["state"], _DUE)
+            if released["actions"] != [{"key": _KEY, "report": _REPORT, "kind": "show"}]:
+                failures.append(f"Deferred show lost its original report: {released!r}")
+        if case["name"] == "immediate period display":
+            expired = expire_elapsed(result["state"], "2026-11-15T12:00:30Z")
+            if expired != {"state": {"live": []}, "actions": [{"key": _KEY, "report": _REPORT, "kind": "hide"}]}:
+                failures.append(f"Deferred hide lost its original report: {expired!r}")
+        if case["name"] == "immediate Once":
+            repeated = add_display(result["state"], given["report"], given["cadence"], _DUE)
+            if repeated != case["expect"]:
+                failures.append(f"A later capture of a free key should display once: {repeated!r}")
         if given != before:
             failures.append(f'{case["name"]}: add_display changed its input')
     return failures

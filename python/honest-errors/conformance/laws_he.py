@@ -28,6 +28,7 @@ import copy
 
 import honest_errors
 from probe_add_display import probe_add_display
+from probe_release_due import probe_dispatch, probe_release_due
 from honest_errors import (
     NOTHING,
     PRESET_NAMES,
@@ -233,7 +234,92 @@ def law_once_display_not_added_twice():
     return []
 
 
+def law_published_record_fields():
+    """The public TypedDicts carry the fields callers use to build and consume records."""
+    records = {
+        "JSErrorPayload": "message source lineno colno stack url user_agent timestamp context",
+        "PythonExceptionPayload": "exception_type message tb_file tb_line tb_function traceback context",
+        "ExceptionReport": "exception_type message severity environment file line function traceback context timestamp",
+        "Fault": "code message",
+        "ResponseSpec": "mode",
+        "Period": "seconds",
+        "Duration": "kind period",
+        "Scheduled": "at",
+        "Timing": "kind scheduled",
+        "DisplaySpec": "duration timing",
+        "Cadence": "respond display",
+        "Acknowledgement": "captured",
+        "DedupKey": "exception_type file line",
+        "LiveDisplay": "key status until due",
+        "CadenceState": "live",
+        "DisplayAction": "key report kind",
+        "AdvanceResult": "state actions",
+        "CaptureResult": "report response actions",
+    }
+    return [
+        f"{name} omits fields: {sorted(set(fields.split()) - getattr(honest_errors, name).__required_keys__)}"
+        for name, fields in records.items()
+        if not set(fields.split()) <= getattr(honest_errors, name).__required_keys__
+    ]
+
+
+def law_public_exports():
+    """Wildcard imports expose the published functions, records, vocabularies and dispatch maps."""
+    exports = {}
+    exec("from honest_errors import *", exports)
+    expected = """
+        NOTHING SEVERITIES ENVIRONMENTS RESPONSE_MODES PAYLOAD_SOURCES PRESET_NAMES
+        ACTION_KINDS DISPLAY_STATUSES DURATION_KINDS TIMING_KINDS FAULT_CODES
+        JSErrorPayload PythonExceptionPayload ExceptionReport Fault ResponseSpec
+        Period Duration Scheduled Timing DisplaySpec Cadence Acknowledgement
+        DedupKey LiveDisplay CadenceState DisplayAction AdvanceResult CaptureResult
+        js_severity classify_js_payload classify_py_payload normalize
+        preset_silent preset_acknowledge preset_report_back preset_notify
+        resolve_cadence build_response dedup_key expire_elapsed release_due
+        add_display advance_cadence normalize_by_source presets
+    """.split()
+    return [f"wildcard import omits {name}" for name in expected if name not in exports]
+
+
+def law_normalizers_keep_supplied_context():
+    """Present context remains intact and an absent context produces an empty record."""
+    failures = []
+    for normalize_payload, original in (
+        (classify_js_payload, _js_payload()),
+        (classify_py_payload, _py_payload()),
+    ):
+        context = {"operation": "save"}
+        for payload, expected in (
+            ({**original, "context": context}, context),
+            ({name: value for name, value in original.items() if name != "context"}, {}),
+        ):
+            report = normalize_payload(payload, "test", "2026-11-15T12:00:00Z")
+            if report["context"] != expected:
+                failures.append(f"{normalize_payload.__name__} context {report['context']!r} != {expected!r}")
+    return failures
+
+
+def law_faults_name_rejected_input():
+    """Faults carry a readable message with the rejected input and applicable vocabulary."""
+    now = "2026-11-15T12:00:00Z"
+    cases = (
+        (classify_js_payload({}, "test", now), "malformed_payload", ("js", "message", "source")),
+        (classify_py_payload({}, "test", now), "malformed_payload", ("python", "exception_type", "tb_file")),
+        (honest_errors.normalize("foreign", {}, "test", now), "unknown_source", ("foreign", "js", "py")),
+        (resolve_cadence("unlisted"), "unknown_preset", ("unlisted", *PRESET_NAMES)),
+    )
+    return [
+        f"{code} must name {facts!r}: {fault!r}"
+        for fault, code, facts in cases
+        if fault.get("code") != code or not all(fact in fault.get("message", "") for fact in facts)
+    ]
+
+
 _LAWS = [
+    law_published_record_fields,
+    law_public_exports,
+    law_normalizers_keep_supplied_context,
+    law_faults_name_rejected_input,
     law_preset_cadences,
     law_preset_names_match_functions,
     law_resolve_passthrough_and_names,
@@ -243,6 +329,8 @@ _LAWS = [
     law_advance_steps_do_not_mutate,
     law_once_display_not_added_twice,
     probe_add_display,
+    probe_release_due,
+    probe_dispatch,
 ]
 
 

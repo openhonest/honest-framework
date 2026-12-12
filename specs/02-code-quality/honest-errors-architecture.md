@@ -172,7 +172,7 @@ A display held for a period, or scheduled for later, is state. honest-errors own
 
 ```
 DisplayStatus = Showing | Pending                # bounded union: showing now, or scheduled and not yet due
-LiveDisplay   = { key: DedupKey, status: DisplayStatus, until: String | Absent, due: String | Absent }
+LiveDisplay   = { key: DedupKey, status: DisplayStatus, until: String | Absent, due: String | Absent, report: ExceptionReport }
 DedupKey      = { exception_type, file, line }
 CadenceState  = { live: list<LiveDisplay> }
 ```
@@ -187,12 +187,18 @@ advance_cadence(state, report, cadence, now) -> (CadenceState', list<DisplayActi
 
 `advance_cadence` and the pure functions it composes return a new state and never mutate the argument. They expire the entries whose `until` has reached `now` (`until <= now`), release the `Pending` entries whose `due` has reached `now` (`due <= now`), and add the new report's entry per the declaration. The orchestrator takes their returned `CadenceState'`, writes it as the module's one owned, persisted state, and returns the `DisplayAction` list for honest-alerts. One function applies the change, so a reader sees the single place the cadence state moves (the single-mutator law, read from the orchestrator's side: `honest-state-architecture.md` §1.2).
 
+A pending entry releases once, at or after its due time. Release changes its status to Showing and clears its pending due time. Showing entries, including older records that still carry a due value, emit no further release action.
+
+An immediate Once display emits one show action for the current capture and creates no live entry. A genuinely live entry with the same key still suppresses the new display. With no live entry to suppress it, a later capture of the same failure may emit its own show action.
+
 The current state is loaded at the start of a capture. On first use, when nothing is persisted yet, the load yields an empty state (`{ live: [] }`) rather than a fault, so the first failure is handled against a clean slate.
 
 ```
-DisplayAction = { key: DedupKey, report: ExceptionReport, kind: ActionKind }
+DisplayAction = { key: DedupKey, report: ExceptionReport | Absent, kind: ActionKind }
 ActionKind    = show | hide | send              # closed set
 ```
+
+New live entries retain their original normalized report. Scheduled show and timed hide actions return the report recorded with that specific display, even if a later capture concerns a different error. A legacy entry with no stored report can still use its key and emits an explicit Absent report.
 
 A `DisplayAction` is a decision, not a delivery: honest-errors says what is due, honest-alerts does it. Each advance step emits its own kind: expiring a held display emits `hide`, releasing a scheduled display emits `show` (and `send` when its cadence also notifies over a channel), and adding a new immediate display emits `show`.
 

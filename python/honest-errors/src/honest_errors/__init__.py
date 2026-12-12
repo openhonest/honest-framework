@@ -381,10 +381,10 @@ def expire_elapsed(state, now):
     live = state["live"]
     kept = list(filter(lambda display: not elapsed(display), live))
     gone = list(filter(elapsed, live))
-    actions = list(map(lambda display: {"key": display["key"], "report": NOTHING, "kind": "hide"}, gone))
+    actions = list(map(lambda display: {"key": display["key"], "report": read_or(display, "report", lambda: NOTHING), "kind": "hide"}, gone))
     return {"state": {"live": kept}, "actions": actions}
 
-
+# inherits: hd=python/honest-errors/honest-errors.hd::release_due -> feature=specs/features/honest-errors.feature::release_due -> test=python/honest-errors/conformance/probe_release_due.py::probe_release_due
 def release_due(state, now):
     """Turn scheduled displays live when their time arrives (§5): flip every Pending LiveDisplay
     whose due time has arrived relative to now to Showing, returning the updated state and a show
@@ -392,23 +392,23 @@ def release_due(state, now):
 
     def due(display):
         at = display["due"]
-        return at is not NOTHING and at <= now
+        return display["status"] == "pending" and at is not NOTHING and at <= now
 
     def flip(display):
-        return pick(due(display), lambda: {**display, "status": "showing"}, lambda: dict(display))
+        return pick(due(display), lambda: {**display, "status": "showing", "due": NOTHING}, lambda: dict(display))
 
     live = state["live"]
     new_live = list(map(flip, live))
     released = list(filter(due, live))
-    actions = list(map(lambda display: {"key": display["key"], "report": NOTHING, "kind": "show"}, released))
+    actions = list(map(lambda display: {"key": display["key"], "report": read_or(display, "report", lambda: NOTHING), "kind": "show"}, released))
     return {"state": {"live": new_live}, "actions": actions}
 
 
 def add_display(state, report, cadence, now):
     """Add the new report's display per the caller's declaration (§5). When display is Absent, add
-    nothing. When present, add a LiveDisplay keyed by dedup_key(report): Showing with an until when
-    timing is Immediate (a period duration setting how long it stays), or Pending with a due when
-    timing is Scheduled. A display whose key is already live is not added again. Returns the updated
+    nothing. Immediate Once emits its action without adding live state. An immediate period adds
+    a Showing entry until its deadline; Scheduled adds a Pending entry with its due time. Tracked
+    entries retain their report. A display whose key is already live is not added again. Returns the updated
     state and the show DisplayAction for an immediate display. now is an argument."""
     display = cadence["display"]
 
@@ -430,20 +430,26 @@ def add_display(state, report, cadence, now):
                 seconds = duration["period"]["seconds"]
                 return (datetime.fromisoformat(now) + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
 
-            until_by_kind = {"once": lambda: NOTHING, "period": until_period}
+            until_by_kind = {"period": until_period}
 
             def immediate():
-                until = read_or(until_by_kind, duration["kind"], lambda: lambda: NOTHING)()
-                entry = {"key": key, "status": "showing", "until": until, "due": NOTHING}
-                return entry, [{"key": key, "report": report, "kind": "show"}]
+                additions = pick(
+                    duration["kind"] == "once",
+                    list,
+                    lambda: [{
+                        "key": key, "status": "showing", "due": NOTHING, "report": report,
+                        "until": read_or(until_by_kind, duration["kind"], lambda: lambda: NOTHING)(),
+                    }],
+                )
+                return additions, [{"key": key, "report": report, "kind": "show"}]
 
             def scheduled():
-                entry = {"key": key, "status": "pending", "until": NOTHING, "due": timing["scheduled"]["at"]}
-                return entry, []
+                entry = {"key": key, "status": "pending", "until": NOTHING, "due": timing["scheduled"]["at"], "report": report}
+                return [entry], []
 
             build_by_timing = {"immediate": immediate, "scheduled": scheduled}
-            entry, actions = read_or(build_by_timing, timing["kind"], lambda: immediate)()
-            return {"state": {"live": [*state["live"], entry]}, "actions": actions}
+            additions, actions = read_or(build_by_timing, timing["kind"], lambda: immediate)()
+            return {"state": {"live": [*state["live"], *additions]}, "actions": actions}
 
         return pick(already_live, skip, place)
 

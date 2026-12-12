@@ -165,7 +165,8 @@ module honest-errors
     status: DisplayStatus
     until:  str | Absent
     due:    str | Absent
-  } note "one entry in the cadence state: a report currently being displayed or scheduled to be (§5). key is its DedupKey identity; status is showing or pending. until is the ISO-8601 time a showing held display expires (Absent when it is not time-bounded); due is the ISO-8601 time a pending scheduled display goes live (Absent when it is not scheduled). expire_elapsed removes an entry whose until has passed; release_due flips a pending entry to showing when its due has arrived (§5)."
+    report: ExceptionReport | Absent
+  } note "one entry in the cadence state: a report currently being displayed or scheduled to be (§5). key is its DedupKey identity; status is showing or pending. until is the ISO-8601 time a showing held display expires (Absent when it is not time-bounded); due is the ISO-8601 time a pending scheduled display goes live (Absent when it is not scheduled). New entries retain the original normalized report. Legacy entries may lack a report. expire_elapsed removes an entry whose until has passed; release_due flips a pending entry to showing when its due has arrived (§5)."
 
   type CadenceState = {
     live: list<LiveDisplay>
@@ -173,9 +174,9 @@ module honest-errors
 
   type DisplayAction = {
     key:    DedupKey
-    report: ExceptionReport
+    report: ExceptionReport | Absent
     kind:   ActionKind
-  } note "one display or send the cadence makes due now — a DECISION, not a delivery (§5). key is the display identity; report is the full normalized report to display or send; kind is show, hide or send. honest-errors says what is due; honest-alerts reads the actions off the CaptureResult and performs each over its channel. honest-errors never performs the action itself (§1.4, §5)."
+  } note "one display or send the cadence makes due now — a DECISION, not a delivery (§5). key is the display identity; report is the original normalized report, or Absent for a legacy display that did not retain it; kind is show, hide or send. honest-errors says what is due; honest-alerts reads the actions off the CaptureResult and performs each over its channel. honest-errors never performs the action itself (§1.4, §5)."
 
   type AdvanceResult = {
     state:   CadenceState
@@ -207,6 +208,10 @@ module honest-errors
 
   # ---- normalization (§3) ----
 
+  fn pick : (flag: bool, when_true: Thunk<T>, when_false: Thunk<T>) -> T note "Call only the selected thunk and return its value. Interpret the flag by its truth value."
+
+  fn read_or : (table: dict<K, T>, key: K, default_thunk: Thunk<T>) -> T invokes pick note "Return the present key's value, including an explicit absence sentinel. Call the supplied fallback thunk only when the key is missing."
+
   fn js_severity : (message: str) -> Severity note "the small pure predicate that grades a browser failure (§3): it returns 'critical' when the message text contains the token 'critical' matched case-insensitively, and 'error' for every other message. It is a predicate over the message, not an if-ladder that would grow a branch per rule. classify_js_payload calls it to fill the report's severity."
 
   fn classify_js_payload : (payload: JSErrorPayload | PythonExceptionPayload, environment: Environment, timestamp: str) -> ExceptionReport | Fault invokes js_severity note "normalizes a raw browser JavaScript error object into the one canonical ExceptionReport (§3). It validates the payload against the keys the JS shape requires and returns a Fault(code=malformed_payload) when a required key is absent, otherwise the report. It decomposes the browser object's message, source, lineno, colno, stack, url, user_agent, timestamp and context into the report's fields, grading severity with js_severity and stamping the environment and timestamp it was handed. environment and timestamp are arguments — the boundary that caught the failure already knew them — never read from os.getenv or a clock (§1.5, §3). The payload parameter is typed as the failure-payload union because the normalize_by_source table hands both normalizers the same value; this normalizer reads the browser shape. It returns the report on success or the malformed_payload Fault on a missing key; it never raises."
@@ -234,8 +239,8 @@ module honest-errors
 
   fn expire_elapsed : (state: CadenceState, now: str) -> AdvanceResult note "the pure step that drops displays whose held period has ended (§5). From the current CadenceState and now, it removes every LiveDisplay whose until time has passed, returning the trimmed CadenceState and the hide DisplayActions for the entries it removed. It returns a new AdvanceResult and never mutates the state it was given. now is the ISO-8601 current time, an argument, never read from a clock (§1.5, §5)."
 
-  fn release_due : (state: CadenceState, now: str) -> AdvanceResult note "the pure step that turns scheduled displays live when their time arrives (§5). From the current CadenceState and now, it flips every Pending LiveDisplay whose due time has arrived to Showing, returning the updated CadenceState and the show (and send) DisplayActions for the entries it released. It returns a new AdvanceResult and never mutates the state it was given. now is the ISO-8601 current time, an argument (§1.5, §5)."
+  fn release_due : (state: CadenceState, now: str) -> AdvanceResult note "the pure step that turns scheduled displays live when their time arrives (§5). From the current CadenceState and now, it flips every Pending LiveDisplay whose due time has arrived to Showing, returning the updated CadenceState and the show (and send) DisplayActions for the entries it released. Clears the due value on release and never releases a Showing entry, even if it still carries the old due value. It returns a new AdvanceResult and never mutates the state it was given. now is the ISO-8601 current time, an argument (§1.5, §5)."
 
-  fn add_display : (state: CadenceState, report: ExceptionReport, cadence: Cadence, now: str) -> AdvanceResult invokes dedup_key note "the pure step that adds the new report's display per the caller's declaration (§5). From the current CadenceState, the new report, the cadence and now, it reads cadence.display: when display is Absent it adds nothing; when present it adds a LiveDisplay keyed by dedup_key(report), Showing with an until when timing is Immediate (and a period duration sets how long it stays), or Pending with a due when timing is Scheduled. A Once display keyed to a report already live is not added again. It returns the updated CadenceState and the show DisplayAction for an immediate display (none for a scheduled one, which only becomes due later). It returns a new AdvanceResult and never mutates the state it was given. now is an argument (§1.5, §5)."
+  fn add_display : (state: CadenceState, report: ExceptionReport, cadence: Cadence, now: str) -> AdvanceResult invokes dedup_key note "the pure step that adds the new report's display per the caller's declaration (§5). From the current CadenceState, the new report, the cadence and now, it reads cadence.display: when display is Absent it adds nothing; when present it adds a LiveDisplay keyed by dedup_key(report), Showing with an until for an immediate period, or Pending with a due when timing is Scheduled. An immediate Once display emits its show action without adding a live entry; a later capture may show the same key if there is still no live entry. A Once display keyed to a report already live is not added again. It returns the updated CadenceState and the show DisplayAction for an immediate display (none for a scheduled one, which only becomes due later). It returns a new AdvanceResult and never mutates the state it was given. now is an argument (§1.5, §5)."
 
   fn advance_cadence : (state: CadenceState, report: ExceptionReport, cadence: Cadence, now: str) -> AdvanceResult invokes expire_elapsed, release_due, add_display note "the pure composition that computes the next cadence state and the actions due now (§5). From the current CadenceState, the new report, the resolved cadence and now, it expires the entries whose until has passed, releases the Pending entries whose due has arrived, and adds the new report's entry per the declaration, threading the state through the three steps and collecting their DisplayActions. It returns one AdvanceResult — the next CadenceState and the full action list — and never mutates its argument. The orchestrator, not this function, writes the returned state: this computes, the orchestrator applies, so the state has a single mutator (§5). now is an argument (§1.5, §5)."
