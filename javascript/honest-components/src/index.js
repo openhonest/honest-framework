@@ -9,3 +9,4 @@ export { SWITCH_EVENTS, toggled, handle } from "./switch.js";
 export { ACCORDION_EVENTS, accordionExpanded, accordionHandle } from "./accordion.js";
 export { splitRules } from "./rules.js";
 export { scopeCss, tokenContractViolations, mergeTokenContracts } from "./style.js";
+export { registerOrganisms } from "./organisms.js";

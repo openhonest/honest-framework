@@ -31,7 +31,7 @@ try {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   const observed = await page.evaluate(async () => {
-    const { scan, scopeCss } = await import("/src/index.js");
+    const { registerOrganisms, scan, scopeCss } = await import("/src/index.js");
     document.body.innerHTML = `
       <section id="outside"><div class="card-extra row" id="foreign"></div></section>
       <div class="card" data-component="card" id="outer">
@@ -59,8 +59,28 @@ try {
     );
     document.head.append(style);
     const value = (id, token) => getComputedStyle(document.getElementById(id)).getPropertyValue(token).trim();
+    const mounted = registerOrganisms([{
+      manifest: { block: "card", tokens: {} },
+      css: ".row { --mounted: yes }",
+      register() {
+        outer.dataset.registered = "yes";
+        return () => { delete outer.dataset.registered; };
+      },
+    }], {
+      mountedBlocks: new Set(),
+      mountStyle(block, css) {
+        const sheet = document.createElement("style");
+        sheet.dataset.block = block;
+        sheet.textContent = css;
+        document.head.append(sheet);
+        return () => sheet.remove();
+      },
+    });
+    const beforeUnmount = [outer.dataset.registered, value("inside", "--mounted"), value("foreign", "--mounted")];
+    mounted.unmount();
+    const afterUnmount = [outer.getAttribute("data-registered"), value("inside", "--mounted")];
     return {
-      outerCalls, deferred, calls,
+      outerCalls, deferred, calls, beforeUnmount, afterUnmount,
       inside: value("inside", "--result"), outside: value("foreign", "--result"),
       sibling: value("sibling", "--escaped"), compoundGlobal: value("foreign", "--escaped"),
       insideLayer: value("inside", "--layer"), outsideLayer: value("foreign", "--layer"),
@@ -68,6 +88,7 @@ try {
   });
   assert.deepEqual(observed, {
     outerCalls: ["own"], deferred: [true, true], calls: ["own", "inner", "nested"],
+    beforeUnmount: ["yes", "yes", ""], afterUnmount: [null, ""],
     inside: "yes", outside: "", sibling: "", compoundGlobal: "", insideLayer: "yes", outsideLayer: "",
   });
   console.log("e2e: passed — nested ownership and CSS namespace enforcement in Chromium.");
