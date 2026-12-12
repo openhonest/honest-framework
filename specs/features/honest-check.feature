@@ -2144,3 +2144,10 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     And selecting one seam rule still admits the inventory and reports only that rule
     And paths spanning conflicting roots fail admission
     And explicit declaration mode, non-seam selections and standalone inputs retain their existing routes
+
+  Scenario: single_caller_questions identifies a worldless module with one distinct caller
+    Given loaded declarations, qualified door seams, packaging dependencies, and a reporting scope
+    When the seam gate evaluates worldless modules
+    Then an in-scope module with one distinct caller receives an informational question at its declaration
+    And duplicate evidence from the same caller, internal stores, and unloaded dependencies do not inflate the caller count
+    And zero callers, multiple callers, and modules with a world side produce no question

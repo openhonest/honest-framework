@@ -6,6 +6,8 @@ declaration arrives already parsed, so nothing here opens a file."""
 import re
 from pathlib import Path
 
+from honest_design.validator import SIDE_KINDS
+
 from ._util import choose, pick, read_or
 
 
@@ -353,6 +355,45 @@ def run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope):
     return seam_findings(declarations, paths, manifest_deps, dist_roots, in_scope)
 
 
+# inherits: hd=python/honest-check/honest-check.hd::single_caller_questions -> feature=specs/features/honest-check.feature::single_caller_questions identifies a worldless module with one distinct caller -> test=python/honest-check/conformance/probe_single_caller_questions.py::probe_single_caller_questions
+# hd: single_caller_questions
+def single_caller_questions(declarations, paths, manifest_deps, scope):
+    doors = {
+        (name, function["name"])
+        for name, module in declarations.items()
+        for function in filter(lambda card: card["role"] == "boundary_in", module["functions"])
+    }
+    callers = {name: set() for name in scope}
+    for caller, module in declarations.items():
+        reachable = set(read_or(manifest_deps, caller, []))
+        resolved = filter(lambda seam: (seam["module"], seam["door"]) in doors, declared_seams(module))
+        reachable.update(seam["module"] for seam in resolved)
+        for target in (reachable & callers.keys()) - {caller}:
+            callers[target].add(caller)
+    candidates = filter(lambda pair: len(pair[1]) == 1, callers.items())
+    questions = []
+    for name, sole_caller in candidates:
+        effects = (
+            effect
+            for function in declarations[name]["functions"]
+            for effect in read_or(function, "side_effects", [])
+        )
+        worldless = not any(
+            not effect["module"] and effect["target"].partition(":")[0] in SIDE_KINDS
+            for effect in effects
+        )
+        for caller in filter(lambda _: worldless, sole_caller):
+            questions.append({
+                "rule_id": "HC-REF010",
+                "severity": "info",
+                "message": f"Only {caller} calls worldless module {name}. Should {name} belong with {caller}?",
+                "source_location": read_or(paths, name, ""),
+                "context": "",
+                "fixable": False,
+            })
+    return questions
+
+
 # hd: seam_findings
 def seam_findings(declarations, paths, manifest_deps, dist_roots, in_scope):
     """Resolve against the full workspace and report findings for the selected
@@ -384,6 +425,7 @@ def seam_findings(declarations, paths, manifest_deps, dist_roots, in_scope):
         out.extend(check_hc_ref007(module, declarations, path))
         out.extend(pure_call_findings(calls_by_module[name], path))
         out.extend(check_ref012(covered_names, dependencies, workspace, path))
+    out.extend(single_caller_questions(declarations, paths, manifest_deps, scope))
     return out
 
 

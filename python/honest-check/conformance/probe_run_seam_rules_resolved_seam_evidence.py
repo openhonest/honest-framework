@@ -13,7 +13,7 @@ _CASES = (
     ("worker", "door.open", _ROOTS, ["app"], []),
     ("worker", "door.open", {"packages/data"}, ["app"], [("HC-REF012", "app")]),
     ("worker", "door.open", {"packages/app"}, ["app"], [("HC-REF012", "app")]),
-    ("worker", "door.missing", _ROOTS, [], [("HC-REF012", "app"), ("HC-REF006", "worker")]),
+    ("worker", "door.missing", _ROOTS, [], [("HC-REF012", "app"), ("HC-REF006", "worker"), ("HC-REF010", "data")]),
     ("app", "data", _ROOTS, ["app"], [("HC-REF012", "app")]),
     ("app", "ghost.open", _ROOTS, ["app"], [("HC-REF012", "app")]),
     ("app", "data.missing", _ROOTS, ["app"], [("HC-REF006", "app"), ("HC-REF012", "app")]),

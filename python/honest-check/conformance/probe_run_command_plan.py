@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 from honest_check.errors import HonestCheckError
 
-_ADOPTION = "honest-check: adoption level Declared — 58 of 58 rules enforced.\n"
+_ADOPTION = "honest-check: adoption level Declared — 59 of 59 rules enforced.\n"
 _CLEAN = _ADOPTION + "Found 0 errors, 0 warnings.\n"
 _BROKEN = b"p = chain(links=[])\nbroken =\n"
 _DECLARATION = "missing declarations/./absent.hd"

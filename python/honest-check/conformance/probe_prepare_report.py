@@ -5,13 +5,13 @@ render. It applies, in order: the adoption downgrade (a diagnostic whose rule is
 enforced at the declared level becomes info), the --severity threshold (findings below
 it are dropped), and the --rule/--no-rule filters; then it counts the survivors into
 errors/warnings/infos, fills rule_counts only under --report, and records adoption,
-enforced_count and total_count (58).
+enforced_count and total_count (59).
 
 Each case states a diagnostic list, the CliArgs, and the adoption level, and pins the
 CheckReport fields the scenario fixes. The counts move with the downgrade, the threshold
 and the filters, so a stub returning an empty report (every count 0, rule_counts {}) fails
 every non-absence case. The membership the downgrade reads (HC-P004 unenforced at
-Structural, HC-P001 enforced) and the enforced_count numbers (58 at Declared, 11 at
+Structural, HC-P001 enforced) and the enforced_count numbers (59 at Declared, 11 at
 Structural) are the .hd's declared adoption-level sets, not recomputed here.
 """
 
@@ -48,7 +48,7 @@ _D_P004_ERR = _diag("HC-P004", "error")
 
 # Each case: the inputs prepare_report takes, and the CheckReport fields the scenario fixes.
 _CASES = [
-    # Keep every finding (threshold 'info'), Declared enforces all 58 so nothing downgrades.
+    # Keep every finding (threshold 'info'), Declared enforces all 59 so nothing downgrades.
     {
         "diagnostics": [_D_ERR, _D_WARN, _D_INFO],
         "args": _args(severity="info"),
@@ -59,8 +59,8 @@ _CASES = [
             "infos": 1,
             "rule_counts": {},
             "adoption": "Declared",
-            "enforced_count": 58,
-            "total_count": 58,
+            "enforced_count": 59,
+            "total_count": 59,
             "report_mode": False,
         },
     },
@@ -76,7 +76,7 @@ _CASES = [
             "infos": 1,
             "adoption": "Structural",
             "enforced_count": 11,
-            "total_count": 58,
+            "total_count": 59,
         },
     },
     # Severity threshold 'error' drops the warning and the info, keeping only the error.
