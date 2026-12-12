@@ -3,7 +3,7 @@
 // unformatElement restores the source. The DOM is reached only through the element's own methods
 // (getAttribute / setAttribute / textContent / value) and the injected `now` instant — no global
 // document, clock, or observer is read here, so these stay testable over plain element mocks; the app
-// wires the real DOM, the clock, and the honest-DOM observer bridge at its own boundary.
+// supplies the document, clock, and shared honest-DOM observer bus at its boundary.
 import { format } from "./format.js";
 
 // The hf-* option attributes mapped to their format() option key. Free-value attributes only; hf-format
@@ -81,4 +81,27 @@ export function scan(root, now) {
       formatElement(unprocessed, now);
     }
   }
+}
+
+// Subscribe through honest-DOM's bus and initialize the document with one scan.
+export function subscribeFormat(document, bus, readNow) {
+  const unsubscribe = bus.onMutation((records) => {
+    const now = readNow();
+    for (const record of records) {
+      for (const changed of [record].filter(({ type, attributeName }) =>
+        type === "attributes" && attributeName.startsWith("hf-"))) {
+        formatElement(changed.target, now);
+      }
+      for (const insertion of [record].filter(({ type }) => type === "childList")) {
+        for (const node of [...insertion.addedNodes].filter(({ nodeType }) => nodeType === 1)) {
+          for (const unprocessed of [node].filter((element) => element.getAttribute("hf-raw") === null)) {
+            formatElement(unprocessed, now);
+          }
+          scan(node, now);
+        }
+      }
+    }
+  });
+  scan(document, readNow());
+  return unsubscribe;
 }

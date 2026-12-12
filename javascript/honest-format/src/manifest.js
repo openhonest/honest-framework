@@ -11,6 +11,7 @@ export const MANIFEST = {
   formats: [...FORMAT_NAMES].sort(),
   inputTypes: [...INPUT_TYPE_NAMES].sort(),
   options: {
+    "hf-currency": Intl.supportedValuesOf("currency"),
     "hf-phone-format": [...PHONE_FORMATS].sort(),
     "hf-date-format": [...DATE_FORMATS].sort(),
     "hf-time-format": [...TIME_FORMATS].sort(),
