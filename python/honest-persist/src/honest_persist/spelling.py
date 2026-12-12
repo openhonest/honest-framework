@@ -174,9 +174,15 @@ _OVER = {
 }
 
 
-_flat_check = lambda constraint, engine: refused(
-    "check_unsupported", f"the constraint {constraint['name']!r} is a check this reduced "
-    "speller does not write", {})
+# inherits: hd=python/honest-persist/honest-persist.hd::_flat_check -> feature=python/honest-persist/features/honest-persist.feature::_flat_check spells a supported comparison as a native CHECK -> test=python/honest-persist/conformance/probe_sqlite_migration.py::probe_sqlite_migration
+# hd: _flat_check
+def _flat_check(constraint, _engine):
+    from honest_persist.checks import compile_check
+
+    expression = constraint.get("value")
+    compiled = compile_check(expression)
+    return _pick(is_fault(compiled), lambda: compiled,
+                 lambda: f"CONSTRAINT {_quoted(constraint['name'])} CHECK ({expression.strip()})")
 
 
 _CONSTRAINT_CLAUSE = {
@@ -364,13 +370,13 @@ def _rebuild(operation, engine):
         def _copy(operation, engine):
             quote = _quoted
             carried = ", ".join(quote(column) for column in operation["copying"])
-            temporary = quote(f"_honest_persist_tmp_{operation['table']}")
+            temporary = quote(operation.get("temporary_name") or f"_honest_persist_tmp_{operation['table']}")
             table = quote(operation["table"])
             return _COPY[operation["copying"] == []](temporary, carried, table)
 
         quote = _quoted
         table = quote(operation["table"])
-        temporary = quote(f"_honest_persist_tmp_{operation['table']}")
+        temporary = quote(operation.get("temporary_name") or f"_honest_persist_tmp_{operation['table']}")
         body = _table_body(operation, engine)
         return _the_first_fault_or([body], lambda: [
             _statement(f"DROP TABLE IF EXISTS {temporary}", []),

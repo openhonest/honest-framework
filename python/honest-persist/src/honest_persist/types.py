@@ -14,7 +14,7 @@ in the Honest Framework is a closed set of words; here that set is the dict's ke
 the declaration's own glosses, kept so a reader of the code meets the same words a reader of the .hd does.
 """
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from honest_type import Fault, fault
 from honest_type import is_fault as _ht_is_fault
@@ -200,6 +200,7 @@ class Column(TypedDict):
     declared_type: str
     renamed_from: str | None
     references: Reference | None
+    literal_values: NotRequired[list[str] | None]
 
 
 class Index(TypedDict):

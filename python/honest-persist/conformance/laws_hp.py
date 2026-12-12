@@ -41,6 +41,7 @@ from probe_join_between_ab1c6a50bb51bc12e946 import probe_persist_no_join_detail
 from probe_refuse_a_read_da46ccb298df8dd6ec1a import probe_persist_named_read
 from probe_postgresql_alter_column import probe_postgresql_alter_column
 from probe_view_registry import run_view_registry_law
+from probe_sqlite_migration import run_sqlite_migration_law
 import honest_persist as hp
 from fragments.probe_channel_push_bootstraps_schema import probe_channel_push_bootstraps_schema
 from fragments.probe_query_run_statement_zero_rows import probe_query_run_statement_zero_rows
@@ -2620,12 +2621,16 @@ def _probe_pure_edges():
             spelled = spell_operation(op, engine, False)
             if not (isinstance(spelled, list) and spelled and "text" in spelled[0]):
                 bad.append(f"spell_operation of {name} on {engine} should write statements: {spelled}")
-    # A check constraint this reduced speller does not write, and a create_table handed no columns.
+    # A finite CHECK compiles to native SQL. An incomplete definition still faults.
     check_create = _ddl_operation("create_table", table="t",
                                   columns=[{"name": "id", "declared_type": "integer", "renamed_from": None, "references": None}],
                                   constraints=[{"name": "ck", "kind": "check", "columns": ["id"]}])
     if not hp.is_fault(spell_operation(check_create, "sqlite", False)):
-        bad.append("a check constraint should be refused check_unsupported, not spelled")
+        bad.append("a CHECK without an expression should be refused")
+    check_create["constraints"][0]["value"] = "id >= 0"
+    check = spell_operation(check_create, "sqlite", False)
+    if hp.is_fault(check) or 'CHECK (id >= 0)' not in check[0]["text"]:
+        bad.append(f"SQLite must spell the declared CHECK: {check}")
     if not hp.is_fault(spell_operation(_ddl_operation("create_table", table="t", columns=[]), "sqlite", False)):
         bad.append("a create_table handed no columns should be refused empty_field")
 
@@ -3792,6 +3797,7 @@ _PROBES = [
     _probe_schema_pure,
     _probe_schema_diff,
     probe_postgresql_alter_column,
+    run_sqlite_migration_law,
     run_view_registry_law,
     _probe_dialect_edges,
     _probe_spelling_dialects,

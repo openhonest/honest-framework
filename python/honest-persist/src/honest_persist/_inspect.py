@@ -6,9 +6,12 @@ schema out of the answers. A question the engine refuses comes back as a Fault, 
 worked out from a half-read schema drops whatever it could not see.
 """
 
+import json
 import re
 
-from honest_persist._util import _read_or
+from honest_persist.checks import _COMPARISON
+
+from honest_persist._util import _pick, _read_or
 from honest_persist.types import is_fault, refused
 from honest_persist.view_registry import REGISTRY_NAME, REGISTRY_VIEWS, decode_registered_view
 
@@ -93,6 +96,87 @@ _the_rules_in = lambda constraints, columns: [
 ]
 
 
+_NAMED_CHECK = re.compile(
+    r'CONSTRAINT\s+"(?P<name>(?:[^"]|"")*)"\s+CHECK\s*\(', re.IGNORECASE,
+)
+_DELETE = {"NO ACTION": "refuse", "RESTRICT": "refuse", "CASCADE": "cascade", "SET NULL": "set_null"}
+
+
+# inherits: hd=python/honest-persist/honest-persist.hd::_sqlite_default -> feature=python/honest-persist/features/honest-persist.feature::_sqlite_default reads the declared SQLite default into a schema value -> test=python/honest-persist/conformance/probe_sqlite_migration.py::probe_sqlite_migration
+# hd: _sqlite_default
+def _sqlite_default(spelled, declared):
+    kind = (
+        spelled.startswith("'") and spelled.endswith("'"),
+        spelled.upper() == "NULL",
+        declared == "boolean" and spelled in {"0", "1"},
+        bool(re.fullmatch(r"[+-]?[0-9]+", spelled)),
+        bool(re.fullmatch(r"[+-]?(?:[0-9]+\.[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", spelled)),
+    )
+    match kind:
+        case (True, _, _, _, _):
+            return spelled[1:-1].replace("''", "'")
+        case (_, True, _, _, _):
+            return None
+        case (_, _, True, _, _):
+            return spelled == "1"
+        case (_, _, _, True, _):
+            return int(spelled)
+        case (_, _, _, _, True):
+            return float(spelled)
+        case _:
+            return f"({spelled})"
+
+
+# inherits: hd=python/honest-persist/honest-persist.hd::_sqlite_definition -> feature=python/honest-persist/features/honest-persist.feature::_sqlite_definition restores the relational SQLite definitions for planning -> test=python/honest-persist/conformance/probe_sqlite_migration.py::probe_sqlite_migration
+# hd: _sqlite_definition
+def _sqlite_definition(asked, name, read):
+    columns = asked["columns"]
+    indexes = asked["indexes"]
+    constraints = []
+    for row, column in zip(columns, read, strict=True):
+        key = column["name"]
+        match row:
+            case {"parent": str() as parent, "on_delete": deletion, "parent_key": parent_key}:
+                match _DELETE.get(deletion):
+                    case None:
+                        return refused("inspection_refused", f"Declare a supported deletion action for {name}.{key}.", {})
+                    case action:
+                        column["references"] = {"table": parent, "column": parent_key, "on_delete": action}
+        match row["must_hold_something"]:
+            case 1:
+                constraints.append(_a_rule(f"not_null_{key}", "not_null", [key]))
+        match row["starts_at"]:
+            case str() as spelled:
+                value = _sqlite_default(spelled, column["declared_type"])
+                constraints.append({**_a_rule(f"default_{key}", "default", [key]), "value": value})
+    primary = sorted(filter(lambda row: row["is_key"], columns), key=lambda row: row["is_key"])
+    match primary:
+        case [_, *_]:
+            constraints.append(_a_rule("primary_key", "primary_key", [row["name"] for row in primary]))
+    for row in asked["constraints"]:
+        ddl = row["spelled_out"] or ""
+        for found in _NAMED_CHECK.finditer(ddl):
+            comparison = _COMPARISON.match(ddl, found.end())
+            closes = _pick(comparison is not None, lambda: ddl[comparison.end():].lstrip().startswith(")"),
+                            lambda: False)
+            match (comparison, closes):
+                case (re.Match(), True):
+                    key = comparison["column"].removeprefix('"').removesuffix('"').replace('""', '"')
+                    rule = _a_rule(found["name"].replace('""', '"'), "check", [key])
+                    constraints.append({**rule, "value": comparison[0]})
+                case _:
+                    return refused("inspection_refused", f"Use a supported CHECK expression on {name}.", {})
+    named_indexes = []
+    for row in indexes:
+        keys = json.loads(row["column_names"])
+        match row["spelled_out"]:
+            case "u":
+                constraints.append(_a_rule(row["name"], "unique", keys))
+            case "c":
+                named_indexes.append({**_an_index(row), "columns": keys})
+    return {"name": name, "columns": read, "indexes": named_indexes, "constraints": constraints}
+
+
 # inherits: hd=python/honest-persist/honest-persist.hd::_a_table_out_of_the_answers -> feature=specs/features/honest-persist.feature::_a_table_out_of_the_answers reconstructs columns and constraints from the catalogue answers -> test=python/honest-persist/conformance/probe_view_registry.py::probe_view_registry
 # hd: _a_table_out_of_the_answers
 def _a_table_out_of_the_answers(_refused, asked, name, types):
@@ -105,7 +189,11 @@ def _a_table_out_of_the_answers(_refused, asked, name, types):
     columns = asked["columns"]
     read = [_a_column(row, name, types) for row in columns]
     unreadable = list(filter(is_fault, read))
-    return _EVERY_COLUMN_READ[unreadable != []](asked, name, read, unreadable)
+    match (unreadable, columns):
+        case ([], [{"parent": _}, *_]):
+            return _sqlite_definition(asked, name, read)
+        case _:
+            return _EVERY_COLUMN_READ[unreadable != []](asked, name, read, unreadable)
 
 
 _EVERY_COLUMN_READ = {

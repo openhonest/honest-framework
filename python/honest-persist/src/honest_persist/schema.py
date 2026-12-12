@@ -77,13 +77,17 @@ _by_name = lambda items: {item["name"]: item for item in items}
 # Every rule this table declares about this column, as kind and value, sorted so list order is not a
 # difference and nameless, because the engine makes up names for unnamed rules.
 _rules_on = lambda column, table: sorted(
-    (rule["kind"], repr(rule["value"]))
+    (rule["kind"], tuple(rule["columns"]), repr(rule["value"]))
     for rule in filter(lambda r: column in r["columns"], table["constraints"])
 )
 
 
 # Whether the live column and the declared one are the same column: its type and every rule.
-_differs = lambda column, live, target, held, wanted: held[column]["declared_type"] != wanted[column]["declared_type"] or _rules_on(column, live) != _rules_on(column, target)
+_differs = lambda column, live, target, held, wanted: (
+    held[column]["declared_type"] != wanted[column]["declared_type"]
+    or held[column]["references"] != wanted[column]["references"]
+    or _rules_on(column, live) != _rules_on(column, target)
+)
 
 
 # inherits: hd=python/honest-persist/honest-persist.hd::_column_rule_values -> feature=specs/features/honest-persist.feature::_column_rule_values collects values for one declared constraint kind on one column -> test=python/honest-persist/conformance/probe_postgresql_alter_column.py::probe_postgresql_alter_column
@@ -153,7 +157,8 @@ def difference(live, target):
                              target["constraints"], carried_across, [], None, None),
                 "changes": _column_changes(
                     column, live, target, held[column]["declared_type"], wanted[column]["declared_type"],
-                ),
+                ) | _pick(held[column]["references"] != wanted[column]["references"],
+                          lambda: {"unsupported": True}, dict),
             }
             for column in filter(lambda c: c in held and _differs(c, live, target, held, wanted), wanted)
         ]
@@ -259,30 +264,32 @@ _ORDER_ANSWER = {False: _in_an_order_that_works, True: _no_order_works}
 _free_positions = lambda waiting: sorted(position for position, sources in filter(lambda ps: not ps[1], waiting.items()))
 
 
+# inherits: hd=python/honest-persist/honest-persist.hd::_must_run_before -> feature=specs/features/honest-persist.feature::_must_run_before builds the predecessor sets used to identify dependency cycles -> test=python/honest-persist/conformance/laws_hp.py::_probe_schema_diff
+# hd: _must_run_before
+def _must_run_before(operations):
+    # Where each operation was written, and what has to run before it.
+    makes = _positions_of(operations, "create_table")
+    ends = _positions_of(operations, "drop_table")
+    needs = _needs(operations)
+    edges = [
+        (makes[name], position)
+        for position, name in filter(lambda pn: pn[1] in makes and makes[pn[1]] != pn[0], needs)
+    ] + [
+        (position, ends[name])
+        for position, name in filter(lambda pn: pn[1] in ends and ends[pn[1]] != pn[0], needs)
+    ]
+    earlier = {position: set() for position in range(len(operations))}
+    for before, after in edges:
+        earlier[after].add(before)
+    return earlier
+
+
 # inherits: hd=python/honest-persist/honest-persist.hd::order_operations -> feature=specs/features/honest-persist.feature::order_operations puts the operations in an order their dependencies allow -> test=python/honest-persist/conformance/laws_hp.py::_probe_schema_diff
 # hd: order_operations
 def order_operations(operations):
     """Put the operations in an order their dependencies allow (declaration order_operations); a cycle
     is a Fault. The same list always answers the same way, because no set is ever iterated: operations
     still free are taken in the order they were written."""
-    # inherits: hd=python/honest-persist/honest-persist.hd::_must_run_before -> feature=specs/features/honest-persist.feature::_must_run_before builds the predecessor sets used to identify dependency cycles -> test=python/honest-persist/conformance/laws_hp.py::_probe_schema_diff
-    # hd: _must_run_before
-    def _must_run_before(operations):
-        # Where each operation was written, and what has to run before it.
-        makes = _positions_of(operations, "create_table")
-        ends = _positions_of(operations, "drop_table")
-        needs = _needs(operations)
-        edges = [
-            (makes[name], position)
-            for position, name in filter(lambda pn: pn[1] in makes and makes[pn[1]] != pn[0], needs)
-        ] + [
-            (position, ends[name])
-            for position, name in filter(lambda pn: pn[1] in ends and ends[pn[1]] != pn[0], needs)
-        ]
-        earlier = {position: set() for position in range(len(operations))}
-        for before, after in edges:
-            earlier[after].add(before)
-        return earlier
 
     waiting = _must_run_before(operations)
     placed = []

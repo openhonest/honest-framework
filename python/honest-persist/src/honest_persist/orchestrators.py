@@ -251,23 +251,29 @@ async def _plan_refused(_connecting, plan):
 
 
 async def _run_plan(connecting, plan):
+    from honest_persist.migration import requires_reconstruction
     from honest_persist.spelling import spell_operation
 
     operations = plan["operations"]
     spelled = [spell_operation(one, connecting["engine"], replicates(connecting["database"])) for one in operations]
     refused_s = list(filter(_is_refusal, spelled))
-    return await _WHETHER_SPELLED[refused_s != []](connecting, spelled, refused_s)
+    reconstructing = connecting["engine"] == "sqlite" and any(
+        requires_reconstruction(one, connecting["engine"])
+        for one in operations
+    )
+    return await _WHETHER_SPELLED[refused_s != []](connecting, spelled, refused_s, reconstructing)
 
 
-async def _spelling_refused(_connecting, _spelled, refused_s):
+async def _spelling_refused(_connecting, _spelled, refused_s, _reconstructing):
     return refused_s[0]
 
 
-async def _every_change_run(connecting, spelled, _refused):
+async def _every_change_run(connecting, spelled, _refused, reconstructing):
     from honest_persist.io import query_run_together
 
     statements = [one for group in spelled for one in group]
-    ran = await query_run_together(connecting["writers"][0], connecting["engine"], statements, how_to_write(connecting["engine"]))
+    transacting = {**how_to_write(connecting["engine"]), "reconstructing": reconstructing}
+    ran = await query_run_together(connecting["writers"][0], connecting["engine"], statements, transacting)
     return _pick(is_fault(ran), lambda: ran, lambda: connecting)
 
 

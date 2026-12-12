@@ -33,6 +33,11 @@ from honest_persist.retry import (
     worth_retrying,
     writer_waiting,
 )
+from honest_persist.checks import compile_check
+from honest_persist.migration import (
+    diff, enum_seed_queries, expand_schema, requires_reconstruction, validate_schema,
+)
+from honest_persist.migration_apply import apply
 from honest_persist.model_field import field
 from honest_persist.schema import (
     difference,
@@ -162,6 +167,7 @@ __all__ = [
     "asked_from_written", "declaration_from_asked", "grammar_of", "replicates", "next_wait",
     "progress_line", "writer_waiting", "next_in_order", "worth_retrying", "budget_spent", "how_to_retry",
     "retry_schedule", "refusal_reaches_caller", "lifecycle_register", "receipt_for",
+    "apply", "diff", "enum_seed_queries", "expand_schema", "requires_reconstruction", "validate_schema", "compile_check",
     # schema half
     "field", "refuse_owned_names", "schema_from_declared", "refuse_undeclared_loss", "migration_needed",
     "difference", "name_what_is_ambiguous", "order_operations", "name_what_destroys", "capability_of",
