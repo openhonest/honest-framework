@@ -84,7 +84,7 @@ def _unknown_grammar(language):
             "message": f"no grammar named {language!r}; honest-parse carries {', '.join(sorted(_LANGUAGES))}",
             "category": "server",
             "results": [],
-            "detail": {"language": language},
+            "detail": {"language": language, "supported": sorted(_LANGUAGES)},
         }
     }
 

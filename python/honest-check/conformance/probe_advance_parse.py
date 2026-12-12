@@ -63,8 +63,8 @@ def probe_advance_parse() -> list[str]:
     match value:
         case {"err": {"code": code, "detail": detail}}:
             failures.extend(compress(
-                ("zzz: expected unknown_grammar", "zzz: expected detail {'language': 'zzz'}"),
-                (code != "unknown_grammar", detail != {"language": "zzz"}),
+                ("zzz: expected unknown_grammar", "zzz: expected detail.language to be zzz"),
+                (code != "unknown_grammar", detail.get("language") != "zzz"),
             ))
         case _:
             failures.append("zzz: expected a grammar fault in value")
