@@ -1154,9 +1154,17 @@ def _finite_literal_annotation(annotation):
         case [generic]:
             match generic.type, generic.named_children:
                 case "generic_type", [constructor, values]:
-                    return _text(constructor) in {"Literal", "typing.Literal"} and bool(values.named_children) and all(
+                    return _text(constructor) == "Literal" and bool(values.named_children) and all(
                         len(item.named_children) == 1 and item.named_children[0].type == "string"
                         for item in values.named_children
+                    )
+                case "subscript", _:
+                    head = _field(generic, "value")
+                    members = generic.children_by_field_name("subscript")
+                    qualified_name = (_text(_field(head, "object")), _text(_field(head, "attribute")))
+                    return qualified_name == ("typing", "Literal") and all(
+                        member.type == "string" and not member.text.lower().lstrip(b"r").startswith((b"b", b"f"))
+                        for member in members
                     )
     return False
 

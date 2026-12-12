@@ -178,6 +178,74 @@
       }
     },
     {
+      "id": "HC-P018-102",
+      "description": "Qualified Literal string members bound reflective call targets",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def one(obj, key: typing.Literal[\"start\"]): return getattr(obj, key)()\ndef many(obj, key: typing . Literal[\"start\", # another permitted member\n \"stop\"]): return getattr(obj, key)(obj)\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "HC-P018-007",
+      "description": "A qualified subscript does not bound a target without only literal string members",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def mixed(obj, key: typing.Literal[\"read\", 1]): return getattr(obj, key)()\ndef other(obj, key: other.Literal[\"read\"]): return getattr(obj, key)(obj)\ndef formatted(obj, key: typing.Literal[f\"{name}\"]): return [getattr(obj, key)()]\ndef binary(obj, key: typing.Literal[b\"read\"]): return (obj, getattr(obj, key)())\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 1
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 2
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 3
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-103",
+      "description": "Raw strings are finite but raw bytes and raw formatted strings are not",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def raw(obj, key: typing.Literal[R\"read\"]): return getattr(obj, key)()\ndef raw_bytes(obj, key: typing.Literal[RB\"read\"]): return getattr(obj, key)(obj)\ndef raw_format(obj, key: typing.Literal[RF\"{name}\"]): return [getattr(obj, key)()]\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 2
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 3
+          }
+        ]
+      }
+    },
+    {
       "id": "HC-P018-101",
       "description": "A Literal annotation establishes finite string targets",
       "category": "HC-P018",

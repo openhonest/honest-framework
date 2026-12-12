@@ -7,8 +7,10 @@ import io
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from honest_check import run_check
+from honest_check import crossing, run_check
+from honest_parse import parse
 
 
 _ROUTE = """accepted = vocabulary({"id": {1}, "name": {2}})
@@ -52,4 +54,34 @@ def probe_cli_route_intake_values():
                 fragment not in message for message, fragment in zip(messages, expected)
             ):
                 failures.append(f"{label}: status {status!r}, findings {messages!r}, expected {expected!r}")
+        failures.extend(_provider_failures(route, template))
+    return failures
+
+def _provider_failures(route, template):
+    script = b'const selected = {name: {selector: "#name"}};'
+    values = b'({name: "sample"})'
+    fault = parse(b"", "fixture-unavailable-script-grammar")
+    provider = crossing.read_parsed_tree
+    cases = (
+        (script, """<script>const selected = {name: {selector: "#name"}};</script>
+<form dx-manifest="selected" hx-post="/items/{{ id }}"></form>""", "['name']"),
+        (values, """<form hx-post="/items/{{ id }}" hx-vals='{name: "sample"}'></form>""", "unknown names"),
+    )
+    failures = []
+    for rejected, markup, fragment in cases:
+        calls = []
+
+        def reject_input(source, grammar):
+            if (source, grammar) == (rejected, "javascript"):
+                calls.append(source)
+                return fault
+            return provider(source, grammar)
+
+        template.write_text(markup, encoding="utf-8")
+        output = io.StringIO()
+        with patch.object(crossing, "read_parsed_tree", side_effect=reject_input), contextlib.redirect_stdout(output):
+            status = run_check([str(route), str(template), "--rule", "HC002", "--format", "json"])
+        diagnostics = json.loads(output.getvalue())["diagnostics"]
+        if status != "1" or calls != [rejected] or len(diagnostics) != 1 or fragment not in diagnostics[0]["message"]:
+            failures.append(f"{rejected!r}: status {status!r}, provider calls {calls!r}, findings {diagnostics!r}")
     return failures
