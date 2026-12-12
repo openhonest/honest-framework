@@ -1043,9 +1043,9 @@ Soft rule. Static AST-based duplication detection across orchestrator bodies. Wh
 
 `min_run` is a required parameter with no built-in value. A parameter that defaults cannot distinguish a caller that chose the documented N from one that never knew the setting existed, and the two need different answers: the first is a decision and the second is a bug in the wiring. The setting sat in the configuration file unread for exactly this reason — nothing could thread it without writing the default twice.
 
-The framework ships `min_run = 3` in `honest-check.toml`. The configuration reader supplies the project’s explicit settings to the check context. A project without an explicit `min_run` does not enable this rule. The diagnostic callback is still unwired, so setting `min_run` does not yet produce an HC-OR003 warning.
+The framework ships `min_run = 3` in `honest-check.toml`. The configuration reader supplies the project’s explicit settings to the check context. A project without an explicit `min_run` does not enable this rule. The source checker binds the explicit threshold before running the diagnostic.
 
-For each pair of declared orchestrators, the rule compares normalized operation sequences. An equivalent consecutive run at least as long as the explicit `min_run` threshold is an HC-OR003 warning naming the pair and the run length. The finding suggests a pure helper or a chain when the shared behavior involves I/O.
+For each pair of declared orchestrators in the same source, the rule compares the named calls in their own bodies in source order. An unresolved call target interrupts an equivalent run. An equivalent consecutive run at least as long as the explicit `min_run` threshold is an HC-OR003 warning naming the pair and the run length. The finding suggests a pure helper or a chain when the shared behavior involves I/O.
 
 **Threading the configuration.** Only some rules read configuration, and the shape must not tax the ones that do not. A registry names each configurable rule beside the settings it takes, and `check_source` binds those settings to the named rules before running the set; every other rule is run unchanged. The alternative — passing the whole configuration to all rules — makes one uniform signature at the cost of a parameter most of them never read, and an argument a function ignores is indistinguishable from one it forgot to use.
 
@@ -1553,7 +1553,7 @@ adoption = "Boundary"
 
 **Rules above the declared level still run, and still report, downgraded to `info`.** They never fail the run and they are never dropped — the same treatment a suppressed diagnostic gets, for the same reason. A level is a statement about what a codebase holds today, not permission to stop looking.
 
-**The table defines 62 tier memberships, including the three rules shared by every level.** The current reporter counts 58 tier IDs. It does not yet include HC-R006 or HC-REF009–HC-REF011 in its runtime membership, and those rules have no diagnostic implementation in the current Checker. The reported count also includes HC-OR003, whose diagnostic callback is still unwired. HC-P008, HC-P009, and HC-P012 are test-time rules owned by honest-test and do not count toward Checker adoption.
+**The table defines 62 tier memberships, including the three rules shared by every level.** The current reporter counts 58 tier IDs. It does not yet include HC-R006 or HC-REF009–HC-REF011 in its runtime membership, and those rules have no diagnostic implementation in the current Checker. HC-P008, HC-P009, and HC-P012 are test-time rules owned by honest-test and do not count toward Checker adoption.
 
 **Every run states its level.** Human output opens with it, and the JSON `summary` carries `adoption` and `enforced_rules`. A passing run therefore always says what it proved:
 

@@ -53,7 +53,7 @@ from .nodes import (
 )
 
 from .io_rules import _IO_WATCH, _call_target_watched, _hc_p004
-
+from .orchestration_rules import _configured_findings
 from .suppression import (
     _diag_line, _directive_record, _directives, _is_directive,
     _matches, _resolve_one, _suppression_findings, apply_suppression,
@@ -947,5 +947,5 @@ def check_source(context, declaration):
             roles = exact_roles
 
     ctx = {**context, "roles": roles}
-    combined = check_construction(ctx) + check_per_file(ctx)
+    combined = check_construction(ctx) + check_per_file(ctx) + _configured_findings(ctx)
     return apply_suppression(ctx, combined)

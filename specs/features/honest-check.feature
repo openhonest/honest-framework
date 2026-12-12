@@ -22,6 +22,26 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     And a recovered tree yields the existing HC-SYN finding before other rule findings
 
   # hd: python/honest-check/honest-check.hd::check_source
+  Scenario: check_source respects the explicit orchestrator duplication threshold
+    Given two declared orchestrators in the same source with a shared run of two consecutive calls
+    When check_source receives explicit thresholds of two and three and then no setting
+    Then it warns once at two and does not warn at three or when the setting is absent
+
+  Scenario: _configured_findings binds only explicitly configured callbacks
+    Given the per-source rule config with or without the required HC-OR003 setting
+    When the configurable rule registry is evaluated
+    Then duplication runs only with the supplied threshold
+
+  Scenario: check_orchestrator_duplication warns once for an eligible pair
+    Given declared orchestrators with a contiguous run of equivalent operations
+    When the required threshold permits that run
+    Then the warning names the pair and length at the later definition
+
+  Scenario: _orchestrator_sequences uses exact roles and a definition's own calls
+    Given exact and legacy roles, decorators, nested scopes, and unknown call targets
+    When the duplication rule reads each declared orchestrator
+    Then unowned calls do not contribute and unknown targets break runs
+
   Scenario: check_source runs per-file rules with exact definition roles
     Given a context for catch.py containing b"def load():\n    try:\n        pass\n    except ValueError:\n        pass\n"
     When check_source is called with DefinitionRoles mapping function start byte 0 to reader
