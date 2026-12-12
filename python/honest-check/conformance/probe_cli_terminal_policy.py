@@ -99,7 +99,10 @@ def probe_cli_terminal_policy() -> list[str]:
         "results": [],
         "code": "unknown_grammar",
         "category": "server",
-        "detail": {"language": "zzz"},
+        "detail": {
+            "language": "zzz",
+            "supported": ["css", "elixir", "go", "hd", "html", "javascript", "jinja", "php", "python", "ruby"],
+        },
         "message": parser_message,
     }
 
