@@ -5,13 +5,14 @@ blocking filter (§2.1, §2.3). All pure: data in, rendered text or a code out."
 import datetime
 import json
 import xml.etree.ElementTree as ElementTree
+from itertools import takewhile
 
 from ._util import choose, pick, read_or
 
 _SEVERITY_RANK = {"info": 0, "warning": 1, "error": 2}
 
-_FORMATS = {"human", "json", "github", "junit"}
-_SEVERITIES = {"error", "warning", "info"}
+_NONDEFAULT_FORMATS = {"json", "github", "junit"}
+_NONDEFAULT_SEVERITIES = {"error", "info"}
 
 # The section 9.4 adoption-level rule sets, declared as data.
 _ALWAYS = {"HC-SYN", "HC-SUP001", "HC-SUP002"}
@@ -23,7 +24,7 @@ _TYPED = {
     "HC-P014", "HC-P017", "HC-P018",
 }
 _DECLARED = {
-    "HC-R001", "HC-R002", "HC-R003", "HC-R004", "HC-R005", "HC-OR001", "HC-OR003",
+    "HC-R001", "HC-R002", "HC-R003", "HC-R004", "HC-R005", "HC-R006", "HC-OR001", "HC-OR003",
     "HC-REF001", "HC-REF002", "HC-REF003", "HC-REF004", "HC-REF005", "HC-REF006",
     "HC-REF007", "HC-REF008", "HC-REF012", "HC-ST002", "HC-HF001", "HC-HF002",
 }
@@ -36,7 +37,8 @@ _LEVEL_ADDITIONS = {
     "Declared": _DECLARED,
 }
 
-_TOTAL_RULES = 58
+_OPT_IN_DECLARATION_RULES = {"HC-R006"}
+_TOTAL_RULES = 59
 
 
 def enforced_rules_of(level):
@@ -98,8 +100,8 @@ def parse_args(argv):
     format 'human', severity 'warning', the rest empty (§2.1)."""
     args = {
         "paths": [],
-        "format": "human",
-        "severity": "warning",
+        "format": "",
+        "severity": "",
         "include_rules": [],
         "exclude_rules": [],
         "config_path": "",
@@ -109,12 +111,12 @@ def parse_args(argv):
     }
     index = 0
     count = len(argv)
-    while index < count:
+    for _ in takewhile(lambda _: index < count, argv):
         token = argv[index]
         handler = read_or(_FLAG_HANDLERS, token, _positional_handler)
         index = handler(token, argv, index, args)
-    args["format"] = choose(args["format"] in _FORMATS, args["format"], "human")
-    args["severity"] = choose(args["severity"] in _SEVERITIES, args["severity"], "warning")
+    args["format"] = choose(args["format"] in _NONDEFAULT_FORMATS, args["format"], "human")
+    args["severity"] = choose(args["severity"] in _NONDEFAULT_SEVERITIES, args["severity"], "warning")
     return args
 
 
@@ -150,7 +152,9 @@ def _rule_counts(diagnostics):
 def prepare_report(diagnostics, args, adoption):
     """Apply the adoption downgrade, the severity threshold and the rule filters,
     then count the survivors into the CheckReport (§2.1, §6, §9.4)."""
-    enforced = set(enforced_rules_of(adoption))
+    explicit_rules = choose(bool(read_or(args, "declaration", "")), set(args["include_rules"]), set())
+    inactive = _OPT_IN_DECLARATION_RULES - explicit_rules
+    enforced = set(enforced_rules_of(adoption)) - inactive
     downgraded = [_downgrade(d, enforced) for d in diagnostics]
     threshold = _SEVERITY_RANK[args["severity"]]
     above = [d for d in filter(lambda d: _SEVERITY_RANK[d["severity"]] >= threshold, downgraded)]
@@ -163,7 +167,7 @@ def prepare_report(diagnostics, args, adoption):
         "rule_counts": pick(args["report_mode"], lambda: _rule_counts(filtered), lambda: {}),
         "adoption": adoption,
         "enforced_count": len(enforced),
-        "total_count": _TOTAL_RULES,
+        "total_count": _TOTAL_RULES - len(inactive),
         "report_mode": args["report_mode"],
     }
 

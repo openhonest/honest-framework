@@ -62,6 +62,19 @@ def probe_format_json():
         if key not in obj:
             bad.append(f"format_json object missing top-level key {key!r}")
 
+    if obj.get("version") != "1.0":
+        bad.append(f"format_json version should be '1.0': {obj!r}")
+
+    locations = ["disk:src/x.py:10:5", "src:generated:5"]
+    report = {**_REPORT, "diagnostics": [
+        {**_REPORT["diagnostics"][0], "source_location": location} for location in locations
+    ]}
+    rendered = json.loads(format_json(report))["diagnostics"]
+    actual = [(d["file"], d["line"], d["col"]) for d in rendered]
+    expected = [("disk:src/x.py", 10, 5), ("src:generated:5", None, None)]
+    if actual != expected:
+        bad.append(f"format_json location triples: {actual!r}, expected {expected!r}")
+
     summary = obj.get("summary", {})
     for field, want in (("errors", 2), ("warnings", 1), ("infos", 0), ("adoption", "Boundary")):
         if summary.get(field) != want:

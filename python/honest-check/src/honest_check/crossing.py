@@ -18,6 +18,7 @@ from .diagnostics import diagnostic
 from ._export_syntax import _exported_names, _read_all, export_inputs, normalize_exports, parsed_exception_names
 from .nodes import _field, _text, called_name
 from .role_graph import _module_level_assignments, _own_body_nodes, _owned_role_graph
+from .thin_doors import thin_door_findings
 
 _CROSSING_RULES = {"HC-R002", "HC-R003", "HC-R004", "HC-R005", "HC-REF005"}
 _ROLE_DECORATORS = {"link", "recognizer", "boundary", "helper", "orchestrator"}
@@ -402,6 +403,7 @@ def cross_parsed_declaration(contexts, declaration, initializer, rule_ids):
         pick("HC-R003" in active, lambda: _per_function_rule(_r003_one, declaration, code_functions), lambda: [])
         + pick("HC-R004" in active, lambda: _per_function_rule(_r004_one, declaration, code_functions), lambda: [])
         + pick("HC-R005" in active, lambda: _per_function_rule(_r005_one, declaration, code_functions), lambda: [])
+        + pick("HC-R006" in active, lambda: thin_door_findings(declaration, code_functions), list)
         + pick("HC-R002" in active, lambda: _r002(declaration, code_functions), lambda: [])
     )
     match "HC-REF005" in active:

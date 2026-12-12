@@ -4,8 +4,8 @@ Scenario (specs/features/honest-check.feature, Scenario: enforced_rules_of):
 enforced_rules_of returns every HC rule enforced at the given adoption level
 under the cumulative section 9.4 membership: always_rules at every level, plus
 structural_rules at Structural, plus boundary_rules at Boundary, plus
-typed_rules at Typed, plus declared_rules at Declared (the whole 58-rule
-AdoptionRule set). Its length is the enforced_count the adoption line prints.
+typed_rules at Typed, plus declared_rules at Declared (the whole 59-rule
+AdoptionRule set). The CLI report removes rules that require opt-in when the caller does not activate them.
 
 The four cumulative level sets and the always-on three are declared as data in
 honest-check.hd (sets structural_rules, boundary_rules, typed_rules,
@@ -31,7 +31,7 @@ _TYPED = {
     "HC-SM03", "HC-SM04", "HC-SM05", "HC-P014", "HC-P017", "HC-P018",
 }
 _DECLARED = {
-    "HC-R001", "HC-R002", "HC-R003", "HC-R004", "HC-R005", "HC-OR001",
+    "HC-R001", "HC-R002", "HC-R003", "HC-R004", "HC-R005", "HC-R006", "HC-OR001",
     "HC-OR003", "HC-REF001", "HC-REF002", "HC-REF003", "HC-REF004",
     "HC-REF005", "HC-REF006", "HC-REF007", "HC-REF008", "HC-REF012", "HC-ST002",
     "HC-HF001", "HC-HF002",
@@ -41,7 +41,7 @@ _DECLARED = {
 _STRUCTURAL_MEMBERS = _ALWAYS | _STRUCTURAL                       # 11
 _BOUNDARY_MEMBERS = _STRUCTURAL_MEMBERS | _BOUNDARY               # 20
 _TYPED_MEMBERS = _BOUNDARY_MEMBERS | _TYPED                       # 39
-_DECLARED_MEMBERS = _TYPED_MEMBERS | _DECLARED                    # 58
+_DECLARED_MEMBERS = _TYPED_MEMBERS | _DECLARED                    # 59
 
 _CASES = [
     # Structural: always_rules plus the five structural rules.
@@ -50,7 +50,7 @@ _CASES = [
     {"level": "Boundary", "expect": _BOUNDARY_MEMBERS},
     # Typed: Boundary plus the eighteen typed rules.
     {"level": "Typed", "expect": _TYPED_MEMBERS},
-    # Declared: the whole 58-rule set; a codebase that declares nothing is held here.
+    # Declared: the whole 59-rule set; a codebase that declares nothing is held here.
     {"level": "Declared", "expect": _DECLARED_MEMBERS},
 ]
 

@@ -338,6 +338,24 @@ Feature: honest-check — 167 declared functions, 295 scenarios
 
   # spec: HC-REF005 (as cited by the declaration)
   # hd: python/honest-check/honest-check.hd::cross_declaration
+  Scenario: _door_transformation distinguishes explicit construction from I/O mechanics
+    Given a syntax node in a declared door and the names of the declaration's pure functions
+    Then explicit record construction and calls to named pure functions count as transformations
+
+  Scenario: thin_door_findings checks declared doors with definitions
+    Given an explicit declaration crossing with paired source definitions and an unwritten door
+    Then it reports transformations only at defined doors
+
+  Scenario: prepare_report enforces HC-R006 only for an explicit Declared crossing
+    Given HC-R006 findings and explicit declaration and rule flags
+    Then only the opted-in Declared report counts or blocks on this rule
+
+  Scenario: cross_declaration reports transformations within a declared door
+    Given separately declared input boundaries, readers, output boundaries, and pure functions
+    When the Checker crosses their source bodies against the declared roles
+    Then it reports HC-R006 for the declared doors that build or render a representation
+    And it permits forwarding, reading a world handle, and mechanical encoding or decoding of an existing value
+
   Scenario: cross_declaration accepts a verified raised exception export without function arity
     Given sources: list<SourceFile> and export_source: bytes establish an actual exported exception class, declaration: Declaration names the same public binding in raises without a function card for it, and rule_ids: list<CrossingRule> contains only HC-REF005
     When cross_declaration is called
