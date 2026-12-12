@@ -13,6 +13,7 @@ _method_names = lambda node: set(f.child_by_field_name("attribute").text.decode(
 _comparisons = lambda node: list(filter(lambda n: n.type == "comparison_operator", walk(node)))
 _len_comparison = lambda node: next(filter(lambda c: "len" in _simple_call_names(c), _comparisons(node)), None)
 _comparison_tokens = lambda comparison: [_choose("len" in _simple_call_names(child), "LEN", child.text.decode("utf-8")) for child in comparison.children]
+_integer_literal = lambda token: token.isdecimal() or (token[:1] in ("-", "+") and token[1:].isdecimal())
 _string_at = lambda n: _CHARS * (n // len(_CHARS)) + _CHARS[:max(n, 0) % len(_CHARS)]
 
 
@@ -55,7 +56,7 @@ def enumerate_lengths(predicate_node):
                 reader = _read_or(table, operator, None)
             case _:
                 reader = None
-        return _pick(reader is None, lambda: 1, lambda: reader(int(token)))
+        return _pick(reader is None or not _integer_literal(token), lambda: 1, lambda: reader(int(token)))
 
     # inherits: hd=python/honest-test/honest-test-predicates.hd::_upper_from -> feature=specs/features/honest-test.feature::_upper_from derives the upper length from operators after the length expression -> test=python/honest-test/conformance/probe_enumerate_lengths.py::probe_enumerate_lengths
     # hd: _upper_from
@@ -70,7 +71,7 @@ def enumerate_lengths(predicate_node):
                 reader = _read_or(table, operator, None)
             case _:
                 reader = None
-        return _pick(reader is None, list, lambda: reader(int(token)))
+        return _pick(reader is None or not _integer_literal(token), list, lambda: reader(int(token)))
 
     # inherits: hd=python/honest-test/honest-test-predicates.hd::_range_cases -> feature=specs/features/honest-test.feature::_range_cases enumerates valid lengths and the adjacent rejection boundaries -> test=python/honest-test/conformance/probe_enumerate_lengths.py::probe_enumerate_lengths
     # hd: _range_cases

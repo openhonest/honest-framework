@@ -71,6 +71,7 @@ def resolve_supplied_config(table):
             "valid": _read_or(config, "valid", []),
             "invalid": _read_or(config, "invalid", []),
             "strategy": _read_or(config, "strategy", "supplied_only"),
+            **{key: config[key] for key in filter(config.__contains__, ("limit", "negative", "float"))},
         }
 
     predicates = _read_or(table, "predicates", {})

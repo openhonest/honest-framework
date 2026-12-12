@@ -8,6 +8,7 @@ the pure core and touch the world only through them.
 import builtins
 import copy
 import importlib
+import inspect
 import io
 import json
 import math
@@ -28,6 +29,7 @@ from honest_type import fault as type_fault, is_fault
 from honest_type.chains import chain_meta, is_chain, is_link, link_meta
 from honest_type.state_machine import transition
 
+from honest_test._gate_honesty import _finding
 from honest_test._util import _choose, _pick, _read_or
 from honest_test.analyze import classify_mutant_result, parse_source, read_numeric_inventory, resolve_supplied_config, source_mutants
 from honest_test.generate import adversarial_neighbors, enumerate_sets, enumerate_test_cases
@@ -45,6 +47,7 @@ from honest_test.honesty import (
 )
 from honest_test.machines import test_adversarial_state_machine, test_invalid_transitions, test_valid_transitions
 from honest_test.mutation_spans import apply_verified_mutation, build_mutation_span_index, plan_mutation_run
+from honest_test.predicate_analysis import classify_predicate, enumerate_lengths, fibonacci_sequence, supplied_cases
 from honest_test.persist_components import run_startup_isolation_check, test_css_isolation, test_route_isolation
 from honest_test.report import (
     build_coverage_report,
@@ -772,6 +775,113 @@ def run_suite(src_dir):
             )
         return len(list(filter(lambda found: found["kind"] == "warning", findings)))
 
+    def _predicate_findings(live):
+        source_nodes = {
+            path.name: list(filter(lambda node: node.type in ("function_definition", "lambda"), walk(root)))
+            for path, root in zip(paths, roots)
+        }
+
+        def _source_node(fn):
+            code = fn.__code__
+            candidates = _read_or(source_nodes, Path(code.co_filename).name, ())
+            for node in candidates:
+                parent = node.parent
+                origin = _choose(parent.type == "decorated_definition", parent, node)
+                match origin.start_point.row + 1 == code.co_firstlineno:
+                    case True:
+                        name = node.child_by_field_name("name")
+                        match name is None or name.text.decode("utf-8") == code.co_name:
+                            case True:
+                                return node
+            return None
+
+        def _strategy(fn, visited):
+            match inspect.isfunction(fn) and fn not in visited:
+                case False:
+                    return "external_lookup", None
+            node = _source_node(fn)
+            match node is None:
+                case True:
+                    return "external_lookup", None
+            strategy = classify_predicate(node)
+            match strategy:
+                case "external_lookup":
+                    for call in filter(lambda item: item.type == "call", walk(node)):
+                        target = call.child_by_field_name("function")
+                        match target.type:
+                            case "identifier":
+                                callee = fn.__globals__.get(target.text.decode("utf-8"))
+                                resolved, body = _strategy(callee, visited | {fn})
+                                match resolved != "external_lookup":
+                                    case True:
+                                        return resolved, body
+            return strategy, node
+
+        observations = []
+        seen = set()
+        vocabularies = live["vocabularies"] + [
+            decl["accepts"] for decl in filter(lambda decl: _is_vocab(decl["accepts"]), live["link_declarations"])
+        ]
+        for vocab in vocabularies:
+            for name, recognizer in vocab["base_types"].items():
+                match recognizer["kind"]:
+                    case "predicate":
+                        fn = recognizer["fn"]
+                    case _:
+                        continue
+                identity = (name, id(fn))
+                match identity in seen:
+                    case True:
+                        continue
+                seen.add(identity)
+                strategy, body = _strategy(fn, set())
+                settings = _read_or(supplied, name, {})
+                configured = _read_or(settings, "strategy", strategy)
+                supplied_inputs = supplied_cases(name, supplied)
+                valid, invalid = supplied_inputs["valid"], supplied_inputs["invalid"]
+                sampled = []
+                supported = True
+                match configured:
+                    case "fibonacci" | "numeric":
+                        floating = _read_or(settings, "float", body is not None and any(map(
+                            lambda node: node.type == "float" or node.text == b"float", walk(body),
+                        )))
+                        scale = _choose(floating, 100, 1)
+                        limit = _read_or(settings, "limit", 1_000_000 / scale)
+                        scaled_limit = limit * scale
+                        match 0 < scaled_limit < math.inf:
+                            case True:
+                                values = fibonacci_sequence(scaled_limit, _read_or(settings, "negative", True))
+                                sampled = [_pick(floating, lambda: str(value / scale), lambda: str(value)) for value in values]
+                            case False:
+                                observations.append(_finding("failure", "predicate_case_failed", "Use a positive finite Fibonacci limit.", name))
+                    case "length_bounded":
+                        lengths = enumerate_lengths(body)
+                        supported = bool(lengths["valid"] or lengths["invalid"])
+                        valid = [*valid, *lengths["valid"]]
+                        invalid = [*invalid, *lengths["invalid"]]
+                    case "character_class":
+                        sampled = ["", "a", "A", "0", "a0", "é", "Ω", "١", "²", "_", " "]
+                    case "supplied_only":
+                        pass
+                    case _:
+                        supported = False
+                match not supported and supplied_inputs["missing"]:
+                    case True:
+                        observations.append(_finding("warning", "missing_supplied_values", "Supply valid and invalid inputs in honest-test.toml.", name))
+                cases = [(value, True) for value in valid] + [(value, False) for value in invalid]
+                for token, expected in cases + [(value, None) for value in sampled]:
+                    try:  # honest: ignore HC-P002: invoke the adopter predicate at the case observation boundary
+                        answer = invoke_probe(fn, token)
+                    except Exception as error:
+                        observations.append(_finding("failure", "predicate_case_failed", f"Input {token!r} raised {type(error).__name__}: {error}", name))
+                        continue
+                    boolean = answer is True or answer is False
+                    match not boolean or (expected is not None and answer is not expected):
+                        case True:
+                            observations.append(_finding("failure", "predicate_case_failed", f"Input {token!r} expected {expected!r}, got {answer!r}.", name))
+        return observations
+
     # inherits: hd=python/honest-test/honest-test.hd::_complete_run -> feature=specs/features/honest-test.feature::_complete_run measures the selected source and renders and records the report when observation is available -> test=python/honest-test/conformance/probe_mutation_memory_cli.py::run
     # hd: _complete_run
     def _complete_run(sources):
@@ -783,7 +893,7 @@ def run_suite(src_dir):
         live = load_under_test(src_dir)
         permutations = sum(len(enumerate_sets(vocab)) for vocab in live["vocabularies"])
         coverage = build_coverage_report(_vocab_coverage(live), {}, {}, {})
-        findings = []
+        findings = _predicate_findings(live)
         for chain, entry in zip(live["chains"], live["chain_declarations"]):
             match _is_vocab(entry["vocab"]) and not entry["boundary"]:
                 case True:
@@ -807,8 +917,10 @@ def run_suite(src_dir):
                 findings.extend(run_startup_isolation_check(startups, lambda component: component["startup"](component)))
         report = build_run_report(
             len(live["chains"]), len(live["links"]), len(live["vocabularies"]),
-            permutations, _honesty_failures(live) + _contract_failures(live) + _machine_failures(live) + len(findings),
-            _adversarial_rejected(live), _warnings(live), coverage, caught, total,
+            permutations, _honesty_failures(live) + _contract_failures(live) + _machine_failures(live)
+            + sum(item['kind'] == 'failure' for item in findings),
+            _adversarial_rejected(live), _warnings(live)
+            + sum(item['kind'] == 'warning' for item in findings), coverage, caught, total,
         )
         match bool(undecided):
             case True:
@@ -826,7 +938,7 @@ def run_suite(src_dir):
         return report
 
     config = read_config(str(Path(src_dir) / "honest-test.toml"))
-    resolve_supplied_config(config)
+    supplied = resolve_supplied_config(config)
     auth_context = _read_or(_read_or(config, "auth", {}), "context", {})
     runner = _read_or(config, "runner", {})
     match isinstance(runner, dict):

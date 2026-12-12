@@ -607,6 +607,51 @@ def probe_component_isolation():
     return []
 
 
+def probe_predicate_generation():
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    with tempfile.TemporaryDirectory() as source:
+        module = Path(source) / "predicates.py"
+        module.write_text(
+            "from honest_type import predicate, vocabulary\n"
+            "def numeric(token):\n"
+            "    print('numeric', token)\n"
+            "    return bool(float(token))\n"
+            "def length(token):\n"
+            "    print('length', len(token))\n"
+            "    return len(token) == 3 and token.startswith('z')\n"
+            "def external(token):\n"
+            "    return token.startswith('x')\n"
+            "def missing(token):\n"
+            "    return token.endswith('y')\n"
+            "vocab = vocabulary(dict(numeric=predicate(numeric), length=predicate(length),"
+            " external=predicate(external), missing=predicate(missing)))\n",
+            encoding="utf-8",
+        )
+        (Path(source) / "honest-test.toml").write_text(
+            "[predicates.numeric]\nstrategy = 'fibonacci'\nlimit = 0.03\nnegative = false\n"
+            "[predicates.external]\nvalid = ['xray']\ninvalid = ['xball', 'other']\n",
+            encoding="utf-8",
+        )
+        out = StringIO()
+        with redirect_stdout(out):
+            report = _run_in(source)
+        failures = sorted(item["location"] for item in report.get("findings", ()) if item["kind"] == "failure")
+        warnings = [item["location"] for item in report.get("findings", ()) if item["kind"] == "warning"]
+        if failures != ["external", "length"] or warnings != ["missing"]:
+            return [f"expected two acceptance failures and one missing-values warning, got {report!r}"]
+        lines = out.getvalue().splitlines()
+        expected_numeric = {"numeric 0.0", "numeric 0.01", "numeric 0.02", "numeric 0.03"}
+        numeric = [line for line in lines if line.startswith("numeric ")]
+        if set(numeric[-5:]) != expected_numeric:
+            return [f"configured numeric probes were not run, final observations {numeric[-5:]!r}"]
+        lengths = [line for line in lines if line.startswith("length ")]
+        if lengths[-3:] != ["length 3", "length 4", "length 2"]:
+            return [f"expected exact length and both invalid neighbors, final observations {lengths[-3:]!r}"]
+    return []
+
+
 def run():
     failed = 0
     for name, probe in (
@@ -614,6 +659,7 @@ def run():
         ("probe_chain_idempotency", probe_chain_idempotency),
         ("probe_registered_auth_honesty", probe_registered_auth_honesty),
         ("probe_component_isolation", probe_component_isolation),
+        ("probe_predicate_generation", probe_predicate_generation),
         ("probe_run_suite_monitor_samples", probe_run_suite_monitor_samples),
         ("probe_run_suite_purity_and_config", probe_run_suite_purity_and_config),
         ("probe_run_suite_non_ascii_mutation_spans", probe_run_suite_non_ascii_mutation_spans),
