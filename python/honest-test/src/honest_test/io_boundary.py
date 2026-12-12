@@ -34,6 +34,7 @@ from honest_test.honesty import (
     monitor_findings,
     mutation_findings,
     purity_findings,
+    run_idempotency_check,
     read_monitored_link,
     server_rejection,
 )
@@ -114,14 +115,32 @@ def load_under_test(src_dir):
     links = list(filter(is_link, attributes))
     vocabularies = list(filter(lambda value: hasattr(value, "get") and "base_types" in value, attributes))
     machines = list(filter(lambda value: hasattr(value, "get") and "transitions" in value and "states" in value, attributes))
-    chains = list(filter(is_chain, attributes))
+    named_chains = [
+        pair for module in modules
+        for pair in filter(lambda item: is_chain(item[1]), vars(module).items())
+    ]
+    chains = [value for _, value in named_chains]
 
     # inherits: hd=python/honest-test/honest-test.hd::_contract -> feature=specs/features/honest-test.feature::_contract builds a link contract row from the declared chain metadata -> test=python/honest-test/conformance/probe_load_under_test.py::probe_load_under_test
     # hd: _contract
-    def _contract(chain):
+    def _contract(name, chain):
         chain_links = chain_meta(chain)["links"]
-        upstream = link_meta(chain_links[0])
-        return {"links": chain_links, "vocab": upstream["accepts"], "binding": upstream["binds"]}
+        flattened = list(chain_links)
+        index = 0
+        while index < len(flattened):
+            link = flattened[index]
+            match is_chain(link):
+                case True:
+                    flattened[index:index + 1] = chain_meta(link)["links"]
+                case False:
+                    index += 1
+        upstream = link_meta(next(iter(flattened), None))
+        return {
+            "name": name, "links": chain_links,
+            "vocab": _read_or(upstream, "accepts", None),
+            "binding": _read_or(upstream, "binds", None) or {},
+            "boundary": any(map(lambda link: _read_or(link_meta(link), "boundary", False), flattened)),
+        }
 
     return {
         "vocabularies": vocabularies,
@@ -129,7 +148,7 @@ def load_under_test(src_dir):
         "links": links,
         "link_declarations": [link_meta(link) for link in links],
         "chains": chains,
-        "chain_declarations": [_contract(chain) for chain in chains],
+        "chain_declarations": [_contract(name, chain) for name, chain in named_chains],
         "machines": machines,
         "schemas": [],
         "components": [],
@@ -729,16 +748,32 @@ def run_suite(src_dir):
         live = load_under_test(src_dir)
         permutations = sum(len(enumerate_sets(vocab)) for vocab in live["vocabularies"])
         coverage = build_coverage_report(_vocab_coverage(live), {}, {}, {})
+        findings = []
+        for chain, entry in zip(live["chains"], live["chain_declarations"]):
+            match _is_vocab(entry["vocab"]) and not entry["boundary"]:
+                case True:
+                    for manifest in enumerate_test_cases(entry["vocab"], entry["binding"]):
+                        findings.extend(
+                            {**finding, "location": entry["name"]}
+                            for finding in run_idempotency_check(chain, manifest)
+                        )
         report = build_run_report(
             len(live["chains"]), len(live["links"]), len(live["vocabularies"]),
-            permutations, _honesty_failures(live) + _contract_failures(live) + _machine_failures(live),
+            permutations, _honesty_failures(live) + _contract_failures(live) + _machine_failures(live) + len(findings),
             _adversarial_rejected(live), _warnings(live), coverage, caught, total,
         )
         match bool(undecided):
             case True:
                 report["mutation_undecided"] = undecided
+        match bool(findings):
+            case True:
+                report["findings"] = findings
         evidence = _pick(bool(undecided), lambda: f"  mutation undecided: {json.dumps(undecided)}\n", lambda: "")
-        print_report(render_report(report) + evidence)
+        details = "".join(
+            f"  {finding['code']} ({finding['location']}): {finding['message']}\n"
+            for finding in findings
+        )
+        print_report(render_report(report) + evidence + details)
         write_coverage(report)
         return report
 

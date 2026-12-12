@@ -502,10 +502,44 @@ def probe_run_suite_parse_fault_before_import():
     return bad
 
 
+def probe_chain_idempotency():
+    with tempfile.TemporaryDirectory() as source:
+        module = Path(source) / "pipeline.py"
+        module.write_text(
+            "from honest_type import chain, link\n"
+            "from honest_type.vocabulary import vocabulary\n"
+            'vocab = vocabulary({"choice": {"a"}})\n'
+            "@link(accepts=vocab, binds=dict(choice='choice'), boundary=False)\n"
+            "def entry(manifest):\n"
+            "    return manifest\n"
+            "def changing(manifest):\n"
+            "    return dict(value=object())\n"
+            "pipeline = chain(entry, changing)\n",
+            encoding="utf-8",
+        )
+        report = _run_in(source)
+        named = [item for item in report.get("findings", ()) if item["code"] == "not_idempotent"]
+        if len(named) != 1 or named[0]["location"] != "pipeline" or report["failures"] != 1:
+            return [f"expected one idempotency failure identifying pipeline, got {report!r}"]
+
+        text = module.read_text(encoding="utf-8")
+        module.write_text(text.replace("boundary=False", "boundary=True"), encoding="utf-8")
+        exempt = _run_in(source)
+        if exempt.get("failures") != 0:
+            return [f"boundary chain should be exempt, got {exempt!r}"]
+
+        module.write_text(text.replace("object()", "manifest"), encoding="utf-8")
+        stable = _run_in(source)
+        if stable.get("failures") != 0:
+            return [f"stable chain should pass, got {stable!r}"]
+    return []
+
+
 def run():
     failed = 0
     for name, probe in (
         ("probe_run_suite", probe_run_suite),
+        ("probe_chain_idempotency", probe_chain_idempotency),
         ("probe_run_suite_monitor_samples", probe_run_suite_monitor_samples),
         ("probe_run_suite_purity_and_config", probe_run_suite_purity_and_config),
         ("probe_run_suite_non_ascii_mutation_spans", probe_run_suite_non_ascii_mutation_spans),
