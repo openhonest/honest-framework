@@ -149,7 +149,11 @@ def _probe_elementary_processes():
         if elementary_processes(m) != ["contract"]:
             bad.append(f"a {role} contract must count under role authority: {elementary_processes(m)}")
     # No role at all -> fallback: a pure fn no sibling invokes is a contract; an invoked one is a helper.
-    fallback = _module(functions=[_fn("root", invokes=["helper"]), _fn("helper")])
+    fallback = _module(functions=[
+        _fn("root", invokes=["helper"]),
+        _fn("helper"),
+        _fn("storage", role="reader"),
+    ])
     if elementary_processes(fallback) != ["root"]:
         bad.append(f"fallback rule: {elementary_processes(fallback)}")
     return bad
@@ -207,7 +211,7 @@ def _probe_process_movements():
         (_fn("d", role="fn", side_effects=[_se("writes"), _se("writes"), _se("writes")]), 3),  # role 0 + 3 writes
         (_fn("e", role="boundary_in", side_effects=[_se("reads_writes")]), 3),  # role 1 + 2
         (_fn("f", role="boundary_in"), 2),  # role 1, floored to 2 (pins the floor both ways)
-        (_fn("g", role="reader", side_effects=[_se("reads_writes")]), 2),
+        (_fn("g", role="reader", side_effects=[_se("reads_writes"), _se("reads")]), 3),  # The floor must leave the zero role contribution observable.
         (_fn("h", role="boundary_in", side_effects=[_se("reads_writes"), _se("unknown")]), 3),
     ]
     for fn, want in cases:

@@ -1,7 +1,4 @@
-# honest-estimate declared in .hd — deductive SIZE from the .hd contract boundary. The three size
-# readings of §6.1 (COSMIC CFP, VFP breadth, and bits of case-distinction) are read off the declaration,
-# before code exists. Pure over the IR; read_hd is the one (pure) boundary.
-
+# Ownership: this declaration owns python/honest-estimate/src/honest_estimate/pure.py.
 module honest-estimate-pure
 
   layer tooling
@@ -31,13 +28,30 @@ module honest-estimate-pure
 
   vocabulary WorkClass = { work_classes }
 
-  fn elementary_processes : (module: dict<str, any>) -> list<str> note "Returns the sorted names of the elementary processes identified by the module's declared boundary roles."
+  type EstimateModule = foreign "honest-design" note "The parsed module and its declarations."
+  type EstimateFunction = foreign "honest-design" note "A parsed function declaration."
+  type EstimateTypeAtom = foreign "honest-design" note "An atom of a parsed type."
+  type EstimateField = foreign "honest-design" note "A parsed composed type field."
+  type Cardinality = dict<str, int>
+  type EstimateRecords = dict<str, list<EstimateField>>
 
-  fn vfp : (module: dict<str, any>) -> Vfp note "Counts elementary processes and splits the total into routed and internal processes."
+  fn _invoked_within : (module: EstimateModule) -> set<str> note "Collect every function name invoked by a sibling."
+  fn _under_declared : (module: EstimateModule) -> bool note "Report whether a nonempty module has no boundary or orchestrator role."
+  fn _routed_targets : (module: EstimateModule) -> set<str> note "Collect the targets of all routes and entries."
+  fn _process_movements : (f: EstimateFunction) -> int note "Combine role and side effect movements with a floor of two."
+  fn _cardinalities : (module: EstimateModule) -> tuple<Cardinality, Cardinality, EstimateRecords> note "Index set and vocabulary cardinalities and composed type fields."
+  fn _head_atom : (type_atoms: list<EstimateTypeAtom>) -> str note "Return the first type atom name or the empty string."
+  fn _bits_of : (type_name: str, sets: Cardinality, vocabs: Cardinality, records: EstimateRecords, seen: set<str>, process: str, path: str, open_flags: list<OpenFlag>) -> float invokes _head_atom note "Measure closed type distinctions and flag open slots, breaking cycles."
+  fn _closed_names : (type_name: str, sets: Cardinality, vocabs: Cardinality, records: EstimateRecords, seen: set<str>) -> set<str> invokes _head_atom note "Collect reachable closed type names, breaking cycles."
+  fn _dispatched_names : (f: EstimateFunction, functions: dict<str, EstimateFunction>, sets: Cardinality, vocabs: Cardinality, records: EstimateRecords) -> set<str> invokes _closed_names, _head_atom note "Collect distinct closed vocabularies used by a process."
 
-  fn cfp : (module: dict<str, any>) -> int note "Sums the declared data movements over the module's elementary processes using the Honest mapping."
+  fn elementary_processes : (module: EstimateModule) -> list<str> invokes _invoked_within note "Returns the sorted names of the elementary processes identified by boundary or orchestrator roles, or by uninvoked pure functions when none of those roles exists."
 
-  fn depth : (module: dict<str, any>) -> Depth note "Measures bits and cases across the closed declarations reached by each elementary process and reports open-vocabulary flags."
+  fn vfp : (module: EstimateModule) -> Vfp invokes elementary_processes, _routed_targets, _under_declared note "Counts elementary processes and splits the total into routed and internal processes."
+
+  fn cfp : (module: EstimateModule) -> int invokes elementary_processes, _process_movements note "Sums the declared data movements over the module's elementary processes using the Honest mapping."
+
+  fn depth : (module: EstimateModule) -> Depth invokes _cardinalities, elementary_processes, _bits_of, _head_atom, _dispatched_names note "Measures bits and cases across the closed declarations reached by each elementary process and reports open-vocabulary flags."
 
 
   fn quality : (mutants_total: int, mutants_equivalent: int, escaped_defects: int, process_count: int) -> dict<str, any> note "Derives the build-time quality proxies from the mutant counts, escaped defects and process count."
