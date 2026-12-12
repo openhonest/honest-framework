@@ -569,23 +569,19 @@ Each builder produces parameterized SQL. Parameters are always named, never posi
 
 A query builder takes only names, and a misspelled or undeclared column — `emial` for `email` — is a typo that, with a raw builder, reaches the database as a runtime error in production. When the application's schema is available, honest-persist catches it earlier, at build time, with a pure check. This is validation against the *declared schema*, not the live database: it needs no connection and runs as a pure function, so honest-test enumerates it.
 
-The schema-checked builders take the Schema as their first argument and return a Result — `ok(Query)` when every table and column the query names is declared, or a fault that lists exactly what was not found:
+The schema-checked builders take the Schema as their first argument and return a bare `Query | Fault` union (§12.1 of Honest Type). A successful call returns the Query directly. A Fault carries `is_err: true` and identifies the undeclared names:
 
 ```
-checked_select(schema, table, columns?, where?, order_by?, joins?, limit?, offset?) → Result
-checked_insert(schema, table, values)                                              → Result
-checked_update(schema, table, values, where)                                       → Result
-checked_delete(schema, table, where)                                               → Result
+checked_select(schema, table, columns?, where?, order_by?, joins?, limit?, offset?) → Query | Fault
+checked_insert(schema, table, values)                                              → Query | Fault
+checked_update(schema, table, values, where)                                       → Query | Fault
+checked_delete(schema, table, where)                                               → Query | Fault
 
-Result =
-    ok(Query)
-  | err({code: "unknown_table",  detail: {table}})
-  | err({code: "unknown_column", detail: {table, columns, declared}})
 ```
 
-Every column the query names is checked: the selected columns, the WHERE keys, the ORDER BY keys, and the INSERT/UPDATE value keys. The `*` wildcard and an ORDER BY `-` prefix are recognised and skipped. A join's named table is checked for existence; its `ON` expression is raw SQL and is not column-checked, the same boundary `raw()` draws. `select` with no columns (all columns) and `raw()` carry no column names to check and so have no checked variant. On success the Result wraps exactly the Query the matching raw builder (section 7.2) produces, so the checked and raw layers never diverge.
+Every column the query names is checked: the selected columns, the WHERE keys, the ORDER BY keys, and the INSERT/UPDATE value keys. The `*` wildcard and an ORDER BY `-` prefix are recognised and skipped. A join's named table is checked for existence; its `ON` expression is raw SQL and is not column-checked, the same boundary `raw()` draws. `select` with no columns (all columns) and `raw()` carry no column names to check and so have no checked variant. On success the builder returns exactly the Query its raw counterpart (§7.2) produces. A Fault has code `unknown_table` with detail `{table}`, or `unknown_column` with detail `{table, columns, declared}`.
 
-There is **no proxy object, no attribute access, no method chaining**: the check is a pure function from `(schema, names)` to a Result, the same shape every other honest-persist validator returns. The bug it makes structurally catchable is an undeclared column reaching the database.
+There is **no proxy object, no attribute access, no method chaining**: the check is a pure function from `(schema, names)` to `Query | Fault`. The bug it makes structurally catchable is an undeclared column reaching the database.
 
 ### 7.4 Execute (I/O Boundary)
 
@@ -611,11 +607,7 @@ A transaction groups several writes into one all-or-nothing step: either every w
 **Signature:**
 
 ```
-transaction(writes: [Query], conn: Connection) -> Result
-
-Result =
-    ok({results: [Integer]})                              -- each write's rows-affected count, in order
-  | err({code: "write_failed", detail: {failed_at: Integer, message: String}})
+transaction(writes: [Query], conn: Connection) -> [Integer] | Fault
 ```
 
 Each write is an ordinary `insert`/`update`/`delete` Query (section 7.2): data, built by a pure function, inspectable before it runs.
@@ -623,10 +615,10 @@ Each write is an ordinary `insert`/`update`/`delete` Query (section 7.2): data, 
 **Semantics:**
 
 1. All writes run inside a single database transaction (`begin` … `commit`).
-2. If any write fails — a foreign-key, unique, or CHECK violation is the usual cause — the transaction rolls back and `err` is returned with `failed_at` set to the failing write's index and `message` carrying the driver's text. The code is `write_failed` because the boundary cannot, in general, tell one driver failure from another; an implementation whose driver raises a classifiable error MAY narrow it (for example to `constraint_violation`).
+2. If any write fails — a foreign-key, unique, or CHECK violation is the usual cause — the transaction rolls back and returns a bare Fault with `is_err: true`. Its detail sets `failed_at` to the failing write's index and `message` to the driver's text. The code is `write_failed` because the boundary cannot, in general, tell one driver failure from another; an implementation whose driver raises a classifiable error MAY narrow it (for example to `constraint_violation`).
 3. On success, all writes commit together. Another reader sees all of the changes or none of them.
 
-The success result contains one rows-affected count per input write, in input order. On failure the result identifies the index of the failing write and includes the driver's message. No partial write becomes visible.
+Success returns the list of rows-affected counts directly, with one count per input write in input order. On failure the result identifies the index of the failing write and includes the driver's message. No partial write becomes visible.
 
 Catching here is sanctioned, exactly as in `apply` (section 5.2): a transaction cannot roll back without seeing the failure, so this one boundary function turns a driver error into control flow. Everywhere else, faults flow as data.
 
