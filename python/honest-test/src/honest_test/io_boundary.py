@@ -18,8 +18,10 @@ import subprocess
 import sys
 import time
 import tomllib
+from collections.abc import Mapping
 from pathlib import Path
 
+from honest_auth import NOTHING, registered_provider, validate_provider
 from honest_type import fault as type_fault, is_fault
 from honest_type.chains import chain_meta, is_chain, is_link, link_meta
 from honest_type.state_machine import transition
@@ -35,6 +37,7 @@ from honest_test.honesty import (
     mutation_findings,
     purity_findings,
     run_idempotency_check,
+    run_auth_honesty_check,
     read_monitored_link,
     server_rejection,
 )
@@ -112,6 +115,14 @@ def load_under_test(src_dir):
         original_path[:] = original_entries
         sys.path = original_path
     attributes = [value for module in modules for value in vars(module).values()]
+    registries = filter(lambda value: isinstance(value, Mapping) and set(value) == {"provider"}, attributes)
+    providers = []
+    for provider in map(registered_provider, registries):
+        match provider is not NOTHING and not is_fault(validate_provider(provider)):
+            case True:
+                match any(map(lambda known: known is provider, providers)):
+                    case False:
+                        providers.append(provider)
     links = list(filter(is_link, attributes))
     vocabularies = list(filter(lambda value: hasattr(value, "get") and "base_types" in value, attributes))
     machines = list(filter(lambda value: hasattr(value, "get") and "transitions" in value and "states" in value, attributes))
@@ -152,7 +163,7 @@ def load_under_test(src_dir):
         "machines": machines,
         "schemas": [],
         "components": [],
-        "providers": [],
+        "providers": providers,
         "gates": [],
     }
 
@@ -757,6 +768,11 @@ def run_suite(src_dir):
                             {**finding, "location": entry["name"]}
                             for finding in run_idempotency_check(chain, manifest)
                         )
+        for provider in live["providers"]:
+            findings.extend(
+                {**finding, "location": provider["name"]}
+                for finding in run_auth_honesty_check(provider, auth_context)
+            )
         report = build_run_report(
             len(live["chains"]), len(live["links"]), len(live["vocabularies"]),
             permutations, _honesty_failures(live) + _contract_failures(live) + _machine_failures(live) + len(findings),
@@ -779,6 +795,7 @@ def run_suite(src_dir):
 
     config = read_config(str(Path(src_dir) / "honest-test.toml"))
     resolve_supplied_config(config)
+    auth_context = _read_or(_read_or(config, "auth", {}), "context", {})
     runner = _read_or(config, "runner", {})
     match isinstance(runner, dict):
         case False:

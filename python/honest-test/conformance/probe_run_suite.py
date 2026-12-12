@@ -535,11 +535,50 @@ def probe_chain_idempotency():
     return []
 
 
+def probe_registered_auth_honesty():
+    with tempfile.TemporaryDirectory() as source:
+        module = Path(source) / "app_auth.py"
+        fixture = Path(__file__).resolve().parents[2] / "honest-auth/conformance/laws_ha_adjudicated.py"
+        base = (
+            "from pathlib import Path\n"
+            "from runpy import run_path\n"
+            "from honest_auth import empty_registry, register_auth_provider\n"
+            f"fixture = run_path({str(fixture)!r})\n"
+            "provider = fixture['provider'](answers=dict(expired=dict(user_id='u1')))\n"
+            "generate = provider['test_token_generator']\n"
+            "def with_context(token_class, context):\n"
+            "    assert context['tenant'] == 'test'\n"
+            "    return generate(token_class, context)\n"
+            "provider['test_token_generator'] = with_context\n"
+        )
+        (Path(source) / "honest-test.toml").write_text(
+            "[auth.context]\ntenant = 'test'\n", encoding="utf-8",
+        )
+        module.write_text(base + "auth_registry = empty_registry()\n", encoding="utf-8")
+        absent = _run_in(source)
+        if absent.get("failures") != 0:
+            return [f"unregistered provider should be skipped, got {absent!r}"]
+
+        registration = "registry = register_auth_provider(empty_registry(), provider)\n"
+        module.write_text(base + registration, encoding="utf-8")
+        broken = _run_in(source)
+        named = [item for item in broken.get("findings", ()) if item["code"] == "auth_honesty"]
+        if len(named) != 1 or " expired " not in named[0]["message"] or named[0]["location"] != "synthetic":
+            return [f"expected an auth failure naming the provider and expired class, got {broken!r}"]
+
+        module.write_text(base.replace("answers=dict(expired=dict(user_id='u1'))", "") + registration, encoding="utf-8")
+        sound = _run_in(source)
+        if sound.get("failures") != 0:
+            return [f"sound registered provider should pass, got {sound!r}"]
+    return []
+
+
 def run():
     failed = 0
     for name, probe in (
         ("probe_run_suite", probe_run_suite),
         ("probe_chain_idempotency", probe_chain_idempotency),
+        ("probe_registered_auth_honesty", probe_registered_auth_honesty),
         ("probe_run_suite_monitor_samples", probe_run_suite_monitor_samples),
         ("probe_run_suite_purity_and_config", probe_run_suite_purity_and_config),
         ("probe_run_suite_non_ascii_mutation_spans", probe_run_suite_non_ascii_mutation_spans),
