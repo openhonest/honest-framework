@@ -19,9 +19,11 @@ import sys
 import time
 import tomllib
 from collections.abc import Mapping
+from itertools import combinations
 from pathlib import Path
 
 from honest_auth import NOTHING, registered_provider, validate_provider
+from honest_parse import parse_root_node, walk
 from honest_type import fault as type_fault, is_fault
 from honest_type.chains import chain_meta, is_chain, is_link, link_meta
 from honest_type.state_machine import transition
@@ -43,6 +45,7 @@ from honest_test.honesty import (
 )
 from honest_test.machines import test_adversarial_state_machine, test_invalid_transitions, test_valid_transitions
 from honest_test.mutation_spans import apply_verified_mutation, build_mutation_span_index, plan_mutation_run
+from honest_test.persist_components import run_startup_isolation_check, test_css_isolation, test_route_isolation
 from honest_test.report import (
     build_coverage_report,
     build_run_report,
@@ -123,6 +126,27 @@ def load_under_test(src_dir):
                 match any(map(lambda known: known is provider, providers)):
                     case False:
                         providers.append(provider)
+    declared_components = []
+    for module in modules:
+        declaration = Path(src_dir) / f"{module.__name__}.hd"
+        match declaration.is_file():
+            case True:
+                root = parse_root_node(read_source(str(declaration)).encode("utf-8"), "hd")
+                exposes = filter(lambda node: node.type == "expose_decl", walk(root))
+                for node in exposes:
+                    match node.child_by_field_name("kind").text:
+                        case b"component":
+                            name = node.child_by_field_name("name").text.decode("utf-8")
+                            declared_components.append(vars(module)[name])
+    marked_components = filter(
+        lambda value: isinstance(value, Mapping) and bool(value.get("__honest_component__")),
+        attributes,
+    )
+    components = []
+    for component in (*declared_components, *marked_components):
+        match any(map(lambda known: known is component, components)):
+            case False:
+                components.append(component)
     links = list(filter(is_link, attributes))
     vocabularies = list(filter(lambda value: hasattr(value, "get") and "base_types" in value, attributes))
     machines = list(filter(lambda value: hasattr(value, "get") and "transitions" in value and "states" in value, attributes))
@@ -162,7 +186,7 @@ def load_under_test(src_dir):
         "chain_declarations": [_contract(name, chain) for name, chain in named_chains],
         "machines": machines,
         "schemas": [],
-        "components": [],
+        "components": components,
         "providers": providers,
         "gates": [],
     }
@@ -773,6 +797,14 @@ def run_suite(src_dir):
                 {**finding, "location": provider["name"]}
                 for finding in run_auth_honesty_check(provider, auth_context)
             )
+        components = live["components"]
+        for first, second in combinations(components, 2):
+            findings.extend(test_css_isolation(first, second))
+        findings.extend(test_route_isolation(components))
+        startups = list(filter(lambda component: "startup" in component, components))
+        match bool(startups):
+            case True:
+                findings.extend(run_startup_isolation_check(startups, lambda component: component["startup"](component)))
         report = build_run_report(
             len(live["chains"]), len(live["links"]), len(live["vocabularies"]),
             permutations, _honesty_failures(live) + _contract_failures(live) + _machine_failures(live) + len(findings),

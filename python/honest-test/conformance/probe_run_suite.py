@@ -573,12 +573,47 @@ def probe_registered_auth_honesty():
     return []
 
 
+def probe_component_isolation():
+    with tempfile.TemporaryDirectory() as source:
+        module = Path(source) / "views.py"
+        definition = (
+            "loaded = []\n"
+            "def startup(component):\n"
+            "    fail = component['name'] in ('first',) or 'first' in loaded\n"
+            "    loaded.append(component['name'])\n"
+            "    if fail: raise RuntimeError('startup failed')\n"
+            "first = dict(name='first', template='<b class=\"shared\">', routes=[dict(path='/same')], startup=startup)\n"
+            "second = dict(name='second', template='<b class=\"shared\">', routes=[dict(path='/same')], startup=startup, __honest_component__='component')\n"
+            "alias = second\n"
+        )
+        module.write_text(definition, encoding="utf-8")
+        (Path(source) / "views.hd").write_text(
+            "module views\n  expose component first\n", encoding="utf-8",
+        )
+        report = _run_in(source)
+        codes = sorted(item["code"] for item in report.get("findings", ()))
+        expected = ["css_namespace_collision", "route_collision", "startup_cascade"]
+        if codes != expected or report["failures"] != len(expected):
+            return [f"expected CSS, route and startup failures, got {report!r}"]
+
+        isolated = definition.replace(
+            "name='second', template='<b class=\"shared\">', routes=[dict(path='/same')]",
+            "name='second', template='<b class=\"second\">', routes=[dict(path='/second')]",
+        ).replace(" or 'first' in loaded", "")
+        module.write_text(isolated, encoding="utf-8")
+        sound = _run_in(source)
+        if sound.get("failures") != 0:
+            return [f"independent component should survive the other startup failure, got {sound!r}"]
+    return []
+
+
 def run():
     failed = 0
     for name, probe in (
         ("probe_run_suite", probe_run_suite),
         ("probe_chain_idempotency", probe_chain_idempotency),
         ("probe_registered_auth_honesty", probe_registered_auth_honesty),
+        ("probe_component_isolation", probe_component_isolation),
         ("probe_run_suite_monitor_samples", probe_run_suite_monitor_samples),
         ("probe_run_suite_purity_and_config", probe_run_suite_purity_and_config),
         ("probe_run_suite_non_ascii_mutation_spans", probe_run_suite_non_ascii_mutation_spans),
