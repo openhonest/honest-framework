@@ -37,6 +37,15 @@ def probe_run_auth_honesty_check_ordered():
         return [f"an incorrectly accepted malformed token must skip the resolver, got {resolved!r}"]
     if len(findings) != 1 or "malformed" not in findings[0]["message"]:
         return [f"expected one malformed finding, got {findings!r}"]
+    seen.clear()
+    finite = {
+        **_AUTH.provider(seen=seen),
+        "actor_recognizer": frozenset({"valid", "revoked", "expired", "forged"}),
+    }
+    findings = run_auth_honesty_check(finite, context)
+    resolved = [entry[1] for entry in seen if entry[0] == "resolve"]
+    if findings or resolved != ["valid", "revoked", "expired", "forged"]:
+        return [f"finite Set should resolve exactly its members; got {resolved!r}, {findings!r}"]
     return []
 
 

@@ -8,7 +8,7 @@ raised and never wrapped in an ok/err envelope (§2). auth_fault is the one cons
 one, so is_err is set in exactly one place.
 """
 
-from typing import Callable, TypedDict
+from typing import AbstractSet, Callable, TypedDict
 
 # None is the framework's idiomatic null for a declared absence (honest-type-architecture.md §5.6,
 # the Language Mapping table) — the same NOTHING = None that honest-test and honest-check define. It is
@@ -67,7 +67,7 @@ class AuthProvider(TypedDict):
     request boundary (§2.3)."""
 
     name: str
-    actor_recognizer: Callable
+    actor_recognizer: AbstractSet[str | None] | Callable[[str | None], bool]
     resolve_actor: Callable
     test_token_generator: Callable
     fault_mapping: dict

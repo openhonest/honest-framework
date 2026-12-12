@@ -169,6 +169,7 @@ module honest-auth
   entry "export honest_auth" -> fault_status
   entry "export honest_auth" -> authentication_honesty
   entry "export honest_auth" -> resolve_actor_deterministic
+  entry "import honest_auth.authenticate from honest-test" -> _recognizes_token
 
   fn _is_member : (value: any) -> bool note "Rejects absent, empty, or legacy envelope values before using the provider membership predicate."
   fn _resolved : () -> Actor | Fault invokes _is_member, auth_fault pure_call "honest-type.is_fault" note "Resolves the token captured by authenticate, preserving a valid Actor or Fault and naming a resolver contract violation otherwise."

@@ -178,9 +178,15 @@ def _honesty(api):
 
 
 def _schema(_api):
+    from typing import AbstractSet, Callable, get_type_hints
+
     from honest_auth.types import AuthProvider, Fault, Registry
 
-    return [
+    recognizer_type = get_type_hints(AuthProvider)["actor_recognizer"]
+    type_errors = []
+    if recognizer_type != (AbstractSet[str | None] | Callable[[str | None], bool]):
+        type_errors.append(f"AuthProvider.actor_recognizer must describe a Set or predicate; got {recognizer_type!r}")
+    return type_errors + [
         f"{shape.__name__}: expected required fields {expected!r}, got {shape.__required_keys__!r}"
         for shape, expected in (
             (Fault, {"is_err", "category", "code", "message", "results", "detail", "auth_category"}),
