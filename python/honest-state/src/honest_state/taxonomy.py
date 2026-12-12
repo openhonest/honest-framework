@@ -39,9 +39,19 @@ def state_kinds() -> list[StateKind]:
 
 # inherits: hd=python/honest-state/honest-state.hd::mutator_of -> feature=specs/features/honest-state.feature::mutator_of -> test=python/honest-state/conformance/laws_hs.py::_law_mutator_of
 # hd: mutator_of
-def mutator_of(kind: str) -> str:
-    """Map a state-kind name to the one mutator allowed to change that kind of state (§1.2). kind is
-    one of the ten StateKindName words. A Python call with another word raises KeyError.
-    Reads the taxonomy through state_kinds rather than keeping a second copy of it; the lookup is a
-    dict built from the rows, not an if/elif ladder."""
-    return {row["kind"]: row["mutator"] for row in state_kinds()}[kind]
+def mutator_of(kind: object) -> str | dict:
+    """Return the declared mutator or a fault naming the invalid kind and the supported kinds."""
+    mutators = {row["kind"]: row["mutator"] for row in state_kinds()}
+    match kind:
+        case str():
+            match kind in mutators:
+                case True:
+                    return mutators[kind]
+    return {
+        "is_err": True,
+        "category": "server",
+        "code": "invalid_state_kind",
+        "message": f"Unknown state kind {kind!r}; choose one of the declared state kinds",
+        "results": [],
+        "detail": {"kind": kind, "supported": sorted(mutators)},
+    }

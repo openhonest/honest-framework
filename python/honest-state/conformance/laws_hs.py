@@ -79,13 +79,18 @@ def _law_mutator_of():
     for row in _EXPECTED_KINDS:
         if mutator_of(row["kind"]) != row["mutator"]:
             bad.append(f"mutator_of('{row['kind']}') should be {row['mutator']!r}: {mutator_of(row['kind'])}")
-    try:
-        mutator_of("unknown_kind")
-    except KeyError as error:
-        if error.args != ("unknown_kind",):
-            bad.append(f"unknown state-kind error lost the key: {error!r}")
-    else:
-        bad.append("an unknown state-kind word must raise KeyError")
+    for invalid in ("unknown_kind", None, []):
+        actual = mutator_of(invalid)
+        expected = {
+            "is_err": True,
+            "category": "server",
+            "code": "invalid_state_kind",
+            "message": f"Unknown state kind {invalid!r}; choose one of the declared state kinds",
+            "results": [],
+            "detail": {"kind": invalid, "supported": sorted(row["kind"] for row in _EXPECTED_KINDS)},
+        }
+        if actual != expected:
+            bad.append(f"invalid state kind must return {expected!r}; got {actual!r}")
     return bad
 
 
@@ -133,21 +138,21 @@ def _law_classify_dom_region():
         bad.append(f"server_state_region is the constant server_state: {server_state_region()}")
     if side_effect_region() != "side_effect":
         bad.append(f"side_effect_region is the constant side_effect: {side_effect_region()}")
-    from honest_state.dom_region import dom_region_dispatch
-    try:
-        dom_region_dispatch["manifest_declared"] = side_effect_region
-    except TypeError:
-        pass
-    else:
-        dom_region_dispatch["manifest_declared"] = user_state_region
-        bad.append("the module's DOM dispatch must reject mutation")
-    try:
-        classify_dom_region("unknown_region")
-    except KeyError as error:
-        if error.args != ("unknown_region",):
-            bad.append(f"unknown region error lost the key: {error!r}")
-    else:
-        bad.append("an unknown region source must raise KeyError")
+    from honest_state import dom_region
+    if "dom_region_dispatch" in vars(dom_region):
+        bad.append("the DOM dispatch must be local to the classifier")
+    for invalid in ("unknown_region", None, []):
+        actual = classify_dom_region(invalid)
+        expected = {
+            "is_err": True,
+            "category": "server",
+            "code": "invalid_region_source",
+            "message": f"Unknown DOM region source {invalid!r}; choose one of the declared sources",
+            "results": [],
+            "detail": {"source": invalid, "supported": ["manifest_declared", "other", "server_driven"]},
+        }
+        if actual != expected:
+            bad.append(f"invalid DOM source must return {expected!r}; got {actual!r}")
     return bad
 
 
