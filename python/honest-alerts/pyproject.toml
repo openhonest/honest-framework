@@ -3,9 +3,10 @@ name = "honest-alerts"
 version = "0.1.0"
 description = "Actor-model message passing: messages between actors, mailboxes as projections over the event log."
 requires-python = ">=3.11"
-dependencies = ["honest-observe"]
+dependencies = ["honest-dispatch", "honest-observe"]
 
 [tool.uv.sources]
+honest-dispatch = { workspace = true }
 honest-observe = { workspace = true }
 
 [build-system]
@@ -150,3 +151,28 @@ owner = "honest-alerts-pure.hd::uuid7_from_parts"
 source = "src/honest_alerts/pure.py"
 definition = "with_rollback_outcome"
 owner = "honest-alerts-pure.hd::with_rollback_outcome"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/delivery.py"
+definition = "deliver_pending"
+owner = "honest-alerts-delivery.hd::deliver_pending"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/delivery.py"
+definition = "run_handoff"
+owner = "honest-alerts-delivery.hd::run_handoff"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/delivery.py"
+definition = "build_packets"
+owner = "honest-alerts-delivery.hd::build_packets"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/delivery.py"
+definition = "handoff_plan"
+owner = "honest-alerts-delivery.hd::handoff_plan"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/delivery.py"
+definition = "delivery_event"
+owner = "honest-alerts-delivery.hd::delivery_event"

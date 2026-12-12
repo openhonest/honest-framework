@@ -138,11 +138,15 @@ name = "honest-alerts"
 version = "0.1.0"
 source = { editable = "honest-alerts" }
 dependencies = [
+    { name = "honest-dispatch" },
     { name = "honest-observe" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "honest-observe", editable = "honest-observe" }]
+requires-dist = [
+    { name = "honest-dispatch", editable = "honest-dispatch" },
+    { name = "honest-observe", editable = "honest-observe" },
+]
 
 [[package]]
 name = "honest-auth"
