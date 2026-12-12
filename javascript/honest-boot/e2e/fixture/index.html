@@ -27,10 +27,14 @@
         importer: (name) => import(registry[name]),
         emit: (element, config) => window.__classified.push(config.config.format),
         loaded: [],
-        // The shared observer stand-in: on any inserted content, re-activate the whole body. Watches
-        // childList only, so the module's data-attribute mark does not re-trigger it.
-        subscribe: (cb) =>
-          new MutationObserver(() => cb(document.body)).observe(document.body, { childList: true, subtree: true }),
+        // Pass each inserted subtree to Boot. The observer ignores the module's attribute writes.
+        subscribe: (cb) => new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of record.addedNodes) {
+              if (node instanceof Element) cb(node);
+            }
+          }
+        }).observe(document.body, { childList: true, subtree: true }),
       };
 
       boot(document.body, deps).then(() => {

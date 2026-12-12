@@ -8,7 +8,10 @@ import { readConfig } from "./read.js";
 import { loadModules, initModule } from "./load.js";
 
 export async function activate(root, deps) {
-  const { elements, needed } = scan((selector) => deps.query(root, selector), deps.vocabulary);
+  const { elements, needed } = scan((selector) => {
+    const descendants = deps.query(root, selector);
+    return root.matches?.(selector) ? [...new Set([root, ...descendants])] : descendants;
+  }, deps.vocabulary);
   const { loaded, fresh } = await loadModules(needed, deps.importer, deps.loaded);
   for (const name of needed) {
     const module = Object.hasOwn(fresh, name) ? fresh[name] : deps.modules?.get(name);
