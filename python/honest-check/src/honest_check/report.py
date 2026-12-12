@@ -26,7 +26,7 @@ _TYPED = {
 _DECLARED = {
     "HC-R001", "HC-R002", "HC-R003", "HC-R004", "HC-R005", "HC-R006", "HC-OR001", "HC-OR003",
     "HC-REF001", "HC-REF002", "HC-REF003", "HC-REF004", "HC-REF005", "HC-REF006",
-    "HC-REF007", "HC-REF008", "HC-REF010", "HC-REF012", "HC-ST002", "HC-HF001", "HC-HF002",
+    "HC-REF007", "HC-REF008", "HC-REF009", "HC-REF010", "HC-REF012", "HC-ST002", "HC-HF001", "HC-HF002",
 }
 
 _LEVEL_ORDER = ["Structural", "Boundary", "Typed", "Declared"]
@@ -38,7 +38,7 @@ _LEVEL_ADDITIONS = {
 }
 
 _OPT_IN_DECLARATION_RULES = {"HC-R006"}
-_TOTAL_RULES = 60
+_TOTAL_RULES = 61
 
 
 def enforced_rules_of(level):

@@ -8,10 +8,10 @@ _DIAGNOSTIC = {"rule_id": "HC-R006", "severity": "error"}
 def probe_prepare_report_thin_door():
     failures = []
     for flags, level, expected in (
-        (["--declaration", "m.hd", "--rule", "HC-R006"], "Declared", (1, 60, 60)),
-        (["--declaration", "m.hd"], "Declared", (0, 59, 59)),
-        (["--rule", "HC-R006"], "Declared", (0, 59, 59)),
-        (["--declaration", "m.hd", "--rule", "HC-R006"], "Typed", (0, 39, 60)),
+        (["--declaration", "m.hd", "--rule", "HC-R006"], "Declared", (1, 61, 61)),
+        (["--declaration", "m.hd"], "Declared", (0, 60, 60)),
+        (["--rule", "HC-R006"], "Declared", (0, 60, 60)),
+        (["--declaration", "m.hd", "--rule", "HC-R006"], "Typed", (0, 39, 61)),
     ):
         report = prepare_report([_DIAGNOSTIC], parse_args(flags), level)
         found = (report["errors"], report["enforced_count"], report["total_count"])

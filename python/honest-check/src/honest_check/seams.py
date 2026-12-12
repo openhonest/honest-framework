@@ -6,7 +6,7 @@ declaration arrives already parsed, so nothing here opens a file."""
 import re
 from pathlib import Path
 
-from honest_design.validator import SIDE_KINDS
+from honest_design.validator import SIDE_KINDS, couples_on
 
 from ._util import choose, pick, read_or
 
@@ -426,7 +426,7 @@ def seam_findings(declarations, paths, manifest_deps, dist_roots, in_scope):
         out.extend(pure_call_findings(calls_by_module[name], path))
         out.extend(check_ref012(covered_names, dependencies, workspace, path))
     out.extend(single_caller_questions(declarations, paths, manifest_deps, scope))
-    return out
+    return out + named_resource_questions(declarations, paths, scope)
 
 
 # hd: check_seams
@@ -438,3 +438,52 @@ def check_seams(declarations, paths, manifest_deps, dist_roots, in_scope):
     unchanged so a sibling pure_call needs no entry or export only when the shared
     parent directory is a real distribution root (§HC-REF012)."""
     return run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope)
+
+
+# inherits: hd=python/honest-check/honest-check.hd::named_resource_questions -> feature=specs/features/honest-check.feature::named_resource_questions excludes explicitly connected modules -> test=python/honest-check/conformance/probe_check_seams_named_resource.py::probe_named_resource_questions_exclude_seams
+# hd: named_resource_questions
+def named_resource_questions(declarations, paths, scope):
+    readers = {}
+    writers = {}
+    named_seams = set()
+    for name, declaration in declarations.items():
+        named_seams.update(frozenset((name, seam["module"])) for seam in declared_seams(declaration))
+        effects = (
+            effect
+            for function in declaration["functions"]
+            for effect in read_or(function, "side_effects", [])
+        )
+        world_effects = filter(
+            lambda effect: not effect["module"]
+            and effect["target"].partition(":")[0] in SIDE_KINDS
+            and couples_on(effect["target"]),
+            effects,
+        )
+        for effect in world_effects:
+            resource = effect["target"]
+            direction = effect["direction"]
+            for index in choose(direction in ("reads", "reads_writes"), (readers,), ()):
+                index.setdefault(resource, set()).add(name)
+            for index in choose(direction in ("writes", "reads_writes"), (writers,), ()):
+                index.setdefault(resource, set()).add(name)
+    pairs = (
+        (resource, writer, reader)
+        for resource in sorted(writers.keys() & readers.keys())
+        for writer in sorted(writers[resource].intersection(scope))
+        for reader in sorted(readers[resource])
+    )
+    unnamed_pairs = filter(
+        lambda pair: pair[1] != pair[2] and frozenset((pair[1], pair[2])) not in named_seams,
+        pairs,
+    )
+    return [
+        {
+            "rule_id": "HC-REF009",
+            "severity": "info",
+            "message": f"{writer} writes {resource} and {reader} reads it. Is this coupling intended?",
+            "source_location": read_or(paths, writer, ""),
+            "context": "",
+            "fixable": False,
+        }
+        for resource, writer, reader in unnamed_pairs
+    ]

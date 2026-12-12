@@ -866,6 +866,17 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     Then it returns the set containing only "utils" and "math", because only logical modules whose declaration shares the owner's parent directory AND whose shared parent directory is in dist_roots count as part of the distribution
 
   # hd: python/honest-check/honest-check.hd::check_seams
+  Scenario: named_resource_questions excludes explicitly connected modules
+    Given two parsed module declarations that share a named world resource
+    When either declaration names the other in a side-effect seam
+    Then no HC-REF009 question is emitted for that pair
+
+  Scenario: check_seams reports named world-resource coupling at the writer
+    Given parsed declarations with writes, reads, read-write effects, and out-of-scope modules
+    When Checker evaluates shared named resources
+    Then it reports an informational question at the in-scope writer with the resource and reader
+    And it ignores bare kinds, runtime-given names, internal stores, qualified seams, and self-pairs
+
   Scenario: check_seams accepts a resolved pure call as manifest dependency evidence
     Given declarations: dict<str, Declaration> includes a manifest owner and its sibling logical module with a resolved pure call to a boundaryless dependency outside the reporting scope whose target the dependency publishes as a pure way in through an explicit entry or export, paths: dict<str, str> puts the owner and sibling in the same manifest directory, manifest_deps: dict<str, list<str>> lists the dependency for the owner, dist_roots: set<str> contains the owner and sibling's shared manifest directory so it is a real distribution root, and in_scope: list<str> names only the owner
     When check_seams is called
