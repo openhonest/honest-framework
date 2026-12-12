@@ -7,6 +7,7 @@ and a file whose declaration cannot be chosen answers the discovery fault and no
 """
 import contextlib
 import io
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -54,6 +55,42 @@ def probe_checked_base() -> list[str]:
             fault = _run(["pkg/honest-two/a.py"])
             if not (isinstance(fault, dict) and "conflicting declarations" in fault.get("problem", "")):
                 bad.append(f"run_check(two declarations own the file) -> {fault!r}, expected the discovery fault")
+            bad.extend(_check_route_intake())
         finally:
             os.chdir(old)
     return bad
+
+
+def _check_route_intake():
+    route = Path("routes.py")
+    route.write_text(
+        'accepted = vocabulary({"id": {1}, "query": {2}, "form": {3}, "extra": {4}, "state": {5}, "missing": {6}})\n'
+        '@link(accepts=accepted)\n'
+        'def accept(value): return value\n'
+        'pipeline = chain(accept)\n'
+        'ROUTES = [{"method": "POST", "path": "/items/{id}?query=1", "chain": "pipeline"}]\n'
+        'def route_table(): return [dict(row) for row in ROUTES]\n',
+        encoding="utf-8",
+    )
+    template = Path("rows.html")
+    initial = (
+        '<script>const appManifest = {state: {selector: "#state"}};</script>\n'
+        '<form hx-post="/items/{{ id }}" hx-vals=\'{"extra": true}\'><input name="form"></form>\n'
+    )
+    checks = (
+        (initial, "First chain link 'accept' accepts types absent from the route intake: ['missing']."),
+        (initial.replace('name="form"', 'name="{{ dynamic }}"'), "A template sends fields with unknown names. Declare a finite intake vocabulary."),
+    )
+    failures = []
+    for markup, expected in checks:
+        template.write_text(markup, encoding="utf-8")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = run_check(["routes.py", "rows.html", "--rule", "HC002", "--format", "json"])
+        actual = [(d["rule"], d["line"], d["message"]) for d in json.loads(output.getvalue())["diagnostics"]]
+        if (result, actual) != ("1", [("HC002", 4, expected)]):
+            failures.append(f"route intake returned {result!r}, {actual!r}")
+    route.write_text(route.read_text().replace("@link(accepts=accepted)", "@link(accepts=accepted, boundary=True)"))
+    if _run(["routes.py", "rows.html", "--rule", "HC002"]) != "0":
+        failures.append("an explicit boundary link must receive the raw input")
+    return failures

@@ -6,7 +6,7 @@ from ._util import choose, read_or
 from .analysis import longest_shared_run
 from .decorators import has_decorator
 from .diagnostics import diagnostic
-from .nodes import _function_name, called_name, own_body
+from .nodes import _field, _function_name, _text, called_name, own_body
 
 
 # inherits: hd=python/honest-check/honest-check.hd::_orchestrator_sequences -> feature=specs/features/honest-check.feature::_orchestrator_sequences uses exact roles and a definition's own calls -> test=python/honest-check/conformance/probe_orchestrator_sequences.py::probe_orchestrator_sequences
@@ -47,6 +47,37 @@ def check_orchestrator_duplication(ctx, min_run):
                 "operations. Consider a pure helper or a chain if the shared behavior involves I/O.",
                 right["definition"],
             ))
+    return findings
+
+
+def _hc_or001(ctx):
+    orchestrators = _orchestrator_sequences(ctx)
+    top_level = {
+        _function_name(node): node
+        for node in filter(
+            lambda node: node.type == "function_definition"
+            and node.parent is not None and (
+                node.parent.type == "module"
+                or (node.parent.type == "decorated_definition" and node.parent.parent.type == "module")
+            ),
+            ctx["nodes"],
+        )
+    }
+    names = {
+        entry["name"]
+        for entry in filter(lambda entry: read_or(top_level, entry["name"], None) == entry["definition"], orchestrators)
+    }
+    findings = []
+    for caller in orchestrators:
+        calls = filter(lambda node: node.type == "call", own_body(caller["definition"]))
+        for call in calls:
+            target = _field(call, "function")
+            for name in choose(target.type == "identifier" and _text(target) in names, (_text(target),), ()):
+                findings.append(diagnostic(
+                    ctx, "HC-OR001", "error",
+                    f"Orchestrator {caller['name']!r} calls orchestrator {name!r}. Extract shared behavior into a pure helper or a chain.",
+                    call,
+                ))
     return findings
 
 

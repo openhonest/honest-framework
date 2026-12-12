@@ -12,7 +12,7 @@ from pathlib import Path
 from honest_parse import walk
 
 from ._util import choose, pick, read_or
-from .context import advance_parse, assemble_context, grammar_for_path, read_parsed_tree
+from .context import advance_parse, assemble_context, grammar_for_path, read_parsed_tree, root_of
 from .decorators import decorator_target, decorators_of
 from .diagnostics import diagnostic
 from ._export_syntax import _exported_names, _read_all, export_inputs, normalize_exports, parsed_exception_names
@@ -573,8 +573,17 @@ def _static_route_rows(ctx, fn):
 # inherits: hd=python/honest-check/honest-check.hd::_route_map -> feature=specs/features/honest-check.feature::_route_map arms on an intact definition and keeps complete recovered routes -> test=python/honest-check/conformance/probe__route_map.py::probe__route_map
 # hd: _route_map
 def _route_map(code_contexts):
-    armed = False
     patterns = set()
+    armed, routes = _route_declaration_rows(code_contexts)
+    pairs = ((_dict_string(route, "method"), _dict_string(route, "path")) for route in routes)
+    complete = filter(lambda pair: None not in pair, pairs)
+    patterns.update((method, _normalize_path(path)) for method, path in complete)
+    return {"armed": armed, "patterns": patterns}
+
+
+def _route_declaration_rows(code_contexts):
+    armed = False
+    rows = []
     for ctx in code_contexts:
         route_fns = filter(
             lambda n: n.type == "function_definition" and _text(_field(n, "name")) == "route_table",
@@ -589,11 +598,141 @@ def _route_map(code_contexts):
         )
         for fn, _ in intact:
             armed = True
-            routes = list(filter(lambda n: n.type == "dictionary", walk(fn))) + _static_route_rows(ctx, fn)
-            pairs = ((_dict_string(route, "method"), _dict_string(route, "path")) for route in routes)
-            complete = filter(lambda pair: None not in pair, pairs)
-            patterns.update((method, _normalize_path(path)) for method, path in complete)
-    return {"armed": armed, "patterns": patterns}
+            rows.extend(filter(lambda node: node.type == "dictionary", walk(fn)))
+            rows.extend(_static_route_rows(ctx, fn))
+    return armed, rows
+
+
+def _html_attributes(element):
+    tags = filter(lambda node: node.type in {"start_tag", "self_closing_tag"}, element.named_children)
+    return {
+        _text(attribute.named_children[0]): _text(value)
+        for tag in tags
+        for attribute in filter(lambda node: node.type == "attribute" and node.named_child_count == 2, tag.named_children)
+        for value in filter(lambda node: node.type == "attribute_value", walk(attribute.named_children[1]))
+    }
+
+
+def _literal_object_fields(node):
+    fields = set()
+    dynamic = False
+    for entry in node.named_children:
+        match entry.type, _field(entry, "key"):
+            case "pair", key:
+                match getattr(key, "type", None):
+                    case "property_identifier":
+                        fields.add(_text(key))
+                    case "string":
+                        fields.add(_text(key)[1:-1])
+                    case _:
+                        dynamic = True
+            case "comment", _:
+                pass
+            case _:
+                dynamic = True
+    return fields, dynamic
+
+
+def _intake_values(value):
+    parsed = read_parsed_tree(f"({value})".encode(), "javascript")
+    match parsed:
+        case {"err": _}:
+            return set(), True
+    root = root_of(parsed)
+    objects = list(filter(lambda node: node.type == "object", walk(root)))
+    match root.has_error, objects:
+        case False, [first, *_]:
+            return _literal_object_fields(first)
+        case _:
+            return set(), True
+
+
+def _template_manifest_fields(templates):
+    manifests = {}
+    for ctx in templates:
+        scripts = filter(lambda node: node.type == "script_element", ctx["nodes"])
+        for script in scripts:
+            raw = next(filter(lambda child: child.type == "raw_text", script.named_children), None)
+            for source in choose(raw is None, (), (raw,)):
+                parsed = read_parsed_tree(source.text, "javascript")
+                match parsed:
+                    case {"err": _}:
+                        continue
+                for node in filter(lambda item: item.type == "variable_declarator", walk(root_of(parsed))):
+                    name = _text(_field(node, "name"))
+                    value = _field(node, "value")
+                    match getattr(value, "type", None):
+                        case "object":
+                            fields, dynamic = _literal_object_fields(value)
+                            state = manifests.setdefault(name, {"fields": set(), "dynamic": False})
+                            state["fields"].update(fields)
+                            state["dynamic"] |= dynamic
+    return manifests
+
+
+def _template_action_fields(action, attributes, manifests):
+    fields = set()
+    dynamic = False
+    for node in filter(lambda child: child.type == "element", walk(action)):
+        name = read_or(_html_attributes(node), "name", None)
+        match name:
+            case str():
+                fields.add(name)
+                dynamic |= "{{" in name or "{%" in name
+    for value in choose("hx-vals" in attributes, (read_or(attributes, "hx-vals", ""),), ()):
+        keys, unknown = _intake_values(value)
+        fields.update(keys)
+        dynamic |= unknown
+    scopes = map(_html_attributes, _node_ancestors(action))
+    manifest = next(
+        (attrs["dx-manifest"] for attrs in filter(lambda attrs: "dx-manifest" in attrs, scopes)),
+        "appManifest",
+    )
+    state = read_or(manifests, manifest, {"fields": set(), "dynamic": False})
+    return fields | state["fields"], dynamic or state["dynamic"]
+
+
+def _node_ancestors(node):
+    while node is not None:
+        yield node
+        node = node.parent
+
+
+def _query_fields(query):
+    return {part.partition("=")[0] for part in filter(None, query.split("&"))}
+
+
+def _route_intake_vocabularies(code, contexts):
+    _, rows = _route_declaration_rows(code)
+    routes = {}
+    vocabularies = {}
+    for row in rows:
+        chain, method, path = (_dict_string(row, key) for key in ("chain", "method", "path"))
+        match chain, method, path:
+            case str(), str(), str():
+                route_path, _, query = path.partition("?")
+                names = _query_fields(query)
+                names.update(re.findall(r"\{([A-Za-z_]\w*)(?::[^}]+)?\}", route_path))
+                routes.setdefault((method.upper(), _normalize_path(route_path)), set()).add(chain)
+                target = vocabularies.setdefault(chain, {"fields": set(), "dynamic": False})
+                target["fields"].update(names)
+    templates = list(filter(lambda ctx: ctx["path"].endswith((".html", ".htm")), contexts))
+    match bool(routes):
+        case False:
+            return vocabularies
+    manifests = _template_manifest_fields(templates)
+    for ctx in templates:
+        for action in filter(lambda node: node.type == "element", ctx["nodes"]):
+            attributes = _html_attributes(action)
+            for method, attr in (("GET", "hx-get"), ("POST", "hx-post")):
+                value = read_or(attributes, attr, "")
+                path, _, query = value.partition("?")
+                for chain in read_or(routes, (method, _normalize_path(path)), ()):
+                    fields, dynamic = _template_action_fields(action, attributes, manifests)
+                    target = vocabularies[chain]
+                    target["fields"].update(fields | _query_fields(query))
+                    target["dynamic"] |= dynamic
+    return vocabularies
 
 
 def _ref001(template, text, route_map):

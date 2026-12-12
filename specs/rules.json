@@ -58,7 +58,7 @@
       "prevents": "",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-OR003",
@@ -286,7 +286,7 @@
       "prevents": "Cannot enumerate the callees \u2014 a call whose target set is unbounded makes the call graph infinite",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-P019",
@@ -478,7 +478,7 @@
       "prevents": "A seam that names another module without its door, which leaves HC-REF006 and HC-REF007 nothing to resolve.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-REF009",
@@ -586,7 +586,7 @@
       "prevents": "",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-ST002",
@@ -598,7 +598,7 @@
       "prevents": "Cannot keep one store of user state — a module-level binding of honest-dom's collect() caches what the DOM holds, and the copy drifts from the page it mirrors.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-SUP001",
@@ -646,7 +646,7 @@
       "prevents": "Cannot generate chain contract tests \u2014 vocabulary missing or incompatible",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC002",
@@ -658,7 +658,7 @@
       "prevents": "Cannot generate chain contract tests \u2014 vocabulary missing or incompatible",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC003",

@@ -4,6 +4,180 @@
   "note": "Per-rule test-of-record. Covers every rule check_source runs from a single source string with no declaration and no project context. Parse gate: HC-SYN. Construction (section 4.1): HC003/HC006/HC007/HC011, HC-SM01/HC-SM02/HC-SM05. Single-file static purity (section 4.2): HC-P001/P002/P003/P004/P005/P006/P007/P010/P011/P014/P015/P016/P019/P020, and the predicate rules HC009/HC011. Vocabulary-binding pairs are read from one file through a classify()/link() call with a bind= keyword, so these rules fire from a single source too: HC004 (dead base type), HC005 (unused binding key), HC-P013 (routing key bound to a predicate). Link purity and emission: HC008, HC010. State reachability: HC-SM03. Feature flags, read from a module-scope FEATURES dict literal and feature_state() call sites: HC-HF001, HC-HF002. Suppression directives: HC-SUP001 (dead directive), HC-SUP002 (directive with no reason). Deferred to the probes, because a single source string cannot carry the context they read: HC001/HC002 (route-derived boundary vocabulary), HC-REF001-012 (route map, template roots, stylesheet classes, format manifest, cross-module .hd seams), HC-R001-R006/HC-OR001/HC-OR003/HC-A002 (the .hd role map, which the runner passes as None), HC-A001 (project-wide AuthProvider), HC-P018 (dynamic-dispatch call graph), HC-ST001/HC-ST002 (persist and DOM manifest). HC-SM04 (dead state) reads the state-machine's terminal set; HC-SM05-100 now declares its sink state terminal so an HC-SM04 case and HC-SM05-100 both pass. HC-P017 (serializer not declared as a chain link) reads the declared return-type annotation: a function annotated with an HTTP response type must be a @link with an emits vocabulary. HC-SM04 and HC-P017 are not yet wired into check_source, so their firing cases (HC-SM04-001, HC-P017-001) are expected-RED until the rules land.",
   "cases": [
     {
+      "id": "HC001-001",
+      "description": "Plain chain link has no declared vocabulary",
+      "category": "HC001",
+      "input": {
+        "language": "python",
+        "source": "def op(m): return m\npipeline = chain(op)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC001",
+            "severity": "error",
+            "line": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC002-001",
+      "description": "Adjacent accepted types missing from explicit emissions",
+      "category": "HC002",
+      "input": {
+        "language": "python",
+        "source": "up = vocabulary({\"source\": {1}})\ndown = vocabulary({\"target\": {2}})\n@link(accepts=up, emits=up)\ndef first(m): return m\n@link(accepts=down)\ndef second(m): return m\npipeline = chain(first, second)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC002",
+            "severity": "error",
+            "line": 7
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC002-100",
+      "description": "Adjacent compatible vocabularies pass",
+      "category": "HC002",
+      "input": {
+        "language": "python",
+        "source": "v = vocabulary({\"item\": {1}})\n@link(accepts=v, emits=v)\ndef first(m): return m\n@link(accepts=v)\ndef second(m): return m\npipeline = chain(first, second)\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "HC-OR001-001",
+      "description": "Direct orchestrator nesting",
+      "category": "HC-OR001",
+      "input": {
+        "language": "python",
+        "source": "@orchestrator\ndef inner(): return 1\n@orchestrator\ndef outer(): return inner()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-OR001",
+            "severity": "error",
+            "line": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-OR001-100",
+      "description": "Qualified target does not resolve to the local function",
+      "category": "HC-OR001",
+      "input": {
+        "language": "python",
+        "source": "@orchestrator\ndef inner(): return 1\n@orchestrator\ndef outer(other): return other.inner()\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "HC-P018-001",
+      "description": "Explicit eval makes dynamic call targets unbounded",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def run(code): return eval(code)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-002",
+      "description": "Reflective method dispatch over an input name is unbounded",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def run(obj, method): return getattr(obj, method)()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-003",
+      "description": "Computed reflective method target is undetermined",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def run(obj): return getattr(obj, choose_method())()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "info",
+            "line": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-100",
+      "description": "Known reflective target remains finite",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def run(obj): return getattr(obj, \"read\")()\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "HC-ST002-001",
+      "description": "An exported module binding caches the aliased DOM snapshot",
+      "category": "HC-ST002",
+      "input": {
+        "language": "javascript",
+        "source": "import {collect as read} from \"honest-dom\";\nexport const saved = wrap(read(manifest));\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-ST002",
+            "severity": "error",
+            "line": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-ST002-100",
+      "description": "Transient and same-named methods do not cache the DOM snapshot",
+      "category": "HC-ST002",
+      "input": {
+        "language": "javascript",
+        "source": "import {collect as read} from \"honest-dom\";\nconst saved = adapter.read(manifest);\nfunction send() {const state = read(manifest); return apply(state);}\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
       "id": "HC-SYN-002",
       "description": "An intact branch beside damaged syntax still reports HC-P001 after HC-SYN",
       "category": "HC-SYN",

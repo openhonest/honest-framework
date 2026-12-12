@@ -134,6 +134,20 @@ def check_hc_ref007(module, declarations, path):
     return out
 
 
+def check_hc_ref008(module, declarations, path):
+    return [
+        _seam_diagnostic(
+            "HC-REF008", path,
+            f"{seam['caller']} names {seam['module']} without a door. Name the specific {seam['module']}.function.",
+        )
+        for seam in filter(
+            lambda seam: not seam["door"] and seam["module"] in declarations
+            and seam["module"] != module["name"],
+            declared_seams(module),
+        )
+    ]
+
+
 def _ref012_one(dependency, covered_names, workspace, path, missing_coverage_message):
     return pick(
         dependency not in workspace or dependency in covered_names,
@@ -437,7 +451,13 @@ def check_seams(declarations, paths, manifest_deps, dist_roots, in_scope):
     reader read_pyproject_dirs read at the boundary and handed in as data, threaded
     unchanged so a sibling pure_call needs no entry or export only when the shared
     parent directory is a real distribution root (§HC-REF012)."""
-    return run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope)
+    scope = choose(len(in_scope) == 0, list(declarations), in_scope)
+    bare_findings = [
+        finding
+        for name in scope
+        for finding in check_hc_ref008(declarations[name], declarations, read_or(paths, name, ""))
+    ]
+    return run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope) + bare_findings
 
 
 # inherits: hd=python/honest-check/honest-check.hd::named_resource_questions -> feature=specs/features/honest-check.feature::named_resource_questions excludes explicitly connected modules -> test=python/honest-check/conformance/probe_check_seams_named_resource.py::probe_named_resource_questions_exclude_seams

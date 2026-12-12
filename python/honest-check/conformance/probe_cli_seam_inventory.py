@@ -113,4 +113,28 @@ def probe_cli_seam_inventory():
         with redirect_stdout(io.StringIO()):
             if run_check([str(standalone), *flags]) != "0":
                 return ["Standalone source should keep its legacy result"]
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        caller = _package(
+            root, "caller",
+            'module caller\n  boundary_out fn door : () -> bool side_effect writes "honest-persist"\n',
+        )
+        _package(
+            root, "persist",
+            'module honest-persist\n  boundary_out fn flush : () -> bool side_effect writes "database:given"\n',
+        )
+        caller.write_text(
+            'from honest_persist import flush as write\n'
+            'import honest_persist as store\n'
+            'def interior(): return write(), store.flush()\n'
+            'def door(): return interior(), write()\n',
+            encoding="utf-8",
+        )
+        evidence = io.StringIO()
+        with redirect_stdout(evidence):
+            result = run_check([str(caller), "--format", "json"])
+        actual = [(d["rule"], d["severity"], d["line"]) for d in json.loads(evidence.getvalue())["diagnostics"]]
+        expected = [("HC-ST001", "error", 3), ("HC-ST001", "error", 3), ("HC-REF008", "error", None)]
+        if (result, actual) != ("1", expected):
+            return [f"Expected two interior writes and a bare seam, got {result!r}, {actual!r}"]
     return []

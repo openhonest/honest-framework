@@ -15,17 +15,22 @@ from .analysis import (
     watched,
 )
 from .bindings import (
+    _module_assignments,
     binding_keys,
     binding_slots,
     construction_maps,
+    declared_persist_targets,
+    dom_collect_names,
     feature_state_flag,
     features_vocabulary,
     module_dict_literals,
     vocabulary_binding_pairs,
+    value_calls_collect,
     vocabulary_types,
 )
 from .decorators import (
     _keyword_value,
+    decorator_expression,
     decorator_target,
     decorators_of,
     has_decorator,
@@ -42,18 +47,20 @@ from .nodes import (
     call_arguments,
     called_name,
     canonical_name,
+    enclosing_function,
     is_main_guard,
     literal_string,
     mutated_names,
     nonlocal_names,
     own_body,
+    param_names,
     string_members,
     underscore_self_name,
     within_class_init,
 )
 
 from .io_rules import _IO_WATCH, _call_target_watched, _hc_p004
-from .orchestration_rules import _configured_findings
+from .orchestration_rules import _configured_findings, _hc_or001
 from .suppression import (
     _diag_line, _directive_record, _directives, _is_directive,
     _matches, _resolve_one, _suppression_findings, apply_suppression,
@@ -417,7 +424,10 @@ def _hc008(ctx):
 
 
 def _link_decorators(ctx, fdef):
-    return list(filter(lambda d: decorator_target(d) == "link", decorators_of(ctx, fdef)))
+    return list(filter(
+        lambda node: read_or(ctx["aliases"], decorator_target(node), decorator_target(node)) == "link",
+        decorators_of(ctx, fdef),
+    ))
 
 
 def _vocab_base_names(ctx, text, construction):
@@ -491,6 +501,141 @@ def _hc010(ctx):
     return out
 
 
+def _chain_vocabulary(ctx, construction, decorator, slot):
+    argument = _chain_vocab_argument(ctx, decorator, slot)
+    match getattr(argument, "type", None):
+        case "identifier":
+            vocab = read_or(construction, _text(argument), None)
+        case "call":
+            vocab = argument
+        case _:
+            return None
+    match vocab is not None and canonical_name(ctx, vocab) == "vocabulary":
+        case True:
+            surface = vocabulary_types(ctx, vocab)
+            return surface["base_names"] | surface["composed_type_names"]
+    return None
+
+
+def _chain_vocab_argument(ctx, decorator, slot):
+    expression = decorator_expression(decorator)
+    args = call_arguments(ctx, expression)
+    match slot, args["positionals"]:
+        case "accepts", [first, *_]:
+            return read_or(args["keywords"], slot, first)
+    return read_or(args["keywords"], slot, None)
+
+
+def _chain_link(ctx, definition, construction, argument):
+    decorators = _link_decorators(ctx, definition)
+    match decorators:
+        case [decorator]:
+            accepts = _chain_vocabulary(ctx, construction, decorator, "accepts")
+            emits = _chain_vocabulary(ctx, construction, decorator, "emits")
+            has_vocabulary = any(
+                _text(_chain_vocab_argument(ctx, decorator, slot)) not in {None, "None"}
+                for slot in ("accepts", "emits")
+            )
+            return (accepts, emits), pick(has_vocabulary, list, lambda: [_missing_link(ctx, argument)])
+        case _:
+            return (None, None), [_missing_link(ctx, argument)]
+
+
+def _missing_link(ctx, argument):
+    return diagnostic(
+        ctx, "HC001", "error",
+        f"Chain link {_text(argument)!r} has no vocabulary. Declare its accepted and emitted vocabulary with @link.",
+        argument,
+    )
+
+
+def _hc_chain_links(ctx):
+    chains = list(_calls_named(ctx, "chain"))
+    match chains:
+        case []:
+            return []
+    definitions = {}
+    for definition in _top_level_functions(ctx):
+        definitions.setdefault(_text(_field(definition, "name")), []).append(definition)
+    construction = construction_maps(ctx)
+    findings = []
+    for chain in chains:
+        upstream = None
+        for argument in call_arguments(ctx, chain)["positionals"]:
+            match argument.type:
+                case "lambda":
+                    findings.append(_missing_link(ctx, argument))
+            match read_or(definitions, _text(argument), []):
+                case [definition]:
+                    (accepts, emits), missing = _chain_link(ctx, definition, construction, argument)
+                    findings.extend(missing)
+                    match upstream, accepts:
+                        case set(), set():
+                            absent = accepts - upstream
+                            findings.extend(pick(
+                                bool(absent),
+                                lambda: [diagnostic(
+                                    ctx, "HC002", "error",
+                                    f"Chain link {_text(argument)!r} accepts types absent from upstream emissions: {sorted(absent)!r}.",
+                                    argument,
+                                )],
+                                list,
+                            ))
+                    upstream = emits
+                case _:
+                    upstream = None
+    return findings
+
+
+def check_chain_intake(contexts, boundary_vocabularies):
+    match bool(boundary_vocabularies):
+        case False:
+            return []
+    findings = []
+    for ctx in contexts:
+        definitions = {_text(_field(definition, "name")): definition for definition in _top_level_functions(ctx)}
+        construction = construction_maps(ctx)
+        assignments = filter(
+            lambda assignment: _text(_field(assignment, "left")) in boundary_vocabularies,
+            _module_assignments(ctx),
+        )
+        for assignment in assignments:
+            chain = _field(assignment, "right")
+            match getattr(chain, "type", None):
+                case "call":
+                    match canonical_name(ctx, chain), call_arguments(ctx, chain)["positionals"]:
+                        case "chain", [first, *_]:
+                            definition = read_or(definitions, _text(first), None)
+                            for fdef in choose(definition is not None, (definition,), ()):
+                                route_name = _text(_field(assignment, "left"))
+                                findings.extend(_intake_link_findings(
+                                    ctx, fdef, construction, first, boundary_vocabularies[route_name],
+                                ))
+    return findings
+
+
+def _intake_link_findings(ctx, definition, construction, argument, boundary):
+    match _link_decorators(ctx, definition):
+        case [decorator]:
+            accepted = _chain_vocabulary(ctx, construction, decorator, "accepts")
+            exempt = _keyword_value(decorator, "boundary") == "True"
+            match accepted, exempt, boundary["dynamic"]:
+                case set(), False, True:
+                    return [diagnostic(
+                        ctx, "HC002", "error",
+                        "A template sends fields with unknown names. Declare a finite intake vocabulary.",
+                        argument,
+                    )]
+                case set(), False, False:
+                    missing = accepted - boundary["fields"]
+                    return pick(bool(missing), lambda: [diagnostic(
+                        ctx, "HC002", "error",
+                        f"First chain link {_text(argument)!r} accepts types absent from the route intake: {sorted(missing)!r}.",
+                        argument,
+                    )], list)
+    return []
+
+
 # inherits: hd=python/honest-check/honest-check.hd::check_construction -> feature=specs/features/honest-check.feature::check_construction leaves HC010 to the per-file rule group -> test=python/honest-check/conformance/probe_check_construction_hc010_per_file.py::probe_check_construction_hc010_per_file
 # inherits: hd=python/honest-check/honest-check.hd::check_construction -> feature=specs/features/honest-check.feature::check_construction leaves HC005 to the per-file rule group -> test=python/honest-check/conformance/probe_check_construction_hc005_per_file.py::probe_check_construction_hc005_per_file
 # inherits: hd=python/honest-check/honest-check.hd::check_construction -> feature=specs/features/honest-check.feature::check_construction -> test=python/honest-check/conformance/probe_check_construction.py::probe_check_construction
@@ -525,6 +670,7 @@ def _startup_construction(ctx, startup):
         + composed_findings
         + _hc011(ctx)
         + _hc_state_machines(ctx, startup)
+        + _hc_chain_links(ctx)
     )
 
 
@@ -655,7 +801,7 @@ _LIFECYCLE_HOOKS = {
 
 
 def _top_level_functions(ctx):
-    top = ctx["root"].named_children
+    top = list(filter(lambda node: not node.has_error, ctx["root"].named_children))
     direct = list(filter(lambda n: n.type == "function_definition", top))
     decorated = filter(lambda n: n.type == "decorated_definition", top)
     inner = map(
@@ -918,10 +1064,126 @@ def check_per_file(ctx):
         + _hc009(ctx)
         + feature_findings
         + _hc_hf002(ctx)
+        + _hc_or001(ctx)
     )
 
 
 # ---- the rule-running core (§3.4) -------------------------------------------
+
+
+def _hc_st002(ctx):
+    match _language(ctx):
+        case "javascript":
+            pass
+        case _:
+            return []
+    names = dom_collect_names(ctx)
+    match bool(names):
+        case False:
+            return []
+    statements = (
+        child
+        for node in ctx["root"].named_children
+        for child in choose(node.type == "export_statement", node.named_children, (node,))
+    )
+    bindings = (
+        binding
+        for statement in filter(lambda node: node.type in {"lexical_declaration", "variable_declaration"}, statements)
+        for binding in filter(lambda node: node.type == "variable_declarator", statement.named_children)
+    )
+    return [
+        diagnostic(ctx, "HC-ST002", "error", "Module binding caches a DOM collect result. Read user state inside the action that uses it.", binding)
+        for binding in filter(
+            lambda node: _field(node, "value") is not None
+            and value_calls_collect(_field(node, "value"), names),
+            bindings,
+        )
+    ]
+
+
+def _hc_st001(ctx):
+    writers = read_or(ctx, "persist_writers", ())
+    match writers:
+        case ():
+            return []
+    targets = declared_persist_targets(ctx, writers)
+    calls = filter(lambda node: node.type == "call", ctx["nodes"])
+    return [
+        diagnostic(ctx, "HC-ST001", "error", "Persisted state write in an interior function. Move it to a declared I/O boundary.", call)
+        for call in filter(
+            lambda node: _text(_field(node, "function")) in targets and in_non_boundary_function(ctx, node),
+            calls,
+        )
+    ]
+
+
+def _reflective_call_evidence(ctx, node):
+    args = call_arguments(ctx, node)["positionals"]
+    match _text(_field(node, "function")), args:
+        case "eval" | "exec", [_, *_]:
+            return "error"
+        case "getattr", [_, key, *_]:
+            return _reflection_key_evidence(key)
+        case "importlib.import_module" | "__import__", [key, *_]:
+            return _reflection_key_evidence(key)
+    return None
+
+
+def _reflection_key_evidence(key):
+    match key.type:
+        case "string":
+            return None
+        case "identifier":
+            params = _field(enclosing_function(key), "parameters")
+            candidates = pick(
+                params is None,
+                tuple,
+                lambda: tuple(filter(lambda param: _text(key) in param_names(param), params.named_children)),
+            )
+            match candidates:
+                case [param]:
+                    return choose(_finite_literal_annotation(_field(param, "type")), None, "error")
+                case _:
+                    return "info"
+        case _:
+            return "info"
+
+
+def _finite_literal_annotation(annotation):
+    match getattr(annotation, "named_children", ()):
+        case [generic]:
+            match generic.type, generic.named_children:
+                case "generic_type", [constructor, values]:
+                    return _text(constructor) in {"Literal", "typing.Literal"} and bool(values.named_children) and all(
+                        len(item.named_children) == 1 and item.named_children[0].type == "string"
+                        for item in values.named_children
+                    )
+    return False
+
+
+def _dynamic_call_evidence(ctx, call):
+    target = _field(call, "function")
+    match _text(target):
+        case "eval" | "exec":
+            return _reflective_call_evidence(ctx, call)
+    owner = pick(getattr(target, "type", None) == "attribute", lambda: _field(target, "object"), lambda: target)
+    match getattr(owner, "type", None):
+        case "call":
+            return _reflective_call_evidence(ctx, owner)
+    return None
+
+
+def _hc_p018(ctx):
+    messages = {
+        "error": "Call target is unbounded. Use a finite dispatch table.",
+        "info": "Call target bounds could not be determined. Declare the finite dispatch targets.",
+    }
+    calls = filter(lambda node: node.type == "call", ctx["nodes"])
+    evidence = ((call, _dynamic_call_evidence(ctx, call)) for call in calls)
+    return [
+        diagnostic(ctx, "HC-P018", severity, messages[severity], call)
+        for call, severity in filter(lambda item: item[1] is not None, evidence)
+    ]
 
 
 def _roles_from(declaration):
@@ -957,5 +1219,8 @@ def check_source(context, declaration, *, startup=False):
         case True:
             combined = _startup_construction(ctx, True)
         case False:
-            combined = check_construction(ctx) + check_per_file(ctx) + _configured_findings(ctx)
+            combined = (
+                check_construction(ctx) + check_per_file(ctx) + _hc_st001(ctx)
+                + _hc_st002(ctx) + _hc_p018(ctx) + _configured_findings(ctx)
+            )
     return syntax + apply_suppression(ctx, combined)

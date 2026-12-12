@@ -5,7 +5,7 @@ doors hold no checking logic — they carry I/O only."""
 
 from pathlib import Path, PureWindowsPath
 
-from ._util import pick, read_or
+from ._util import choose, pick, read_or
 from .boundary import (
     discover_declaration,
     resolve_declaration,
@@ -29,6 +29,7 @@ from .context import advance_parse, assemble_context, grammar_for_path, read_par
 from .crossing import (
     _exported_names,
     _role_entries,
+    _route_intake_vocabularies,
     check_parsed_auth,
     check_parsed_references,
     check_parsed_roles,
@@ -49,10 +50,11 @@ from .report import (
     resolve_exit_code,
     severity_rank,
 )
-from .rules import check_source
-from .seams import seam_findings
+from .rules import check_chain_intake, check_source
+from .seams import check_seams
 
 _CODE_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".rb", ".go")
+_PREVIEW_RULES = {"HC-OR001", "HC-P018"}
 
 _BY_FORMAT = {
     "human": format_human,
@@ -253,13 +255,28 @@ def _file_role_cards(context, evidence):
 
 # inherits: hd=python/honest-check/honest-check-command.hd::_whole_program -> feature=specs/features/honest-check.feature::_whole_program -> test=python/honest-check/conformance/probe__whole_program.py::probe__whole_program
 # hd: _whole_program
+def _persist_writers(seam_evidence):
+    match seam_evidence:
+        case {"declarations": {"honest-persist": {"functions": functions}}}:
+            return tuple(
+                function["name"]
+                for function in filter(lambda item: any(
+                    effect["direction"] == "writes" and effect["target"].split(":", 1)[0] == "database"
+                    for effect in read_or(item, "side_effects", [])
+                ), functions)
+            )
+        case _:
+            return ()
+
+
 def _whole_program(sources, contexts, format_vocabulary, seam_evidence=None):
     code = list(filter(lambda ctx: ctx["path"].endswith(_CODE_SUFFIXES), contexts))
     return (
         check_parsed_references(sources, code, format_vocabulary)
         + check_parsed_roles(code, None)
         + check_parsed_auth(code)
-        + pick(seam_evidence is None, lambda: [], lambda: seam_findings(**seam_evidence))
+        + check_chain_intake(code, _route_intake_vocabularies(code, contexts))
+        + pick(seam_evidence is None, lambda: [], lambda: check_seams(**seam_evidence))
     )
 
 
@@ -406,7 +423,7 @@ def _run_command(argv, recipient):
                         ]
                         manifest_path = project["format_manifest"]
                         manifest = pick(bool(manifest_path), lambda: read_format_manifest(manifest_path), lambda: None)
-                        seam_rules = {"HC-REF006", "HC-REF007", "HC-REF012"}
+                        seam_rules = {"HC-REF006", "HC-REF007", "HC-REF008", "HC-REF012", "HC-ST001"}
                         selected = set(rule_ids) or seam_rules
                         seam_evidence = pick(
                             bool(seam_rules & (selected - set(args["exclude_rules"]))),
@@ -419,12 +436,19 @@ def _run_command(argv, recipient):
                             case {"problem": _, "remedy": _}:
                                 result = seam_evidence
                                 break
-                        diagnostics = _check_each_file(prepared) + _whole_program(
+                        writers = _persist_writers(seam_evidence)
+                        diagnostics = _check_each_file([
+                            {**item, "context": {**item["context"], "persist_writers": writers}}
+                            for item in prepared
+                        ]) + _whole_program(
                             sources, [item["context"] for item in prepared], manifest, seam_evidence
                         )
                     case _:
                         initializer = export_inputs(original, normalized, invalid_list_location)
                         diagnostics = cross_parsed_declaration(contexts, declaration, initializer, rule_ids)
+                visible_preview = choose(args["report_mode"], _PREVIEW_RULES, set(rule_ids))
+                hidden = _PREVIEW_RULES - visible_preview
+                diagnostics = list(filter(lambda finding: finding["rule_id"] not in hidden, diagnostics))
                 report = prepare_report(diagnostics, args, project["adoption"])
                 write_report(read_or(_BY_FORMAT, args["format"], format_human)(report))
                 result = resolve_exit_code(report)
