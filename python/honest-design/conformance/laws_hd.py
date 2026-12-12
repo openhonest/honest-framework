@@ -491,6 +491,16 @@ def _probe_faults():
     elsewhere = validate(_module("module m\n  fn f : (a: str) -> str | Fault note \"test\"\n"))
     if elsewhere != []:
         bad.append(f"a Fault declared elsewhere should not fault the shape: {elsewhere}")
+    imported = ('module consumer\n  type Fault = foreign "owner.Fault"\n'
+                '  fn fails : (value: str) -> str | Fault note "Return a value or a refusal."\n')
+    for caller_return, expected in (("str | Fault", []), ("str", [want[0] | {
+        "message": "Function 'forward' calls 'fails', which can fault, and cannot return one",
+        "detail": {"function": "forward", "callee": "fails"},
+    }])):
+        got = validate(_module(imported +
+            f'  orchestrator fn forward : (value: str) -> {caller_return} invokes fails note "Forward the outcome."\n'))
+        if got != expected:
+            bad.append(f"foreign Fault with caller return {caller_return}: {got}, expected {expected}")
     return bad
 
 

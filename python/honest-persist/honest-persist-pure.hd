@@ -8,6 +8,7 @@ module honest-persist-pure
   outputs = { }
 
   # The shared Persist Fault return arm has its single record declaration in honest-persist.
+  type Fault = foreign "honest-persist.Fault"
   type Reference = foreign "honest-persist.Reference"
   type Field = { renamed_from: str | NOTHING
                  references: Reference | NOTHING } note "the two facts about one column that its annotation cannot carry, said beside the column rather than at the top of the class, because a rename written anywhere else names that column a second time and two namings drift"

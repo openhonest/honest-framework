@@ -5,6 +5,7 @@ module honest-test-pure
 
   note "Honest Test’s boundaryless library of source verdicts, input generation, component verdicts and coverage computations. The same Python package exports these pure functions; its runner calls them through declared pure calls."
 
+  type Fault = foreign "honest-test.Fault"
   type Finding = foreign "honest-test.Finding"
   type Manifest = foreign "honest-type.Manifest"
   type Vocabulary = foreign "honest-type.Vocabulary"

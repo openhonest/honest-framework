@@ -28,6 +28,8 @@ module honest-design
   # The tree node is tree-sitter's own object, handed through honest-parse. Declared foreign: the
   # source it comes from and no fields, because describing another library's object is a copy that
   # drifts. The fold reads it and never holds it past the read.
+  type Fault = foreign "honest-design-result.Fault"
+  type ParseFailure = foreign "honest-parse.ParseFailure"
   type Node = foreign "tree-sitter"
 
   type Tree = {
@@ -355,7 +357,7 @@ module honest-design
 
   boundary_in fn reach : (module: Module, declarations: dict<str, Module>) -> Reach invokes trace_reach note "the door for tracing what each door reaches"
 
-  reader fn parse : (source: bytes) -> Tree | Fault side_effect reads "honest-parse.parse_source" note "the one place honest-parse is asked for the hd syntax tree, located fault and all; a pull the read orchestrator makes"
+  reader fn parse : (source: bytes) -> Tree | ParseFailure side_effect reads "honest-parse.parse_source" note "the one place honest-parse is asked for the hd syntax tree, located fault and all; a pull the read orchestrator makes"
 
   # --- Step 2, the paths: one orchestrator per door ----------------------------
 
@@ -423,7 +425,7 @@ module honest-design
   fn _required_side_names : (module: Module) -> list<Fault> pure_call "honest-design-result.fault" note "requires a non-empty name or given on HTTP and database side effects."
   fn _raises_outside_boundary : (module: Module) -> list<Fault> pure_call "honest-design-result.fault" note "refuses raises clauses on roles other than input and output boundaries."
   fn _fault_swallowed : (module: Module) -> list<Fault> invokes _can_fault, _callees pure_call "honest-design-result.fault" note "a caller of a function that can fail can fail too, so the fault travels back by return to the door; only a door that says what it raises may stop it there"
-  fn _fault_shape : (module: Module) -> list<Fault> invokes _can_fault pure_call "honest-design-result.fault" note "a module whose functions can fail declares Fault as a record with fields enough to say what went wrong and what to do instead"
+  fn _fault_shape : (module: Module) -> list<Fault> invokes _can_fault pure_call "honest-design-result.fault" note "a module whose functions can fail declares a locally owned Fault as a record with fields enough to say what went wrong and what to do instead" note "An explicitly foreign Fault takes its record shape from its named owner. The Fault return arm still participates in fault propagation checks."
   fn _reserved_field : (module: Module) -> list<Fault> pure_call "honest-design-result.fault" note "checks record field declarations for is_err. Its absence passes, and a Fault record may declare it. A non-Fault record declaring it yields reserved_field. A vocabulary member with that spelling is outside this check. The diagnostic explains that is_err belongs to Fault and that a non-Fault record must remove or rename the field to keep success and fault distinguishable (honest-type spec 2, Reserved Fields; honest-design spec 6)."
   fn _edge_role_withdrawn : (module: Module) -> list<Fault> pure_call "honest-design-result.fault" note "checks the role of each declared function in the module IR. A parsed edge role yields edge_role_withdrawn with category server, because the architect-owned declaration uses a withdrawn role. detail.function carries the offending declared function name. A reader or boundary_in also occupies column 1, but neither triggers this diagnostic; the remaining grammar roles do not trigger it either. The diagnostic explains that edge is withdrawn and directs the author to give the function a supported home according to its callers, or remove it when nothing reaches it (spec 4, 6 and 9.3). The replacement depends on reach: a single importing module can own the function as a plain fn called internally; multiple importers call for a shared utility; a function nobody reaches receives no inputs and has no defined finite testability (spec 6)."
   fn _unawaited_caller : (module: Module) -> list<Fault> invokes _callees pure_call "honest-design-result.fault" note "a caller of an awaited function is awaited too, along every path an answer travels back to the door"

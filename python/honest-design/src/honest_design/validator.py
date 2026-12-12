@@ -356,10 +356,10 @@ def _fault_swallowed(module):
 def _fault_shape(module):
     """A fault is never cryptic: it tells the programmer what went wrong and what to do instead.
     The words are not checkable, but the shape is: a module whose functions can fault declares
-    Fault as a record with fields to say it in, not as an alias or a bare name."""
+    a local Fault as a record with fields to say it in. A foreign Fault uses its owner’s shape."""
     declared = {t["name"]: t for t in module["types"]}
-    # A Fault declared elsewhere has its shape checked there.
-    thin = bool(_can_fault(module)) and FAULT in declared and len(declared[FAULT]["record"]) < 2
+    # Shape is checked where the record is declared.
+    thin = bool(_can_fault(module)) and FAULT in declared and not declared[FAULT].get("foreign") and len(declared[FAULT]["record"]) < 2
     match bool(thin):
         case True:
             return [fault("fault_shape", "Fault is declared without the fields to say what went wrong and what to do instead", "server", {"type": FAULT})]
