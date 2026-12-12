@@ -11,6 +11,7 @@ value cases in suite.json, checked centrally by value-check.py.
 
 import asyncio
 import json
+from types import SimpleNamespace
 from urllib.parse import urlencode
 from fastapi import Request
 from fastapi.responses import Response, StreamingResponse
@@ -18,6 +19,7 @@ import re
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
+from starlette.routing import Match
 
 import honest_page
 from honest_page import (
@@ -33,6 +35,7 @@ from honest_page import (
     surface_slot,
 )
 from honest_page.hook import _REGISTERED_SOURCES
+from honest_page.request import route_inputs
 from honest_type import predicate, vocabulary
 
 # The laws read the bundle the factory ships, so a template or stylesheet that moves out of the package
@@ -536,7 +539,13 @@ def _law_classified_intake_and_reply():
             "binding": {"first": "one", "second": "two"},
         }})
         server_fault = await _drive(broken, "POST", path)
+        route = SimpleNamespace(path=template, matches=lambda scope: (Match.FULL, {}))
+        contract = app.state.intake_contracts[("POST", template)]
+        custom_router = SimpleNamespace(routes=[route], state=app.state)
+        custom_request = Request({"type": "http", "method": "POST", "app": custom_router})
         bad = []
+        if route_inputs(custom_request) != ({}, contract):
+            bad.append("a full route match without path parameters must still select its intake contract")
         if good["status"] != 200 or good["body"] or calls != [("m1", {"message_id": "m3", "option": "3"}, body)]:
             bad.append("reply must receive the original request and classified merged manifest exactly once")
         if numeric_search["status"] != 200 or b"alpha" in numeric_search["body"]:

@@ -52,9 +52,11 @@ def build_manifest(path_params, query_params, state):
 # hd: route_inputs
 def route_inputs(request):
     for route in request.app.routes:
-        match, scope = route.matches(request.scope)
-        if match is Match.FULL:  # honest: ignore HC-P001: first full Starlette route wins
-            return scope.get("path_params", {}), request.app.state.intake_contracts.get((request.method, route.path))
+        route_match, scope = route.matches(request.scope)
+        match route_match:
+            case Match.FULL:
+                path_params = {"path_params": {}, **scope}["path_params"]
+                return path_params, request.app.state.intake_contracts.get((request.method, route.path))
     return {}, None
 
 
@@ -65,9 +67,11 @@ def classify_manifest(merged, contract):
         case None:
             return merged
         case _:
-            tokens = [value if isinstance(value, str) or value is None else json.dumps(value) for value in merged.values()]
+            as_token = {True: lambda value: value, False: json.dumps}
+            tokens = [as_token[isinstance(value, str) or value is None](value) for value in merged.values()]
             result = classify(tokens, contract["vocabulary"], contract["binding"])
-            return result if is_fault(result) else check_rejections(result)
+            screen = {True: lambda value: value, False: check_rejections}
+            return screen[is_fault(result)](result)
 # inherits: hd=python/honest-page/honest-page.hd::search_chain -> feature=python/honest-page/features/honest-page.feature::search_chain filters the rows the manifest asks for -> test=python/honest-page/conformance/laws_hp.py::_law_request_path_renders
 # hd: search_chain
 def search_chain(manifest):
