@@ -1,0 +1,77 @@
+module honest-dispatch
+  layer application
+  note "Validate delivery packets and orchestrate the injected last-mile transport. The adapter owns its transport."
+  inputs = { "process": "returns from the injected adapter callbacks" }
+  outputs = { }
+  set dispatch_categories = { "unknown_channel", "invalid_packet", "invalid_recipient", "invalid_payload", "unreachable", "rejected", "rate_limited", "timeout", "adapter_error" }
+  set receipt_statuses = { "delivered", "accepted" }
+  set fixture_classes = { "valid", "invalid_recipient", "invalid_payload", "unreachable", "rejected" }
+  set fault_categories = { "client", "server" }
+  vocabulary DispatchCategory = { dispatch_categories }
+  vocabulary ReceiptStatus = { receipt_statuses }
+  vocabulary FixtureClass = { fixture_classes }
+  vocabulary FaultCategory = { fault_categories }
+
+  type DeliveryPacket = {
+    delivery_id: str
+    message_id: str
+    channel: str
+    recipient: any
+    payload: dict<str, any>
+    metadata: dict<str, any>
+  } note "The caller supplies a complete delivery item."
+  type DeliveryReceipt = {
+    delivery_id: str
+    message_id: str
+    channel: str
+    status: ReceiptStatus
+    delivered_at: str
+    external_ref: str | NOTHING
+  } note "The adapter reports the handoff and correlates it to the packet."
+  type Fault = {
+    is_err: bool
+    code: str
+    message: str
+    category: FaultCategory
+    results: list<any>
+    detail: dict<str, any>
+    dispatch_category: DispatchCategory
+    retryable: bool
+  } note "The canonical Fault with a dispatch category and explicit retry decision."
+  type DispatchFault = Fault note "The dispatch-specific canonical Fault."
+  type ChannelAdapter = {
+    channel: str
+    recipient_recognizer: dict<str, any>
+    payload_contract: Callable
+    send: Callable
+    test_fixture_generator: Callable
+  } note "The host injects a complete channel adapter."
+  type PlanOutcome = {
+    outcomes: list<DeliveryReceipt | DispatchFault>
+    delivered_count: int
+    failed_count: int
+  } note "One result per delivery item, in input order."
+  type FixtureOutcome = {
+    fixture_class: FixtureClass
+    passed: bool
+    outcome: DeliveryReceipt | DispatchFault
+  } note "Observed result and verdict for one fixture."
+  type VerificationReport = {
+    passed: bool
+    outcomes: list<FixtureOutcome>
+    registration_fault: DispatchFault | NOTHING
+  } note "Verification succeeds only if the adapter registers and every fixture passes."
+
+  fn packet_is_valid : (packet: any) -> bool note "Required identifiers and structured payload must be supplied by the caller."
+  fn checked_outcome : (packet: DeliveryPacket, outcome: any) -> DeliveryReceipt | DispatchFault pure_call "honest-dispatch-registry.dispatch_fault" pure_call "honest-type.is_fault" note "The boundary admits only matching receipts and classified adapter faults."
+  reader fn invoke_adapter : (callback: Callable, args: list<any>) -> any side_effect reads "process" note "An unhandled callback exception becomes a framework adapter fault."
+  orchestrator fn dispatch_packet : (registry: Registry, packet: DeliveryPacket) -> DeliveryReceipt | DispatchFault invokes packet_is_valid, invoke_adapter, checked_outcome pure_call "honest-dispatch-registry.registered_channel" pure_call "honest-dispatch-registry.registered_channels" pure_call "honest-dispatch-registry.dispatch_fault" pure_call "honest-type.recognize" note "The packet reaches the adapter only after its recipient and payload pass."
+  boundary_in fn deliver : (registry: Registry, packet: DeliveryPacket) -> DeliveryReceipt | DispatchFault invokes dispatch_packet note "Single-packet delivery returns a receipt or a bare fault."
+  boundary_in fn deliver_plan : (registry: Registry, packets: list<DeliveryPacket>) -> PlanOutcome | DispatchFault invokes execute_plan note "Plan delivery preserves order and accounts for every input."
+  orchestrator fn execute_plan : (registry: Registry, packets: list<DeliveryPacket>) -> PlanOutcome | DispatchFault invokes dispatch_packet pure_call "honest-dispatch-registry.dispatch_fault" pure_call "honest-type.is_fault" note "A failed packet leaves the other packets eligible for delivery."
+  boundary_in fn dispatch_honesty : (adapter: ChannelAdapter, context: any) -> VerificationReport invokes verify_adapter note "An adapter must pass all five observable fixture classes."
+  orchestrator fn verify_adapter : (adapter: ChannelAdapter, context: any) -> VerificationReport invokes invoke_adapter, dispatch_packet pure_call "honest-dispatch-registry.empty_registry" pure_call "honest-dispatch-registry.register_channel" pure_call "honest-dispatch-registry.dispatch_fault" pure_call "honest-type.is_fault" note "Verification rejects framework adapter errors and preflight sends."
+
+  entry "export honest_dispatch" -> deliver
+  entry "export honest_dispatch" -> deliver_plan
+  entry "export honest_dispatch" -> dispatch_honesty

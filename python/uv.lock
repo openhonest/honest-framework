@@ -13,6 +13,7 @@ members = [
     "honest-check",
     "honest-check-cli",
     "honest-design",
+    "honest-dispatch",
     "honest-errors",
     "honest-estimate",
     "honest-features",
@@ -194,6 +195,17 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "honest-parse", editable = "honest-parse" }]
+
+[[package]]
+name = "honest-dispatch"
+version = "0.1.0"
+source = { editable = "honest-dispatch" }
+dependencies = [
+    { name = "honest-type" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "honest-type", editable = "honest-type" }]
 
 [[package]]
 name = "honest-errors"

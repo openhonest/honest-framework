@@ -1,0 +1,19 @@
+# Ownership: this declaration owns python/honest-dispatch/src/honest_dispatch/registry.py.
+module honest-dispatch-registry
+  layer application
+  note "Build and read isolated value registries without transport I/O."
+  inputs = { }
+  outputs = { }
+  type Registry = dict<str, ChannelAdapter>
+
+  fn dispatch_fault : (kind: DispatchCategory, code: str, message: str, detail: dict<str, any>) -> DispatchFault pure_call "honest-type.fault" note "A delivery failure follows its declared retry classification."
+  fn empty_registry : () -> Registry note "Independent applications can start with empty registries."
+  fn adapter_is_valid : (adapter: any) -> bool note "A channel must supply its exact name, recognizer, validators and delivery call."
+  fn register_channel : (registry: Registry, adapter: ChannelAdapter) -> Registry | DispatchFault invokes adapter_is_valid, dispatch_fault note "Registration rejects malformed adapters and duplicate channel names."
+  fn registered_channel : (registry: Registry, channel: str) -> ChannelAdapter | NOTHING note "Channel lookup uses exact names without fallback."
+  fn registered_channels : (registry: Registry) -> set<str> note "The registered channel names describe the registry value."
+
+  entry "export honest_dispatch" -> empty_registry
+  entry "export honest_dispatch" -> register_channel
+  entry "export honest_dispatch" -> registered_channel
+  entry "export honest_dispatch" -> registered_channels

@@ -1,0 +1,20 @@
+[project]
+name = "honest-dispatch"
+version = "0.1.0"
+description = "Transport-independent last-mile delivery with explicit adapters."
+requires-python = ">=3.11"
+dependencies = ["honest-type>=0.2.0"]
+
+[tool.uv.sources]
+honest-type = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/honest_dispatch"]
+
+[tool.honest-check]
+conformance = "python"
+conformance-suite-version = "0"

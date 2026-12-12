@@ -217,6 +217,7 @@ module honest-type
   # application calls them (noted, not verifiable by import). Functions reached only by another
   # function on this list need no entry; the call that reaches them is their arrival.
   entry "export honest_type" -> fault
+  entry "export honest_type" -> recognize
   entry "export honest_type" -> classify
   entry "import honest_type" -> vocabulary
   entry "import honest_type" -> binding
