@@ -10,6 +10,23 @@ def probe__route_map() -> list[str]:
     """Arm on an intact route table and retain only complete normalized routes."""
     cases = [
         (
+            "referenced module route list beside unrelated recovery",
+            (
+                b'ROUTES = [{"method": "POST", "path": "/items/{id}"}]\n'
+                b'OTHER = [{"method": "GET", "path": "/unmounted"}]\n'
+                b'def route_table(): return [dict(entry) for entry in ROUTES]\n'
+                b'broken =\n'
+            ),
+            True,
+            {"armed": True, "patterns": {("POST", "/items/{}")}},
+        ),
+        (
+            "a route table parameter shadows the module literal",
+            b'ROUTES = [{"method": "POST", "path": "/items"}]\ndef route_table(ROUTES): return list(ROUTES)\n',
+            False,
+            {"armed": True, "patterns": set()},
+        ),
+        (
             "recovered root",
             b'def route_table():\n    return [{"method": "GET", "path": "/items/{id}"}]\nbroken =\n',
             True,

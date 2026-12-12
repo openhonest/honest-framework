@@ -513,6 +513,63 @@ def _dict_string(dict_node, key):
     return pick(value is not None and value.type == "string", lambda: value.text.decode("utf-8")[1:-1], lambda: None)
 
 
+def _returned_route_names(fn):
+    body = _field(fn, "body")
+    names = set()
+    returns = filter(lambda node: node.type == "return_statement" and not node.has_error, _own_body_nodes(body))
+    for statement in returns:
+        match statement.named_children:
+            case [expression]:
+                match expression.type:
+                    case "identifier":
+                        names.add(_text(expression))
+                    case "call":
+                        match _text(_field(expression, "function")), _field(expression, "arguments").named_children:
+                            case ("list" | "tuple"), [source]:
+                                names.update(pick(source.type == "identifier", lambda: {_text(source)}, set))
+                    case "list_comprehension":
+                        names.update(_copied_route_names(expression))
+    return names
+
+
+def _copied_route_names(expression):
+    match expression.named_children:
+        case [item, clause]:
+            match item.type, clause.type:
+                case "call", "for_in_clause":
+                    target = _field(clause, "left")
+                    source = _field(clause, "right")
+                    match _text(_field(item, "function")), _field(item, "arguments").named_children:
+                        case "dict", [argument]:
+                            matches = argument.type == "identifier" and _text(argument) == _text(target)
+                            return pick(matches and source.type == "identifier", lambda: {_text(source)}, set)
+    return set()
+
+
+def _static_route_rows(ctx, fn):
+    names = _returned_route_names(fn)
+    assignments = {}
+    for assignment in _module_level_assignments(ctx):
+        name = _text(_field(assignment, "left"))
+        for binding in choose(name in names, (name,), ()):
+            assignments.setdefault(binding, []).append(assignment)
+    local_assignments = filter(lambda node: node.type == "assignment", _own_body_nodes(_field(fn, "body")))
+    local_names = {_text(_field(assignment, "left")) for assignment in local_assignments}
+    params = _field(fn, "parameters")
+    local_names.update(
+        _text(node) for node in filter(lambda node: node.type == "identifier", walk(params))
+    )
+    rows = []
+    for name in names - local_names:
+        match read_or(assignments, name, []):
+            case [assignment]:
+                value = _field(assignment, "right")
+                match getattr(value, "type", None):
+                    case "list" | "tuple":
+                        rows.extend(filter(lambda node: node.type == "dictionary" and not node.has_error, value.named_children))
+    return rows
+
+
 # inherits: hd=python/honest-check/honest-check.hd::_route_map -> feature=specs/features/honest-check.feature::_route_map arms on an intact definition and keeps complete recovered routes -> test=python/honest-check/conformance/probe__route_map.py::probe__route_map
 # hd: _route_map
 def _route_map(code_contexts):
@@ -532,7 +589,7 @@ def _route_map(code_contexts):
         )
         for fn, _ in intact:
             armed = True
-            routes = filter(lambda n: n.type == "dictionary", walk(fn))
+            routes = list(filter(lambda n: n.type == "dictionary", walk(fn))) + _static_route_rows(ctx, fn)
             pairs = ((_dict_string(route, "method"), _dict_string(route, "path")) for route in routes)
             complete = filter(lambda pair: None not in pair, pairs)
             patterns.update((method, _normalize_path(path)) for method, path in complete)
