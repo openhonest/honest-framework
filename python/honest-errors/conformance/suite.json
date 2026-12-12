@@ -22,7 +22,7 @@
     { "id": "vocab-timing-kinds", "kind": "vocab", "vocab": "TIMING_KINDS",
       "expect_members": ["immediate", "scheduled"] },
     { "id": "vocab-fault-codes", "kind": "vocab", "vocab": "FAULT_CODES",
-      "expect_members": ["malformed_payload", "unknown_source", "unknown_preset"] },
+      "expect_members": ["malformed_payload", "unknown_source", "unknown_preset", "invalid_cadence"] },
 
     { "id": "exports-pure-surface", "kind": "exports",
       "expect_names": ["js_severity", "classify_js_payload", "classify_py_payload", "normalize",

@@ -25,9 +25,11 @@ A fault arm is a dict carrying a `code`; a success arm is the value itself. No o
 """
 
 import copy
+from types import MappingProxyType
 
 import honest_errors
 from probe_add_display import probe_add_display
+from probe_capture import probe_capture, probe_commit_cadence, probe_handle_failure
 from probe_release_due import probe_dispatch, probe_release_due
 from honest_errors import (
     NOTHING,
@@ -38,6 +40,7 @@ from honest_errors import (
     build_response,
     classify_js_payload,
     classify_py_payload,
+    dedup_key,
     expire_elapsed,
     js_severity,
     preset_acknowledge,
@@ -121,12 +124,89 @@ def law_resolve_passthrough_and_names():
     got = resolve_cadence(copy.deepcopy(cadence))
     if got != cadence:
         bad.append(f"resolve_cadence(Cadence) = {got!r}, expected it unchanged {cadence!r}")
+    timed = MappingProxyType({
+        "respond": None,
+        "display": {
+            "duration": {"kind": "period", "period": {"seconds": 30}},
+            "timing": {"kind": "scheduled", "scheduled": {"at": "2026-11-15T12:00:00Z"}},
+        },
+    })
+    if resolve_cadence(timed) is not timed:
+        bad.append("resolve_cadence should preserve the valid read-only declaration")
+    if resolve_cadence(preset_notify()) != preset_notify():
+        bad.append("resolve_cadence should preserve a full immediate Once declaration")
     for name in PRESET_NAMES:
         got = resolve_cadence(name)
         want = _PRESET_FN[name]()
         if got != want:
             bad.append(f"resolve_cadence({name!r}) = {got!r}, expected {want!r}")
     return bad
+
+
+def law_invalid_cadence_returns_fault():
+    """Reject open tags, mismatched union arms, and malformed declaration records."""
+    good = preset_notify()
+    display = good["display"]
+    cases = [
+        (None, "cadence"),
+        ([], "cadence"),
+        (42, "cadence"),
+        ({}, "respond"),
+        ({"respond": None}, "display"),
+        ({**good, "respond": []}, "respond"),
+        ({**good, "respond": {}}, "respond.mode"),
+        ({**good, "respond": {"mode": "__absent__"}}, "respond.mode"),
+        ({**good, "respond": {"mode": []}}, "respond.mode"),
+        ({**good, "display": []}, "display"),
+        ({**good, "display": {}}, "display.duration"),
+    ]
+    for duration in (
+        None, {}, {"kind": "other", "period": None}, {"kind": [], "period": None},
+        {"kind": "once"}, {"kind": "once", "period": {"seconds": 1}},
+        {"kind": "period", "period": None}, {"kind": "period", "period": {}},
+        {"kind": "period", "period": {"seconds": True}},
+        {"kind": "period", "period": {"seconds": "30"}},
+    ):
+        cases.append(({**good, "display": {**display, "duration": duration}}, "display.duration"))
+    for timing in (
+        None, {}, {"kind": "other", "scheduled": None}, {"kind": [], "scheduled": None},
+        {"kind": "immediate"}, {"kind": "immediate", "scheduled": {"at": "2026-11-15T12:00:00Z"}},
+        {"kind": "scheduled", "scheduled": None}, {"kind": "scheduled", "scheduled": {}},
+        {"kind": "scheduled", "scheduled": {"at": 42}},
+
+    ):
+        cases.append(({**good, "display": {**display, "timing": timing}}, "display.timing"))
+
+    cases.append((
+        {**good, "display": {**display, "timing": {"kind": "scheduled", "scheduled": {"at": "tomorrow"}}}},
+        "display.timing.scheduled.at",
+    ))
+    expected_shapes = {
+        "cadence": "a preset name or a cadence record",
+        "respond": "Absent or a response record",
+        "respond.mode": "one of ['acknowledged', 'returned']",
+        "display": "Absent or a display record",
+        "display.duration": "once with Absent period or period with integer seconds",
+        "display.timing": "immediate with Absent scheduled or scheduled with an ISO-8601 string at",
+        "display.timing.scheduled.at": "an ISO-8601 timestamp",
+    }
+    failures = []
+    for declaration, field in cases:
+        expected = expected_shapes[field]
+        if declaration == {}:
+            expected = "explicitly present, with a response record or Absent"
+        if declaration == {"respond": None}:
+            expected = "explicitly present, with a display record or Absent"
+        if declaration == {**good, "display": {}}:
+            expected = "an explicit duration record"
+        try:
+            result = resolve_cadence(declaration)
+        except (KeyError, TypeError, ValueError) as error:
+            failures.append(f"{declaration!r} raised {error!r}")
+            continue
+        if result != {"code": "invalid_cadence", "message": f"{field} must be {expected}"}:
+            failures.append(f"{declaration!r} should return invalid_cadence naming {field}, got {result!r}")
+    return failures
 
 
 def law_build_response_outcomes():
@@ -234,6 +314,46 @@ def law_once_display_not_added_twice():
     return []
 
 
+def law_advance_retires_legacy_immediate_once():
+    """Recover old Once markers without disturbing entries still carrying a display."""
+    report = _report()
+    key = dedup_key(report)
+    now = "2026-11-15T12:00:00Z"
+    legacy = {"key": key, "status": "showing", "until": None, "due": None}
+    dismiss = {"key": key, "report": None, "kind": "hide"}
+    show = {"key": key, "report": report, "kind": "show"}
+    failures = []
+    for marker in (legacy, {**legacy, "report": None}):
+        state = {"live": [marker]}
+        before = copy.deepcopy(state)
+        result = advance_cadence(state, report, preset_notify(), now)
+        expected = {"state": {"live": []}, "actions": [dismiss, show]}
+        if result != expected or state != before:
+            failures.append(f"legacy Once must dismiss before displaying again: {result!r}")
+        if advance_cadence(result["state"], report, preset_notify(), now)["actions"] != [show]:
+            failures.append("a retired marker must not dismiss again")
+    for active in (
+        {**legacy, "until": "2026-11-15T12:01:00Z"},
+        {**legacy, "due": "2026-11-15T11:00:00Z"},
+        {**legacy, "report": report},
+        {**legacy, "status": "pending", "due": "2026-11-15T12:01:00Z"},
+    ):
+        state = {"live": [active]}
+        result = advance_cadence(state, report, preset_notify(), now)
+        if result != {"state": state, "actions": []}:
+            failures.append(f"an active display must still suppress its key: {result!r}")
+    pending = {**legacy, "status": "pending", "due": now}
+    released = advance_cadence({"live": [pending]}, report, preset_notify(), now)
+    later = advance_cadence(released["state"], report, preset_notify(), now)
+    if released["actions"] != [{**show, "report": None}] or later != {"state": released["state"], "actions": []}:
+        failures.append(f"a released old schedule remains live across advances: {released!r}, {later!r}")
+    other_key = {**key, "line": key["line"] + 1}
+    result = advance_cadence({"live": [{**legacy, "key": other_key}]}, report, preset_silent(), now)
+    if result != {"state": {"live": []}, "actions": [{**dismiss, "key": other_key}]}:
+        failures.append(f"advance must also retire an unrelated marker without new display: {result!r}")
+    return failures
+
+
 def law_published_record_fields():
     """The public TypedDicts carry the fields callers use to build and consume records."""
     records = {
@@ -255,12 +375,16 @@ def law_published_record_fields():
         "DisplayAction": "key report kind",
         "AdvanceResult": "state actions",
         "CaptureResult": "report response actions",
+        "CaptureUpdate": "state result",
     }
-    return [
+    failures = [
         f"{name} omits fields: {sorted(set(fields.split()) - getattr(honest_errors, name).__required_keys__)}"
         for name, fields in records.items()
         if not set(fields.split()) <= getattr(honest_errors, name).__required_keys__
     ]
+    if "released_schedule" not in honest_errors.LiveDisplay.__optional_keys__:
+        failures.append("LiveDisplay must declare the optional legacy release marker")
+    return failures
 
 
 def law_public_exports():
@@ -323,14 +447,19 @@ _LAWS = [
     law_preset_cadences,
     law_preset_names_match_functions,
     law_resolve_passthrough_and_names,
+    law_invalid_cadence_returns_fault,
     law_build_response_outcomes,
     law_js_severity_marker,
     law_missing_key_is_malformed,
     law_advance_steps_do_not_mutate,
     law_once_display_not_added_twice,
+    law_advance_retires_legacy_immediate_once,
     probe_add_display,
     probe_release_due,
     probe_dispatch,
+    probe_capture,
+    probe_handle_failure,
+    probe_commit_cadence,
 ]
 
 

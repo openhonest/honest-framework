@@ -8,9 +8,7 @@ representation-dependent behaviour — the preset Cadences, resolve_cadence's pa
 build_response outcomes, and the cadence-state transitions, all of which carry honest-errors' own
 `Absent` encoding — is asserted in laws_he.py, in Python, against the module's real values.
 
-Scope. The fifteen pure functions. The door `capture`, the orchestrator `handle_failure`, and the
-two persistence functions `load_cadence_state` / `store_cadence_state` run through the persistence
-boundary and are PARKED until persistence is wired (bead: honest-errors cadence-state persistence).
+The capture controls exercise a caller-supplied atomic boundary and the returned faults.
 
 Faults travel by return as a bare `X | Fault` union, recognized by shape: a fault arm is a dict
 carrying a `code`, a success arm is the value itself. No ok/err envelope.

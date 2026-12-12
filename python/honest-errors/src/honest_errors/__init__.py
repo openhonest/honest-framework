@@ -1,17 +1,14 @@
-"""honest-errors — the error-cadence pure core (architecture v0.2, spec §2-§5).
+"""honest-errors — error normalization, cadence, and capture (architecture v0.2, spec §2–§6).
 
 A failure becomes one canonical ExceptionReport, the caller declares as data how it is handled, and
-honest-errors computes the next cadence state and the display actions due now. This file holds only
-the fifteen pure functions, the ten bounded vocabularies, the NOTHING absence sentinel, and the IR
-record shapes. The door `capture`, the orchestrator `handle_failure`, and the two persistence
-functions `load_cadence_state` / `store_cadence_state` run through the honest-persist boundary and
-are parked until persistence is wired (bead: honest-errors cadence-state persistence).
+honest-errors computes the next cadence state and display actions. A capture uses the caller's
+explicit atomic cadence-state boundary to apply the transition and return the committed result.
 
-No clock and no environment are read here: `environment`, `timestamp` and `now` are arguments. No
-function raises; a failure returns as a bare Fault — a dict carrying a `code` — recognized by shape.
+No clock and no environment are read here: `environment`, `timestamp` and `now` are arguments. Expected failures
+return as a bare Fault — a dict carrying a `code` — recognized by shape.
 
 If-free by construction. A branch is a key computed and a thunk looked up in a closed table (P01),
-so this file carries no `if` statement, no conditional expression, no comprehension `if`-clause, no
+so the cadence steps carry no `if` statement, no conditional expression, no comprehension `if`-clause, no
 isinstance recognizer, and no variable-key table subscript. `pick` is the lazy two-row dispatch and
 `read_or` is the open-key read guarded by its no-match row (P16), mirroring honest-check's own
 _util.py. A domain module is the first to carry these locally; that is sanctioned.
@@ -25,7 +22,10 @@ identity and equality, which the conformance laws rely on.
 """
 
 from datetime import datetime, timedelta
-from typing import Any, TypedDict
+from collections.abc import Callable
+from typing import Any, NotRequired, TypedDict
+
+from honest_type import execute_chain, is_fault
 
 # ---------------------------------------------------------------------------
 # If-free control primitives (P01, P16). A branch is a bool key into a closed
@@ -69,12 +69,11 @@ ACTION_KINDS = frozenset({"show", "hide", "send"})
 DISPLAY_STATUSES = frozenset({"showing", "pending"})
 DURATION_KINDS = frozenset({"once", "period"})
 TIMING_KINDS = frozenset({"immediate", "scheduled"})
-FAULT_CODES = frozenset({"malformed_payload", "unknown_source", "unknown_preset"})
+FAULT_CODES = frozenset({"malformed_payload", "unknown_source", "unknown_preset", "invalid_cadence"})
 
 # ---------------------------------------------------------------------------
-# The IR records (§2, §4, §5, §7). All TypedDict, no classes. Optional arms are
-# typed `Any` because their absent value is the NOTHING sentinel, which is `None`,
-# the framework's idiomatic null (honest-type-architecture.md §5.6).
+# The IR records (§2, §4, §5, §7). An absent arm carries None, the framework's
+# idiomatic null (honest-type-architecture.md §5.6).
 # ---------------------------------------------------------------------------
 
 
@@ -128,7 +127,7 @@ class Period(TypedDict):
 
 class Duration(TypedDict):
     kind: str
-    period: Any
+    period: Period | None
 
 
 class Scheduled(TypedDict):
@@ -137,7 +136,7 @@ class Scheduled(TypedDict):
 
 class Timing(TypedDict):
     kind: str
-    scheduled: Any
+    scheduled: Scheduled | None
 
 
 class DisplaySpec(TypedDict):
@@ -146,8 +145,8 @@ class DisplaySpec(TypedDict):
 
 
 class Cadence(TypedDict):
-    respond: Any
-    display: Any
+    respond: ResponseSpec | None
+    display: DisplaySpec | None
 
 
 class Acknowledgement(TypedDict):
@@ -165,6 +164,7 @@ class LiveDisplay(TypedDict):
     status: str
     until: Any
     due: Any
+    released_schedule: NotRequired[bool]
 
 
 class CadenceState(TypedDict):
@@ -184,8 +184,17 @@ class AdvanceResult(TypedDict):
 
 class CaptureResult(TypedDict):
     report: ExceptionReport
-    response: Any
-    actions: list
+    response: ExceptionReport | Acknowledgement | None
+    actions: list[DisplayAction]
+
+
+class CaptureUpdate(TypedDict):
+    state: CadenceState
+    result: CaptureResult
+
+
+CadenceTransition = Callable[[CadenceState], CaptureUpdate]
+CadenceBoundary = Callable[[CadenceTransition], CaptureUpdate | Fault]
 
 
 # ---------------------------------------------------------------------------
@@ -319,24 +328,77 @@ presets = {
 }
 
 
-def resolve_cadence(arg):
-    """Resolve what the caller passed into a full Cadence (§4.1). A full Cadence (a mapping) passes
-    through unchanged; a PresetName (a string) resolves through the presets table. The record-vs-name
-    discrimination is a recognizer on the argument — whether it answers to `keys`, a mapping does and
-    a name does not — not an isinstance and not an if. A name the presets table does not carry is the
-    no-match row, returning a bare Fault with code 'unknown_preset' naming the presets it accepts."""
+def resolve_cadence(arg: object) -> Cadence | Fault:
+    """Resolve a preset name or admit a complete cadence declaration at the input seam."""
 
-    def resolve_name():
-        def unknown_preset():
-            accepted = sorted(presets)
-            return {"code": "unknown_preset",
-                    "message": f"preset name {arg!r} matched no preset; accepted presets are {accepted}"}
+    def invalid(field, expected):
+        return {"code": "invalid_cadence", "message": f"{field} must be {expected}"}
 
-        constructor = read_or(presets, arg, lambda: unknown_preset)
-        return constructor()
+    def validate_display(display):
+        match display:
+            case None:
+                return arg
+            case {"duration": duration}:
+                pass
+            case {}:
+                return invalid("display.duration", "an explicit duration record")
+            case _:
+                return invalid("display", "Absent or a display record")
 
-    return pick(hasattr(arg, "keys"), lambda: arg, resolve_name)
+        expected_duration = "once with Absent period or period with integer seconds"
+        match duration:
+            case {"kind": "once", "period": None}:
+                pass
+            case {"kind": "period", "period": {"seconds": bool()}}:
+                return invalid("display.duration", expected_duration)
+            case {"kind": "period", "period": {"seconds": int()}}:
+                pass
+            case _:
+                return invalid("display.duration", expected_duration)
 
+        match display:
+            case {"timing": {"kind": "immediate", "scheduled": None}}:
+                return arg
+            case {"timing": {"kind": "scheduled", "scheduled": {"at": str() as at}}}:
+                try:  # honest: ignore HC-P002: validate the submitted timestamp at declaration admission
+                    datetime.fromisoformat(at)
+                except ValueError:
+                    return invalid("display.timing.scheduled.at", "an ISO-8601 timestamp")
+                return arg
+            case _:
+                return invalid("display.timing", "immediate with Absent scheduled or scheduled with an ISO-8601 string at")
+
+    def invalid_mode():
+        return invalid("respond.mode", f"one of {sorted(RESPONSE_MODES)}")
+
+    def unknown_preset():
+        accepted = sorted(presets)
+        return {"code": "unknown_preset",
+                "message": f"preset name {arg!r} matched no preset; accepted presets are {accepted}"}
+
+    match arg:
+        case str():
+            return read_or(presets, arg, lambda: unknown_preset)()
+        case {"respond": None, "display": display}:
+            return validate_display(display)
+        case {"respond": response, "display": display}:
+            match response:
+                case {"mode": str() as mode}:
+                    return pick(
+                        mode in RESPONSE_MODES,
+                        lambda: validate_display(display),
+                        lambda: invalid_mode(),
+                    )
+                case {}:
+                    return invalid_mode()
+                case _:
+                    return invalid("respond", "Absent or a response record")
+        case {"respond": _}:
+            return invalid("display", "explicitly present, with a display record or Absent")
+        case {}:
+            return invalid("respond", "explicitly present, with a response record or Absent")
+        case _:
+            return invalid("cadence", "a preset name or a cadence record")
 
 # ---------------------------------------------------------------------------
 # The response (§4, §6).
@@ -394,8 +456,16 @@ def release_due(state, now):
         at = display["due"]
         return display["status"] == "pending" and at is not NOTHING and at <= now
 
+    def showing(display):
+        entry = {**display, "status": "showing", "due": NOTHING}
+        return pick(
+            read_or(display, "report", lambda: NOTHING) is NOTHING,
+            lambda: {**entry, "released_schedule": True},
+            lambda: entry,
+        )
+
     def flip(display):
-        return pick(due(display), lambda: {**display, "status": "showing", "due": NOTHING}, lambda: dict(display))
+        return pick(due(display), lambda: showing(display), lambda: dict(display))
 
     live = state["live"]
     new_live = list(map(flip, live))
@@ -458,16 +528,89 @@ def add_display(state, report, cadence, now):
 
 def advance_cadence(state, report, cadence, now):
     """Compute the next cadence state and the actions due now (§5): thread the state through
-    expire_elapsed, release_due and add_display, collecting their DisplayActions, and return one
-    AdvanceResult. Never mutates its argument; the orchestrator (not this function) writes the
+    expiry, legacy Once dismissal, release and addition, collecting their DisplayActions, and return
+    one AdvanceResult. Never mutates its argument; the orchestrator (not this function) writes the
     returned state, so the state has a single mutator. now is an argument."""
+    def legacy_once(entry):
+        return (
+            entry["status"] == "showing"
+            and entry["until"] is NOTHING
+            and entry["due"] is NOTHING
+            and read_or(entry, "report", lambda: NOTHING) is NOTHING
+            and not read_or(entry, "released_schedule", lambda: False)
+        )
+
     expired = expire_elapsed(state, now)
-    released = release_due(expired["state"], now)
+    live = expired["state"]["live"]
+    retained = {"live": list(filter(lambda entry: not legacy_once(entry), live))}
+    dismissed = [
+        {"key": entry["key"], "report": NOTHING, "kind": "hide"}
+        for entry in filter(legacy_once, live)
+    ]
+    released = release_due(retained, now)
     added = add_display(released["state"], report, cadence, now)
     return {
         "state": added["state"],
-        "actions": [*expired["actions"], *released["actions"], *added["actions"]],
+        "actions": [*expired["actions"], *dismissed, *released["actions"], *added["actions"]],
     }
+
+
+# inherits: hd=python/honest-errors/honest-errors.hd::handle_failure -> feature=python/honest-errors/features/honest-errors.feature::handle_failure stops before storage on invalid input and forwards a storage Fault -> test=python/honest-errors/conformance/probe_capture.py::probe_handle_failure
+def handle_failure(
+    source: str,
+    payload: JSErrorPayload | PythonExceptionPayload,
+    environment: str,
+    timestamp: str,
+    cadence: object,
+    now: str,
+    update_state: CadenceBoundary,
+) -> CaptureResult | Fault:
+    def resolve(_manifest):
+        resolved = resolve_cadence(cadence)
+        match resolved:
+            case {"respond": _, "display": _}:
+                return {"cadence": resolved}
+            case _:
+                return resolved
+
+    def classify(manifest):
+        report = normalize(source, payload, environment, timestamp)
+        return pick(is_fault(report), lambda: report, lambda: {**manifest, "report": report})
+
+    def commit(manifest):
+        resolved = manifest["cadence"]
+        report = manifest["report"]
+        response = build_response(report, resolved)
+
+        def transition(state: CadenceState) -> CaptureUpdate:
+            advanced = advance_cadence(state, report, resolved, now)
+            return {
+                "state": advanced["state"],
+                "result": {"report": report, "response": response, "actions": advanced["actions"]},
+            }
+
+        committed = commit_cadence(update_state, transition)
+        return pick(is_fault(committed), lambda: committed, lambda: committed["result"])
+
+    return execute_chain((resolve, classify, commit), {})
+
+
+# inherits: hd=python/honest-errors/honest-errors.hd::commit_cadence -> feature=python/honest-errors/features/honest-errors.feature::commit_cadence invokes the supplied atomic boundary once -> test=python/honest-errors/conformance/probe_capture.py::probe_commit_cadence
+def commit_cadence(update_state: CadenceBoundary, transition: CadenceTransition) -> CaptureUpdate | Fault:
+    return update_state(transition)
+
+
+# inherits: hd=python/honest-errors/honest-errors.hd::capture -> feature=python/honest-errors/features/honest-errors.feature::capture returns a committed report, response and due actions -> test=python/honest-errors/conformance/probe_capture.py::probe_capture
+def capture(
+    source: str,
+    payload: JSErrorPayload | PythonExceptionPayload,
+    environment: str,
+    timestamp: str,
+    cadence: object,
+    now: str,
+    update_state: CadenceBoundary,
+) -> CaptureResult | Fault:
+    return handle_failure(source, payload, environment, timestamp, cadence, now, update_state)
 
 
 __all__ = [
@@ -481,5 +624,6 @@ __all__ = [
     "preset_silent", "preset_acknowledge", "preset_report_back", "preset_notify",
     "resolve_cadence", "build_response", "dedup_key",
     "expire_elapsed", "release_due", "add_display", "advance_cadence",
+    "capture", "handle_failure", "CaptureUpdate", "CadenceTransition", "CadenceBoundary",
     "normalize_by_source", "presets",
 ]

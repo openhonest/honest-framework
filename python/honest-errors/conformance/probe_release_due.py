@@ -25,7 +25,13 @@ def probe_release_due():
     undated = _entry(5, "pending", NOTHING)
     state = {"live": [overdue, legacy, exact, future, undated]}
     before = deepcopy(state)
-    expected_live = [_entry(1, "showing", NOTHING), legacy, _entry(3, "showing", NOTHING), future, undated]
+    expected_live = [
+        {**_entry(1, "showing", NOTHING), "released_schedule": True},
+        legacy,
+        {**_entry(3, "showing", NOTHING), "released_schedule": True},
+        future,
+        undated,
+    ]
     expected_actions = [{"key": entry["key"], "report": NOTHING, "kind": "show"} for entry in (overdue, exact)]
     first = release_due(state, _NOW)
     again = release_due(first["state"], _NOW)

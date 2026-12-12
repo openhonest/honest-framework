@@ -159,10 +159,10 @@ PRESETS = {
     notify:      { respond: {acknowledged}, display: {Once, Immediate} },
 }
 
-resolve_cadence(arg: Cadence | PresetName) -> Cadence | Fault
+resolve_cadence(arg: unknown) -> Cadence | Fault
 ```
 
-A preset is a named `Cadence`, and each preset falls into the actions §4 lists. `PRESETS` is a dispatch table from a preset name to its `Cadence`, so adding or changing a preset is editing the table, never control flow, and `PRESET_NAMES` is the closed set of names the sugar accepts. `resolve_cadence` takes what the caller passed: a full `Cadence` passes through unchanged, and a `PresetName` resolves to its `Cadence` by table lookup. A name the table does not carry returns a `Fault(code="unknown_preset", ...)`, whose message names the presets it accepts. The discrimination between a record and a name is a recognizer on the argument, not an `if`. The caller chooses the preset; honest-errors does not pick one from the environment or any other hidden input.
+A preset is a named `Cadence`, and each preset falls into the actions §4 lists. `PRESETS` is a dispatch table from a preset name to its `Cadence`, so adding or changing a preset is editing the table, never control flow, and `PRESET_NAMES` is the closed set of names the sugar accepts. `resolve_cadence` takes what the caller passed: a full `Cadence` passes through unchanged, and a `PresetName` resolves to its `Cadence` by table lookup. A name the table does not carry returns a `Fault(code="unknown_preset", ...)`, whose message names the presets it accepts. A declaration with missing fields, unknown action tags, or a value that does not match its declared arm returns an `invalid_cadence` Fault naming the field and expected shape. The input recognizer distinguishes a name, a valid declaration, and an invalid declaration before the typed cadence steps run. The caller chooses the preset; honest-errors does not pick one from the environment or any other hidden input.
 
 ---
 
@@ -187,9 +187,9 @@ advance_cadence(state, report, cadence, now) -> (CadenceState', list<DisplayActi
 
 `advance_cadence` and the pure functions it composes return a new state and never mutate the argument. They expire the entries whose `until` has reached `now` (`until <= now`), release the `Pending` entries whose `due` has reached `now` (`due <= now`), and add the new report's entry per the declaration. The orchestrator takes their returned `CadenceState'`, writes it as the module's one owned, persisted state, and returns the `DisplayAction` list for honest-alerts. One function applies the change, so a reader sees the single place the cadence state moves (the single-mutator law, read from the orchestrator's side: `honest-state-architecture.md` §1.2).
 
-A pending entry releases once, at or after its due time. Release changes its status to Showing and clears its pending due time. Showing entries, including older records that still carry a due value, emit no further release action.
+A pending entry releases once, at or after its due time. Release changes its status to Showing and clears its pending due time. A release of a legacy entry without its report records `released_schedule: true` so it remains distinguishable from an old immediate Once marker. Showing entries, including older records that still carry a due value, emit no further release action.
 
-An immediate Once display emits one show action for the current capture and creates no live entry. A genuinely live entry with the same key still suppresses the new display. With no live entry to suppress it, a later capture of the same failure may emit its own show action.
+An immediate Once display emits one show action for the current capture and creates no live entry. A genuinely live entry with the same key still suppresses the new display. With no live entry to suppress it, a later capture of the same failure may emit its own show action. Old versions persisted an immediate Once marker as Showing with Absent until, due, and report and no scheduled-release marker. Advance removes that marker and emits a hide with its key and Absent report before releasing or adding displays. A Showing entry carrying a deadline, a legacy due time, or an original report is still eligible to suppress the key.
 
 The current state is loaded at the start of a capture. On first use, when nothing is persisted yet, the load yields an empty state (`{ live: [] }`) rather than a fault, so the first failure is handled against a clean slate.
 
@@ -209,13 +209,13 @@ A `DisplayAction` is a decision, not a delivery: honest-errors says what is due,
 A failure enters through honest-errors' `capture` boundary and leaves as one `CaptureResult`. The host catches the failure and calls the door; honest-errors runs the whole cadence and returns the result; the consumers read it.
 
 ```
-capture(source, payload, environment, timestamp, cadence, now) -> CaptureResult | Fault
+capture(source, payload, environment, timestamp, cadence, now, update_state) -> CaptureResult | Fault
 # CaptureResult { report, response, actions }
 ```
 
-The shipped package provides the pure normalization and cadence functions. The host-facing capture chain, Type executor integration and durable cadence state described here are planned.
+The host supplies `update_state`, an atomic boundary. It takes a pure transition from `CadenceState` to `{ state, result }`, runs it against the current state (an empty state on first use), and commits the next state before returning that update. If it cannot commit, it returns its own Fault and leaves the state unchanged. Capture returns that Fault unchanged and publishes a result only after commit. The module opens no store itself.
 
-`capture` forwards the raw payload to the `handle_failure` orchestrator. `handle_failure` resolves the preset (`resolve_cadence`), then composes the steps — normalize the payload for its `source`, build the caller's `response` from the `respond` spec, and `advance_cadence` to move the owned cadence state and collect the `actions` due now — as a chain the honest-type §12 executor runs. The executor recognizes a link's returned `Fault` (the error branch of its decision table) and short-circuits on it, so `handle_failure` writes no guard clause: a malformed payload (`malformed_payload`), a `source` that matches no normalizer (`unknown_source`), or an unknown preset (`unknown_preset`) stops the chain and is returned as the `Fault`. On success the chain returns the `CaptureResult`. honest-errors never raises; the host decides what to do with a returned `Fault`.
+`capture` forwards the raw payload to the `handle_failure` orchestrator. `handle_failure` resolves the preset (`resolve_cadence`), then composes the steps — normalize the payload for its `source`, build the caller's `response` from the `respond` spec, and `advance_cadence` to move the owned cadence state and collect the `actions` due now — as a chain the honest-type §12 executor runs. The executor recognizes a link's returned `Fault` (the error branch of its decision table) and short-circuits on it, so `handle_failure` writes no guard clause: a malformed payload (`malformed_payload`), a `source` that matches no normalizer (`unknown_source`), an unknown preset (`unknown_preset`), or an invalid declaration (`invalid_cadence`) stops the chain before the state boundary and is returned as the `Fault`. On success the chain returns the `CaptureResult`. honest-errors never raises; the host decides what to do with a returned `Fault`.
 
 ```
 response: the normalized report when respond.mode is returned,
@@ -232,7 +232,7 @@ The caller reads `response` synchronously. honest-observe reads `result.report`.
 A spoke's honest-errors is conformant iff:
 
 1. **One report shape.** Both normalizers produce the `ExceptionReport` of §2 with identical field decomposition.
-2. **Faults as data, by return.** Every function that can fail returns its success value or a `Fault` as a union carried by the return value, never a raised exception and never wrapped in an envelope; the `Fault` is the error branch of the function's decision table, recognized by its own shape, and a `Fault` is a record carrying at least a `code` and a `message`. `classify_js_payload` / `classify_py_payload` return `ExceptionReport | Fault` (a `malformed_payload` fault); `resolve_cadence` returns `Cadence | Fault` (an `unknown_preset` fault); `capture` / `handle_failure` return `CaptureResult | Fault` (a `malformed_payload`, `unknown_source`, or `unknown_preset` fault).
+2. **Faults as data, by return.** Every function that can fail returns its success value or a `Fault` as a union carried by the return value, never a raised exception and never wrapped in an envelope; the `Fault` is the error branch of the function's decision table, recognized by its own shape, and a `Fault` is a record carrying at least a `code` and a `message`. `classify_js_payload` / `classify_py_payload` return `ExceptionReport | Fault` (a `malformed_payload` fault); `resolve_cadence` returns `Cadence | Fault` (an `unknown_preset` or `invalid_cadence` fault); `capture` / `handle_failure` return `CaptureResult | Fault` (a `malformed_payload`, `unknown_source`, `unknown_preset`, `invalid_cadence`, or state boundary Fault).
 3. **No hidden I/O.** No policy function reads the environment, the clock, or any external source; `environment`, `timestamp`, and `now` are arguments.
 4. **The caller declares the cadence.** The handling of a failure is the `Cadence` the caller passes, a chain of typed action parameters, each present with a typed value or explicitly `Absent`. honest-errors does not derive it from hidden state.
 5. **Bounded vocabularies and bounded unions.** `SEVERITIES`, `ENVIRONMENTS`, `RESPONSE_MODES` are closed frozensets matching this spec; `Duration`, `Timing`, `DisplayStatus`, and `ActionKind` are bounded unions.

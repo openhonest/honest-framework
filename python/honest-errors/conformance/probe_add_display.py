@@ -85,8 +85,14 @@ def probe_add_display():
             failures.append(f'{case["name"]}: got {result!r}, expected {case["expect"]!r}')
         if case["name"] == "scheduled display":
             released = release_due(result["state"], _DUE)
-            if released["actions"] != [{"key": _KEY, "report": _REPORT, "kind": "show"}]:
-                failures.append(f"Deferred show lost its original report: {released!r}")
+            expected_release = {
+                "state": {"live": [
+                    {"key": _KEY, "status": "showing", "until": NOTHING, "due": NOTHING, "report": _REPORT},
+                ]},
+                "actions": [{"key": _KEY, "report": _REPORT, "kind": "show"}],
+            }
+            if released != expected_release:
+                failures.append(f"Deferred show must retain its report without a legacy release marker: {released!r}")
         if case["name"] == "immediate period display":
             expired = expire_elapsed(result["state"], "2026-11-15T12:00:30Z")
             if expired != {"state": {"live": []}, "actions": [{"key": _KEY, "report": _REPORT, "kind": "hide"}]}:
