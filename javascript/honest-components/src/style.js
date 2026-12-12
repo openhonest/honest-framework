@@ -153,12 +153,17 @@ export function tokenContractViolations(manifest, cssText) {
 
 // Merge every installed component's token contract into one key->description map (§6.4). Because every
 // token is block-namespaced, two components declaring the same key is a namespace violation, not two
-// values to reconcile: the merge fails loudly, naming both owners, rather than silently picking a winner
-// whose effect would depend on load order. Pure over the manifest list; throws on a duplicate key.
+// values to reconcile. The merge rejects duplicate blocks even when they declare no tokens, and
+// names both owners of a duplicate token.
 export function mergeTokenContracts(manifests) {
   const merged = {};
   const owner = {};
+  const blocks = new Set();
   for (const manifest of manifests) {
+    for (const duplicate of [manifest.block].filter((block) => blocks.has(block))) {
+      throw new Error(`BEM block ${duplicate} is already registered`);
+    }
+    blocks.add(manifest.block);
     for (const token of Object.keys(manifest.tokens)) {
       const merge = {
         true: () => { throw new Error(`token ${token} is declared by both ${owner[token]} and ${manifest.block}; every token must be unique across components`); },

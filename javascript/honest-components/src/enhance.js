@@ -48,8 +48,12 @@ export function scan(root, bus, selector, events, handle) {
   for (const el of [...matchingRoot, ...root.querySelectorAll(selector)]) {
     for (const pending of [el].filter((element) =>
       element.closest(boundary) === owner && element.getAttribute("hc-enhanced") === null)) {
+      const unsubscribe = enhance(pending, bus, events, handle);
       pending.setAttribute("hc-enhanced", "");
-      unsubscribes.push(enhance(pending, bus, events, handle));
+      unsubscribes.push(() => {
+        unsubscribe();
+        pending.removeAttribute("hc-enhanced");
+      });
     }
   }
   return unsubscribes;

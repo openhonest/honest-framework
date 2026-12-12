@@ -77,6 +77,14 @@ test("mergeTokenContracts fails loudly, naming both owners, when two components 
   assert.throws(() => mergeTokenContracts(manifests), /--shared-x is declared by both button and switch/);
 });
 
+test("mergeTokenContracts rejects a repeated block even without owned tokens", () => {
+  assert.throws(() => mergeTokenContracts([
+    { block: "card", tokens: {} },
+    { block: "button", tokens: {} },
+    { block: "card", tokens: {} },
+  ]), /BEM block card is already registered/);
+});
+
 test("Page's canonical set matches the real stylesheet and validates an organism's declared uses", () => {
   const tokens = JSON.parse(readFileSync(new URL("../src/page-tokens.json", import.meta.url), "utf8"));
   const css = readFileSync(new URL("fixtures/page-theme.css", import.meta.url), "utf8");

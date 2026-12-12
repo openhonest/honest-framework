@@ -13,6 +13,7 @@ const el = (attrs = {}) => {
     closest: () => null,
     getAttribute: (name) => (name in store ? store[name] : null),
     setAttribute: (name, v) => { store[name] = String(v); },
+    removeAttribute: (name) => { delete store[name]; },
     _store: store,
   };
 };
@@ -95,6 +96,14 @@ test("scan enhances each unenhanced element matching the selector, marks it, and
 
   bus.fire(fresh, { type: "click", preventDefault: () => {} });
   assert.equal(fresh.getAttribute("aria-checked"), "true"); // the fresh element is live
+
+  unsubscribes[0]();
+  assert.equal(fresh.getAttribute("hc-enhanced"), null);
+  bus.fire(fresh, { type: "click", preventDefault: () => {} });
+  assert.equal(fresh.getAttribute("aria-checked"), "true");
+  assert.equal(scan(root, bus, "[hc-sample]", EVENTS, handle).length, 1);
+  bus.fire(fresh, { type: "click", preventDefault: () => {} });
+  assert.equal(fresh.getAttribute("aria-checked"), "false");
 });
 
 test("scan respects nearest ownership identity and includes a matching subtree root", () => {
