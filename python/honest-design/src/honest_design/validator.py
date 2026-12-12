@@ -819,7 +819,7 @@ _CHECKS = (
 )
 
 
-def validate(module):
+def check_module(module):
     """Validate a module's IR; return the list of faults (empty means valid).
 
     This is a boundary and the caller supplies the IR, so the shape is checked here once. A
@@ -830,3 +830,7 @@ def validate(module):
         case True:
             return [fault("not_a_module", "validate takes one module's IR; this is a document. Pass each of its 'modules' in turn.", "client", {})]
     return [f for check in _CHECKS for f in check(module)] + ordered_path_faults(module, _record_fields(module))
+
+
+def validate(module):
+    return check_module(module)

@@ -34,10 +34,14 @@ def _edges(module) -> list[ir.Edge]:
     ]
 
 
-def render(module) -> ir.Diagram:
+def draw_module(module) -> ir.Diagram:
     """Render a module's IR into the 4-column diagram (data)."""
     return {
         "module": module["name"],
         "columns": [_column(module, index) for index in (1, 2, 3, 4)],
         "edges": _edges(module),
     }
+
+
+def render(module) -> ir.Diagram:
+    return draw_module(module)

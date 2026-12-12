@@ -407,7 +407,7 @@ def _document(groups) -> ir.Document:
     }
 
 
-def read_hd(source):
+def read_declaration(source):
     """Read `.hd` source text into a Document IR, or a fault if the source is malformed.
 
     This is a boundary: the source arrives from outside and its type is not something the
@@ -429,3 +429,7 @@ def read_hd(source):
         kind, read_child = _TOP[child.type]
         groups[kind].append(read_child(child, source))
     return ok(_document(groups))
+
+
+def read_hd(source):
+    return read_declaration(source)
