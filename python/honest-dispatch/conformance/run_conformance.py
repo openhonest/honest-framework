@@ -252,7 +252,37 @@ def test_verifier():
     assert dispatch_honesty({}, {})["registration_fault"]["code"] == "invalid_adapter"
 
 
+def test_callback_order():
+    calls = []
+
+    def recognize_recipient(recipient):
+        calls.append(("recipient", recipient))
+        return True
+
+    def check_payload(payload):
+        calls.append(("payload", payload))
+        return True
+
+    def send(item):
+        calls.append(("send", item["delivery_id"]))
+        return receipt(item)
+
+    item = packet()
+    channels = registry(
+        recipient_recognizer={"kind": "predicate", "fn": recognize_recipient},
+        payload_contract=check_payload,
+        send=send,
+    )
+    assert deliver(channels, item) == receipt(item)
+    assert calls == [
+        ("recipient", item["recipient"]),
+        ("payload", item["payload"]),
+        ("send", item["delivery_id"]),
+    ]
+
+
 if __name__ == "__main__":
-    for check in (test_registry, test_delivery, test_plan, test_verifier, test_fault_contract, test_verifier_rejects_incidental_success):
+    for check in (test_registry, test_delivery, test_plan, test_verifier, test_fault_contract,
+                  test_verifier_rejects_incidental_success, test_callback_order):
         check()
         print(f"{check.__name__}: passed")

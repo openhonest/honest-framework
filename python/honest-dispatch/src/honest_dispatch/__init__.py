@@ -84,114 +84,144 @@ def invoke_adapter(callback, args):
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::dispatch_packet -> feature=specs/features/honest-dispatch.feature::dispatch_packet applies the ordered delivery checks -> test=python/honest-dispatch/conformance/run_conformance.py::test_delivery
 # hd: dispatch_packet
 def dispatch_packet(registry, packet):
-    match packet_is_valid(packet):
-        case False:
-            return dispatch_fault("invalid_packet", "invalid_packet", "Malformed delivery packet.", {})
-    channel = packet["channel"]
-    detail = {"channel": channel, "delivery_id": packet["delivery_id"]}
-    adapter = registered_channel(registry, channel)
-    match adapter:
-        case None:
-            return dispatch_fault(
-                "unknown_channel", "unknown_channel", "No adapter is registered for the channel.",
-                {**detail, "registered_channels": registered_channels(registry)},
-            )
-    match invoke_adapter(recognize, (packet["recipient"], adapter["recipient_recognizer"])):
-        case True, error:
-            return dispatch_fault("adapter_error", "adapter_exception", error, detail)
-        case False, False:
-            return dispatch_fault("invalid_recipient", "invalid_recipient", "Recipient was refused.", detail)
-        case False, True:
-            pass
-        case _:
-            return dispatch_fault(
-                "adapter_error", "adapter_contract_violation", "Recognizer must answer a boolean.", detail
-            )
-    match invoke_adapter(adapter["payload_contract"], (packet["payload"],)):
-        case True, error:
-            return dispatch_fault("adapter_error", "adapter_exception", error, detail)
-        case False, False:
-            return dispatch_fault("invalid_payload", "invalid_payload", "Payload was refused.", detail)
-        case False, True:
-            pass
-        case _:
-            return dispatch_fault(
-                "adapter_error", "adapter_contract_violation", "Payload contract must answer a boolean.", detail
-            )
-    raised, outbound = invoke_adapter(deepcopy, (packet,))
-    match raised:
-        case True:
-            return dispatch_fault("invalid_packet", "invalid_packet", "Delivery packet cannot be copied.", detail)
-    raised, outcome = invoke_adapter(adapter["send"], (outbound,))
-    match outbound == packet:
-        case False:
-            return dispatch_fault(
-                "adapter_error", "adapter_contract_violation", "Transport modified the delivery packet.", detail
-            )
-    match raised:
-        case True:
-            return dispatch_fault("adapter_error", "adapter_exception", outcome, detail)
-        case _:
-            return checked_outcome(packet, outcome)
+    # inherits: feature=python/honest-dispatch/features/honest-dispatch.feature::dispatch_packet orders adapter checks before transport -> test=python/honest-dispatch/conformance/run_conformance.py::test_callback_order
+    def _packet_steps(registry, packet):
+        match packet_is_valid(packet):
+            case False:
+                return dispatch_fault("invalid_packet", "invalid_packet", "Malformed delivery packet.", {})
+        channel = packet["channel"]
+        detail = {"channel": channel, "delivery_id": packet["delivery_id"]}
+        adapter = registered_channel(registry, channel)
+        match adapter:
+            case None:
+                return dispatch_fault(
+                    "unknown_channel", "unknown_channel", "No adapter is registered for the channel.",
+                    {**detail, "registered_channels": registered_channels(registry)},
+                )
+        match (yield recognize, (packet["recipient"], adapter["recipient_recognizer"])):
+            case True, error:
+                return dispatch_fault("adapter_error", "adapter_exception", error, detail)
+            case False, False:
+                return dispatch_fault("invalid_recipient", "invalid_recipient", "Recipient was refused.", detail)
+            case False, True:
+                pass
+            case _:
+                return dispatch_fault(
+                    "adapter_error", "adapter_contract_violation", "Recognizer must answer a boolean.", detail
+                )
+        match (yield adapter["payload_contract"], (packet["payload"],)):
+            case True, error:
+                return dispatch_fault("adapter_error", "adapter_exception", error, detail)
+            case False, False:
+                return dispatch_fault("invalid_payload", "invalid_payload", "Payload was refused.", detail)
+            case False, True:
+                pass
+            case _:
+                return dispatch_fault(
+                    "adapter_error", "adapter_contract_violation", "Payload contract must answer a boolean.", detail
+                )
+        raised, outbound = yield deepcopy, (packet,)
+        match raised:
+            case True:
+                return dispatch_fault("invalid_packet", "invalid_packet", "Delivery packet cannot be copied.", detail)
+        raised, outcome = yield adapter["send"], (outbound,)
+        match outbound == packet:
+            case False:
+                return dispatch_fault(
+                    "adapter_error", "adapter_contract_violation", "Transport modified the delivery packet.", detail
+                )
+        match raised:
+            case True:
+                return dispatch_fault("adapter_error", "adapter_exception", outcome, detail)
+            case _:
+                return checked_outcome(packet, outcome)
+
+    return _packet_steps(registry, packet)
 
 
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::deliver -> feature=specs/features/honest-dispatch.feature::deliver hands a single packet to delivery -> test=python/honest-dispatch/conformance/run_conformance.py::test_delivery
 # hd: deliver
 def deliver(registry, packet):
-    return dispatch_packet(registry, packet)
+    return _run_dispatch(dispatch_packet(registry, packet))
 
 
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::execute_plan -> feature=specs/features/honest-dispatch.feature::execute_plan collects all independent outcomes -> test=python/honest-dispatch/conformance/run_conformance.py::test_plan
 # hd: execute_plan
 def execute_plan(registry, packets):
-    match packets:
-        case str() | bytes() | bytearray():
-            return dispatch_fault("invalid_packet", "invalid_packet", "Plan must be a packet sequence.", {})
-        case Sequence():
-            outcomes = [dispatch_packet(registry, packet) for packet in packets]
-            failed = sum(map(is_fault, outcomes))
-            return {"outcomes": outcomes, "delivered_count": len(outcomes) - failed, "failed_count": failed}
-        case _:
-            return dispatch_fault("invalid_packet", "invalid_packet", "Plan must be a packet sequence.", {})
+    # inherits: feature=python/honest-dispatch/features/honest-dispatch.feature::execute_plan retains an outcome per input packet -> test=python/honest-dispatch/conformance/run_conformance.py::test_plan
+    def _plan_steps(registry, packets):
+        match packets:
+            case str() | bytes() | bytearray():
+                return dispatch_fault("invalid_packet", "invalid_packet", "Plan must be a packet sequence.", {})
+            case Sequence():
+                outcomes = []
+                for packet in packets:
+                    outcomes.append((yield from dispatch_packet(registry, packet)))
+                failed = sum(map(is_fault, outcomes))
+                return {"outcomes": outcomes, "delivered_count": len(outcomes) - failed, "failed_count": failed}
+            case _:
+                return dispatch_fault("invalid_packet", "invalid_packet", "Plan must be a packet sequence.", {})
+
+    return _plan_steps(registry, packets)
 
 
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::deliver_plan -> feature=specs/features/honest-dispatch.feature::deliver_plan runs every delivery independently in order -> test=python/honest-dispatch/conformance/run_conformance.py::test_plan
 # hd: deliver_plan
 def deliver_plan(registry, packets):
-    return execute_plan(registry, packets)
+    return _run_dispatch(execute_plan(registry, packets))
 
 
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::verify_adapter -> feature=specs/features/honest-dispatch.feature::verify_adapter checks the outcomes of all five fixtures -> test=python/honest-dispatch/conformance/run_conformance.py::test_verifier
 # hd: verify_adapter
 def verify_adapter(adapter, context):
-    registry = register_channel(empty_registry(), adapter)
-    match is_fault(registry):
-        case True:
-            return {"passed": False, "outcomes": [], "registration_fault": registry}
-    outcomes = []
-    for name in FIXTURE_CLASSES:
-        seen = []
-        instrumented = {**adapter, "send": lambda packet: (seen.append(packet), adapter["send"](packet))[1]}
-        fixture_registry = register_channel(empty_registry(), instrumented)
-        raised, item = invoke_adapter(adapter["test_fixture_generator"], (name, context))
-        match raised:
+    # inherits: feature=python/honest-dispatch/features/honest-dispatch.feature::verify_adapter observes every declared fixture class -> test=python/honest-dispatch/conformance/run_conformance.py::test_verifier
+    def _fixture_steps(adapter, context):
+        registry = register_channel(empty_registry(), adapter)
+        match is_fault(registry):
             case True:
-                outcome = dispatch_fault("adapter_error", "adapter_exception", item, {"channel": adapter["channel"]})
-            case _:
-                outcome = dispatch_packet(fixture_registry, item)
-        match name:
-            case "valid":
-                passed = not is_fault(outcome) and len(seen) == 1
-            case "invalid_recipient" | "invalid_payload":
-                passed = is_fault(outcome) and outcome["dispatch_category"] in _EXPECTED_FAULTS[name] and not seen
-            case _:
-                passed = is_fault(outcome) and outcome["dispatch_category"] in _EXPECTED_FAULTS[name] and len(seen) == 1
-        outcomes.append({"fixture_class": name, "passed": passed, "outcome": outcome})
-    return {"passed": all(map(lambda entry: entry["passed"], outcomes)),
-            "outcomes": outcomes, "registration_fault": None}
+                return {"passed": False, "outcomes": [], "registration_fault": registry}
+        outcomes = []
+        for name in FIXTURE_CLASSES:
+            seen = []
+            instrumented = {**adapter, "send": lambda packet: (seen.append(packet), adapter["send"](packet))[1]}
+            fixture_registry = register_channel(empty_registry(), instrumented)
+            raised, item = yield adapter["test_fixture_generator"], (name, context)
+            match raised:
+                case True:
+                    outcome = dispatch_fault("adapter_error", "adapter_exception", item, {"channel": adapter["channel"]})
+                case _:
+                    outcome = yield from dispatch_packet(fixture_registry, item)
+            match name:
+                case "valid":
+                    passed = not is_fault(outcome) and len(seen) == 1
+                case "invalid_recipient" | "invalid_payload":
+                    passed = is_fault(outcome) and outcome["dispatch_category"] in _EXPECTED_FAULTS[name] and not seen
+                case _:
+                    passed = is_fault(outcome) and outcome["dispatch_category"] in _EXPECTED_FAULTS[name] and len(seen) == 1
+            outcomes.append({"fixture_class": name, "passed": passed, "outcome": outcome})
+        return {"passed": all(map(lambda entry: entry["passed"], outcomes)),
+                "outcomes": outcomes, "registration_fault": None}
+
+    return _fixture_steps(adapter, context)
 
 
 # inherits: hd=python/honest-dispatch/honest-dispatch.hd::dispatch_honesty -> feature=specs/features/honest-dispatch.feature::dispatch_honesty reports the adapter fixture outcomes -> test=python/honest-dispatch/conformance/run_conformance.py::test_verifier
 # hd: dispatch_honesty
 def dispatch_honesty(adapter, context):
-    return verify_adapter(adapter, context)
+    return _run_dispatch(verify_adapter(adapter, context))
+
+
+# inherits: hd=python/honest-dispatch/honest-dispatch.hd::_run_dispatch -> feature=python/honest-dispatch/features/honest-dispatch.feature::_run_dispatch resumes delivery with each observed callback result -> test=python/honest-dispatch/conformance/run_conformance.py::test_callback_order
+# hd: _run_dispatch
+def _run_dispatch(steps):
+    # The terminal pair carries the result in place of callback arguments.
+    # inherits: feature=python/honest-dispatch/features/honest-dispatch.feature::_run_dispatch yields the completed delivery result -> test=python/honest-dispatch/conformance/run_conformance.py::test_delivery
+    def include_result(steps):
+        yield None, (yield from steps)
+
+    program = include_result(steps)
+    result = None
+    while (request := program.send(result))[0] is not None:
+        callback, args = request
+        result = invoke_adapter(callback, args)
+    return request[1]
