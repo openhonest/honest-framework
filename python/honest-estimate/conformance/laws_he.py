@@ -83,7 +83,7 @@ def _probe_size_success():
     expected_a = {
         "ok": {
             "cosmic_cfp": 4,
-            "vfp": {"total": 2, "ifpug_countable": 0, "beyond_ifpug_internal": 2, "internal_share_ratio": 1.0, "under_declared": False},
+            "vfp": {"total": 2, "ifpug_countable": 0, "beyond_ifpug_internal": 2, "internal_share_ratio": 1.0, "under_declared": False, "ilf_eif_modelled": False},
             "bits_of_case_distinction": 3.0,
             "case_count": 6,
             "open_vocab_flags": [],
@@ -95,7 +95,7 @@ def _probe_size_success():
     expected_b = {
         "ok": {
             "cosmic_cfp": 2,
-            "vfp": {"total": 1, "ifpug_countable": 0, "beyond_ifpug_internal": 1, "internal_share_ratio": 1.0, "under_declared": False},
+            "vfp": {"total": 1, "ifpug_countable": 0, "beyond_ifpug_internal": 1, "internal_share_ratio": 1.0, "under_declared": False, "ilf_eif_modelled": False},
             "bits_of_case_distinction": 1.0,
             "case_count": 2,
             "open_vocab_flags": [{"process": "act", "param": "note", "type": "str"}],
@@ -193,9 +193,9 @@ def _probe_vfp():
     """The IFPUG split marks a routed process countable; a module with no process has a zero ratio."""
     bad = []
     routed = _module(functions=[_fn("h", role="boundary_in")], routes=[{"target": "h"}])
-    if vfp(routed) != {"total": 1, "ifpug_countable": 1, "beyond_ifpug_internal": 0, "internal_share_ratio": 0.0, "under_declared": False}:
+    if vfp(routed) != {"total": 1, "ifpug_countable": 1, "beyond_ifpug_internal": 0, "internal_share_ratio": 0.0, "under_declared": False, "ilf_eif_modelled": False}:
         bad.append(f"vfp routed split: {vfp(routed)}")
-    if vfp(_module()) != {"total": 0, "ifpug_countable": 0, "beyond_ifpug_internal": 0, "internal_share_ratio": 0.0, "under_declared": False}:
+    if vfp(_module()) != {"total": 0, "ifpug_countable": 0, "beyond_ifpug_internal": 0, "internal_share_ratio": 0.0, "under_declared": False, "ilf_eif_modelled": False}:
         bad.append(f"vfp zero-process ratio: {vfp(_module())}")
     return bad
 
@@ -401,15 +401,15 @@ def _probe_depth_edges():
 
 
 def _probe_quality():
-    """Mutation and escaped-defect densities per process; a module with no process reads zero."""
+    """Mutation and escaped-defect densities require a positive process count."""
     bad = []
     if quality(10, 2, 1, 4) != {"mutation_density_per_process": 2.0, "escaped_defect_density": 0.25, "proxy": True}:
         bad.append(f"quality: {quality(10, 2, 1, 4)}")
-    if quality(0, 0, 0, 0) != {"mutation_density_per_process": 0.0, "escaped_defect_density": 0.0, "proxy": True}:
-        bad.append(f"quality with no process: {quality(0, 0, 0, 0)}")
-    # With no process but non-zero counts, the guard divides by one (pins the `else 1`).
-    if quality(4, 0, 2, 0) != {"mutation_density_per_process": 4.0, "escaped_defect_density": 2.0, "proxy": True}:
-        bad.append(f"quality with no process divides by one: {quality(4, 0, 2, 0)}")
+    absent = {"mutation_density_per_process": None, "escaped_defect_density": None, "proxy": True}
+    for process_count in (0, -1):
+        got = quality(4, 0, 2, process_count)
+        if got != absent:
+            bad.append(f"quality with {process_count} processes: {got}")
     return bad
 
 
@@ -419,19 +419,55 @@ def _probe_cost():
     fabricates no constant."""
     bad = []
     got = cost(10, 4, "specified", _RATE)
-    want = {"total": 80, "compute": 20, "oversight": 30, "tooling": 10, "cases": 20, "priced_at_date": "2026-07-27", "price_basis": "provider X", "work_class": "specified", "uncalibrated": False}
+    want = {"total": 80, "projected_band": {"low": 80, "high": 80}, "compute": 20, "oversight": 30, "tooling": 10, "cases": 20, "priced_at_date": "2026-07-27", "price_basis": "provider X", "work_class": "specified", "uncalibrated": False}
     if got != want:
         bad.append(f"cost calibrated: {got}")
     no_model = cost(10, 4, "specified", None)
-    if no_model != {"total": None, "compute": None, "oversight": None, "tooling": None, "cases": None, "priced_at_date": None, "price_basis": "uncalibrated — verify", "work_class": "specified", "uncalibrated": True}:
+    if no_model != {"total": None, "projected_band": None, "compute": None, "oversight": None, "tooling": None, "cases": None, "priced_at_date": None, "price_basis": "uncalibrated — verify", "work_class": "specified", "uncalibrated": True}:
         bad.append(f"cost uncalibrated with no model: {no_model}")
     no_rate = cost(10, 4, "exploratory", _RATE)
     if no_rate != {
-        "total": None, "compute": None, "oversight": None, "tooling": None, "cases": None,
+        "total": None, "projected_band": None, "compute": None, "oversight": None, "tooling": None, "cases": None,
         "priced_at_date": "2026-07-27", "price_basis": "uncalibrated — no rate for work class 'exploratory'",
         "work_class": "exploratory", "uncalibrated": True,
     }:
         bad.append(f"cost uncalibrated when the work class is unpriced: {no_rate}")
+    bands = {
+        "compute_per_cfp": {"low": 2, "high": 4},
+        "oversight_per_cfp": {"low": 3, "high": 5},
+        "tooling_per_cfp": {"low": 1, "high": 2},
+        "per_case": {"low": 5, "high": 8},
+    }
+    model = {**_RATE, "rates": {"specified": bands}}
+    projected = cost(10, 4, "specified", model)
+    want_band = {
+        **want,
+        "compute": {"low": 20, "high": 40},
+        "oversight": {"low": 30, "high": 50},
+        "tooling": {"low": 10, "high": 20},
+        "cases": {"low": 20, "high": 32},
+        "total": {"low": 80, "high": 142},
+        "projected_band": {"low": 80, "high": 142},
+    }
+    if projected != want_band:
+        bad.append(f"cost band: {projected}")
+    for key in bands:
+        inverted = {**model, "rates": {"specified": {**bands, key: {"low": 9, "high": 3}}}}
+        refused = cost(10, 4, "specified", inverted)
+        if refused != {**no_model, "priced_at_date": model["price_date"], "price_basis": f"uncalibrated — invalid rate band {key!r}"}:
+            bad.append(f"cost inverted band {key}: {refused}")
+    malformed = {**model, "rates": {"specified": {**bands, "per_case": {"low": 5}}}}
+    refused = cost(10, 4, "specified", malformed)
+    if refused != {**no_model, "priced_at_date": model["price_date"], "price_basis": "uncalibrated — invalid rate band 'per_case'"}:
+        bad.append(f"cost incomplete band: {refused}")
+    flat = {**model, "rates": {"specified": {**bands, "per_case": {"low": 5, "high": 5}}}}
+    projected = cost(10, 4, "specified", flat)
+    if projected != {**want_band, "cases": {"low": 20, "high": 20}, "total": {"low": 80, "high": 130}, "projected_band": {"low": 80, "high": 130}}:
+        bad.append(f"cost flat band: {projected}")
+    mixed = {**model, "rates": {"specified": {**bands, "per_case": 5}}}
+    refused = cost(10, 4, "specified", mixed)
+    if refused != {**no_model, "priced_at_date": model["price_date"], "price_basis": "uncalibrated — mixed scalar and band rates"}:
+        bad.append(f"cost mixed rates: {refused}")
     return bad
 
 
@@ -446,14 +482,42 @@ def _probe_duration():
 
 
 def _probe_jones():
-    """Measured local ratios per construct; uncalibrated unless both native actuals and constants exist."""
+    """Report ratios, supplied provenance and invalid benchmark denominators."""
     bad = []
-    got = jones(_NATIVE, _JONES)
-    if got != {"backfiring_ratio": 0.5, "cost_per_fp_vs_jones": 0.5, "defect_potential_vs_jones": 1.25, "schedule_vs_jones": 1.25, "uncalibrated": False}:
-        bad.append(f"jones calibrated: {got}")
-    uncal = {"backfiring_ratio": None, "cost_per_fp_vs_jones": None, "defect_potential_vs_jones": None, "schedule_vs_jones": None, "uncalibrated": True}
-    if jones(None, _JONES) != uncal or jones(_NATIVE, None) != uncal:
-        bad.append("jones must be uncalibrated when native actuals or constants are absent")
+    calibrated = {
+        "backfiring_ratio": 0.5, "cost_per_fp_vs_jones": 0.5,
+        "defect_potential_vs_jones": 1.25, "schedule_vs_jones": 1.25,
+        "native": _NATIVE, "benchmark": _JONES,
+        "benchmark_source": "unlabelled_caller_benchmark", "invalid_benchmarks": [],
+        "uncalibrated": False,
+    }
+    for constants, want in (
+        (_JONES, calibrated),
+        ({**_JONES, "defect_potential": 0.5}, {
+            **calibrated,
+            "benchmark": {**_JONES, "defect_potential": 0.5},
+            "defect_potential_vs_jones": 10.0,
+        }),
+        ({**_JONES, "source": "caller"}, {**calibrated, "benchmark": {**_JONES, "source": "caller"}, "benchmark_source": "caller"}),
+    ):
+        got = jones(_NATIVE, constants)
+        if got != want:
+            bad.append(f"jones calibrated: {got}")
+    absent = {
+        "backfiring_ratio": None, "cost_per_fp_vs_jones": None,
+        "defect_potential_vs_jones": None, "schedule_vs_jones": None,
+        "benchmark_source": None, "uncalibrated": True,
+    }
+    broken = {"loc_per_fp": 0, "cost_per_fp": -2, "schedule": 8, "source": "caller"}
+    for native, constants, invalid in (
+        (None, _JONES, []),
+        (_NATIVE, None, []),
+        (_NATIVE, broken, ["loc_per_fp", "cost_per_fp", "defect_potential"]),
+        (None, broken, ["loc_per_fp", "cost_per_fp", "defect_potential"]),
+    ):
+        got = jones(native, constants)
+        if got != {**absent, "native": native, "benchmark": constants, "invalid_benchmarks": invalid}:
+            bad.append(f"jones uncalibrated: {got}")
     return bad
 
 

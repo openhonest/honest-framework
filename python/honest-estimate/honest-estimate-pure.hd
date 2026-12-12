@@ -10,6 +10,7 @@ module honest-estimate-pure
     beyond_ifpug_internal: int
     internal_share_ratio: float
     under_declared: bool
+    ilf_eif_modelled: bool
   }
 
   type OpenFlag = {
@@ -47,20 +48,20 @@ module honest-estimate-pure
 
   fn elementary_processes : (module: EstimateModule) -> list<str> invokes _invoked_within note "Returns the sorted names of the elementary processes identified by boundary or orchestrator roles, or by uninvoked pure functions when none of those roles exists."
 
-  fn vfp : (module: EstimateModule) -> Vfp invokes elementary_processes, _routed_targets, _under_declared note "Counts elementary processes and splits the total into routed and internal processes."
+  fn vfp : (module: EstimateModule) -> Vfp invokes elementary_processes, _routed_targets, _under_declared note "Counts routed and internal elementary processes and reports that ILF and EIF are outside the model."
 
   fn cfp : (module: EstimateModule) -> int invokes elementary_processes, _process_movements note "Sums the declared data movements over the module's elementary processes using the Honest mapping."
 
   fn depth : (module: EstimateModule) -> Depth invokes _cardinalities, elementary_processes, _bits_of, _head_atom, _dispatched_names note "Measures bits and cases across the closed declarations reached by each elementary process and reports open-vocabulary flags."
 
 
-  fn quality : (mutants_total: int, mutants_equivalent: int, escaped_defects: int, process_count: int) -> dict<str, any> note "Derives the build-time quality proxies from the mutant counts, escaped defects and process count."
+  fn quality : (mutants_total: int, mutants_equivalent: int, escaped_defects: int, process_count: int) -> dict<str, any> note "Reports defect densities for positive process counts and absent densities otherwise."
 
-  fn cost : (cosmic_cfp: int, case_count: int, work_class: WorkClass, rate_model: dict<str, any>) -> dict<str, any> note "Projects the cost band from breadth, case count, work class and the supplied rate model."
+  fn cost : (cosmic_cfp: int, case_count: int, work_class: WorkClass, rate_model: dict<str, any>) -> dict<str, any> note "Projects cost using scalar or band rates and refuses inverted bands."
 
   fn duration : (cosmic_cfp: int, rate_model: dict<str, any>) -> dict<str, any> note "Projects the duration band from the function-point count and supplied throughput model."
 
-  fn jones : (native: dict<str, any>, jones_constants: dict<str, any>) -> dict<str, any> note "Compares the native readings with the supplied Jones benchmark constants."
+  fn jones : (native: dict<str, any>, jones_constants: dict<str, any>) -> dict<str, any> note "Reports ratios and benchmark provenance, and identifies missing or nonpositive denominators."
 
 
   entry "export honest_estimate" -> elementary_processes

@@ -61,6 +61,7 @@ def vfp(module):
         "beyond_ifpug_internal": beyond,
         "internal_share_ratio": {True: lambda: beyond / total, False: lambda: 0.0}[bool(total)](),
         "under_declared": _under_declared(module),
+        "ilf_eif_modelled": False,
     }
 
 
@@ -203,11 +204,17 @@ def depth(module):
 def quality(mutants_total, mutants_equivalent, escaped_defects, process_count):
     """The QUALITY proxies (§6.4), build-time, code-tier: mutation density (non-equivalent mutants
     admitted per elementary process) and escaped-defect density (held-out-suite escapes per process).
-    A labelled proxy, not Jones's full defect construct; a module with no process reads zero density."""
-    processes = process_count or 1
+    Densities are absent when the process count is zero or negative."""
+    match bool(process_count <= 0):
+        case True:
+            return {
+                "mutation_density_per_process": None,
+                "escaped_defect_density": None,
+                "proxy": True,
+            }
     return {
-        "mutation_density_per_process": (mutants_total - mutants_equivalent) / processes,
-        "escaped_defect_density": escaped_defects / processes,
+        "mutation_density_per_process": (mutants_total - mutants_equivalent) / process_count,
+        "escaped_defect_density": escaped_defects / process_count,
         "proxy": True,
     }
 
@@ -215,24 +222,55 @@ def quality(mutants_total, mutants_equivalent, escaped_defects, process_count):
 # inherits: hd=python/honest-estimate/honest-estimate-pure.hd::cost -> feature=specs/features/honest-estimate.feature::cost projects a dollar band from breadth and depth, priced by work class -> test=python/honest-estimate/conformance/laws_he.py::_probe_cost
 # hd: cost
 def cost(cosmic_cfp, case_count, work_class, rate_model):
-    """The projected COST band in dollars, dated (§6.2, I6), the sum of a breadth term and a depth term.
-    The breadth term is CFP times the per-CFP rates; the depth term is the case count (§6.1) times a
-    per-case rate. Both rates are read from the injected model's `rates` under the work class, because
-    effort per case varies by the kind of work. When the model is absent, or prices no rate for this
-    work class, no dollar figure is produced and the result is marked uncalibrated; the caller supplies
-    the model and no constant is fabricated here (§5.3, §13)."""
+    """Project the dated cost of the declared breadth and cases from caller-supplied rates."""
+    absent = {
+        "total": None, "compute": None, "oversight": None, "tooling": None, "cases": None,
+        "projected_band": None, "priced_at_date": None, "price_basis": "uncalibrated — verify",
+        "work_class": work_class, "uncalibrated": True,
+    }
     match bool(rate_model is None):
         case True:
-            return {"total": None, "compute": None, "oversight": None, "tooling": None, "cases": None, "priced_at_date": None, "price_basis": "uncalibrated — verify", "work_class": work_class, "uncalibrated": True}
+            return absent
+    absent["priced_at_date"] = rate_model["price_date"]
     rates = rate_model["rates"].get(work_class)
     match bool(rates is None):
         case True:
-            return {"total": None, "compute": None, "oversight": None, "tooling": None, "cases": None, "priced_at_date": rate_model["price_date"], "price_basis": f"uncalibrated — no rate for work class {work_class!r}", "work_class": work_class, "uncalibrated": True}
-    compute = cosmic_cfp * rates["compute_per_cfp"]
-    oversight = cosmic_cfp * rates["oversight_per_cfp"]
-    tooling = cosmic_cfp * rates["tooling_per_cfp"]
-    cases = case_count * rates["per_case"]
-    return {"total": compute + oversight + tooling + cases, "compute": compute, "oversight": oversight, "tooling": tooling, "cases": cases, "priced_at_date": rate_model["price_date"], "price_basis": rate_model["price_basis"], "work_class": work_class, "uncalibrated": False}
+            return {**absent, "price_basis": f"uncalibrated — no rate for work class {work_class!r}"}
+
+    components = {
+        "compute": ("compute_per_cfp", cosmic_cfp),
+        "oversight": ("oversight_per_cfp", cosmic_cfp),
+        "tooling": ("tooling_per_cfp", cosmic_cfp),
+        "cases": ("per_case", case_count),
+    }
+    bands = {}
+    for rate_key, _ in components.values():
+        match rates[rate_key]:
+            case {"low": low, "high": high}:
+                match bool(low > high):
+                    case True:
+                        return {**absent, "price_basis": f"uncalibrated — invalid rate band {rate_key!r}"}
+                bands[rate_key] = rates[rate_key]
+            case dict():
+                return {**absent, "price_basis": f"uncalibrated — invalid rate band {rate_key!r}"}
+    calibrated = {**absent, "price_basis": rate_model["price_basis"], "uncalibrated": False}
+    match (bool(bands), len(bands) == len(components)):
+        case (False, False):
+            dollars = {name: quantity * rates[key] for name, (key, quantity) in components.items()}
+            total = sum(dollars.values())
+            return {**calibrated, **dollars, "total": total, "projected_band": {"low": total, "high": total}}
+        case (True, True):
+            dollars = {
+                name: {"low": quantity * bands[key]["low"], "high": quantity * bands[key]["high"]}
+                for name, (key, quantity) in components.items()
+            }
+            total = {
+                "low": sum(component["low"] for component in dollars.values()),
+                "high": sum(component["high"] for component in dollars.values()),
+            }
+            return {**calibrated, **dollars, "total": total, "projected_band": {**total}}
+        case _:
+            return {**absent, "price_basis": "uncalibrated — mixed scalar and band rates"}
 
 
 # inherits: hd=python/honest-estimate/honest-estimate-pure.hd::duration -> feature=specs/features/honest-estimate.feature::duration projects a wall-clock band from an injected rate model -> test=python/honest-estimate/conformance/laws_he.py::_probe_duration
@@ -249,16 +287,32 @@ def duration(cosmic_cfp, rate_model):
 # inherits: hd=python/honest-estimate/honest-estimate-pure.hd::jones -> feature=specs/features/honest-estimate.feature::jones reports the measured ratio to the benchmark per construct -> test=python/honest-estimate/conformance/laws_he.py::_probe_jones
 # hd: jones
 def jones(native, jones_constants):
-    """The JONES comparison block (§6.5, I3): the measured local ratio between a native measurement and
-    Jones's benchmark, per construct. Uncalibrated unless both the native actuals and Jones's constants
-    are supplied; no benchmark value is fabricated."""
-    match bool(native is None or jones_constants is None):
+    """Compare native measurements with a caller-supplied benchmark and report their provenance."""
+    measurements = {
+        "backfiring_ratio": "loc_per_fp",
+        "cost_per_fp_vs_jones": "cost_per_fp",
+        "defect_potential_vs_jones": "defect_potential",
+        "schedule_vs_jones": "schedule",
+    }
+    invalid = []
+    match bool(jones_constants is not None):
         case True:
-            return {"backfiring_ratio": None, "cost_per_fp_vs_jones": None, "defect_potential_vs_jones": None, "schedule_vs_jones": None, "uncalibrated": True}
+            invalid = list(filter(
+                lambda key: key not in jones_constants or jones_constants[key] <= 0,
+                measurements.values(),
+            ))
+    provenance = {"native": native, "benchmark": jones_constants, "invalid_benchmarks": invalid}
+    match bool(native is None or jones_constants is None or invalid):
+        case True:
+            return {**dict.fromkeys(measurements), **provenance, "benchmark_source": None, "uncalibrated": True}
+    ratios = {ratio: native[key] / jones_constants[key] for ratio, key in measurements.items()}
+    benchmark_source = "unlabelled_caller_benchmark"
+    match bool("source" in jones_constants):
+        case True:
+            benchmark_source = jones_constants["source"]
     return {
-        "backfiring_ratio": native["loc_per_fp"] / jones_constants["loc_per_fp"],
-        "cost_per_fp_vs_jones": native["cost_per_fp"] / jones_constants["cost_per_fp"],
-        "defect_potential_vs_jones": native["defect_potential"] / jones_constants["defect_potential"],
-        "schedule_vs_jones": native["schedule"] / jones_constants["schedule"],
+        **ratios,
+        **provenance,
+        "benchmark_source": benchmark_source,
         "uncalibrated": False,
     }
