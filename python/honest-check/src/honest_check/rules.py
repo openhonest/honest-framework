@@ -1223,12 +1223,12 @@ def check_source(context, declaration, *, startup=False):
             roles = exact_roles
 
     ctx = {**context, "roles": roles}
-    match startup:
-        case True:
-            combined = _startup_construction(ctx, True)
-        case False:
-            combined = (
-                check_construction(ctx) + check_per_file(ctx) + _hc_st001(ctx)
-                + _hc_st002(ctx) + _hc_p018(ctx) + _configured_findings(ctx)
-            )
+    combined = pick(
+        startup is True,
+        lambda: _startup_construction(ctx, True),
+        lambda: (
+            check_construction(ctx) + check_per_file(ctx) + _hc_st001(ctx)
+            + _hc_st002(ctx) + _hc_p018(ctx) + _configured_findings(ctx)
+        ),
+    )
     return syntax + apply_suppression(ctx, combined)
