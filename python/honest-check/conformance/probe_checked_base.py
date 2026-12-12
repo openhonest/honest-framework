@@ -95,6 +95,9 @@ def _check_route_intake():
         route.write_text(initial_route.replace("chain(accept)", expression), encoding="utf-8")
         if _run(["routes.py", "rows.html", "--rule", "HC002"]) != "0":
             failures.append(f"An unverified first link in {expression} must supply no intake evidence")
+    route.write_text(initial_route.replace("@link(accepts=accepted)\n", ""), encoding="utf-8")
+    if (_run(["routes.py", "rows.html", "--rule", "HC002"]), _run(["routes.py", "--rule", "HC001"])) != ("0", "1"):
+        failures.append("An undecorated first link must receive HC001 and supply no HC002 intake evidence")
     route.write_text(initial_route.replace("@link(accepts=accepted)", "@link(accepts=accepted, boundary=True)"))
     if _run(["routes.py", "rows.html", "--rule", "HC002"]) != "0":
         failures.append("an explicit boundary link must receive the raw input")
