@@ -15,7 +15,8 @@ from urllib.parse import parse_qsl
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from honest_type import check_rejections, classify, fault, is_fault
-from starlette.routing import Match
+
+from honest_page.routing import route_inputs
 
 
 # §6 context defaults. Every context variable is optional: a handler may pass none of them and the
@@ -32,6 +33,8 @@ _CONTEXT_DEFAULTS = {
 # what matters is that the route map names the chain, so honest-check checks its first link against
 # the fields the templates send.
 _SEARCH_ROWS = ("alpha", "beta", "gamma")
+_FAULT_HTTP_STATUS = {"client": 422, "server": 500}
+_EMPTY_STATE = "{}"
 # inherits: hd=python/honest-page/honest-page.hd::extract_tokens -> feature=python/honest-page/features/honest-page.feature::extract_tokens merges the three token sources by specificity -> test=python/honest-page/conformance/laws_hp.py::_law_intake_precedence
 # hd: extract_tokens
 def extract_tokens(path_params, query_params, state):
@@ -48,16 +51,10 @@ def build_manifest(path_params, query_params, state):
     return extract_tokens(path_params, query_params, state)
 
 
-# inherits: hd=python/honest-page/honest-page.hd::route_inputs -> feature=specs/features/honest-page.feature::route_inputs matches the actual method and route template before dispatch -> test=python/honest-page/conformance/laws_hp.py::_law_classified_intake_and_reply
-# hd: route_inputs
-def route_inputs(request):
-    for route in request.app.routes:
-        route_match, scope = route.matches(request.scope)
-        match route_match:
-            case Match.FULL:
-                path_params = {"path_params": {}, **scope}["path_params"]
-                return path_params, request.app.state.intake_contracts.get((request.method, route.path))
-    return {}, None
+# inherits: hd=python/honest-page/honest-page.hd::read_route_inputs -> feature=python/honest-page/features/honest-page.feature::read_route_inputs hands the original request to Page routing -> test=python/honest-page/conformance/laws_hp.py::_law_classified_intake_and_reply
+# hd: read_route_inputs
+def read_route_inputs(request):
+    return route_inputs(request)
 
 
 # inherits: hd=python/honest-page/honest-page.hd::classify_manifest -> feature=specs/features/honest-page.feature::classify_manifest applies a route vocabulary and binding to merged transport values -> test=python/honest-page/conformance/laws_hp.py::_law_classified_intake_and_reply
@@ -100,34 +97,41 @@ def build_home(page_title):
 # inherits: hd=python/honest-page/honest-page.hd::request_manifest -> feature=specs/features/honest-page.feature::request_manifest coordinates decoding and classification before dispatch -> test=python/honest-page/conformance/laws_hp.py::_law_classified_intake_and_reply
 # hd: request_manifest
 async def request_manifest(request, query):
-    query_state = query.pop("_state", "{}")
+    query_state = query.pop("_state", _EMPTY_STATE)
     try:  # honest: ignore HC-P002: transport decoding faults are returned at the HTTP seam
         decoded = json.loads(await _submitted_state(request, query_state))
     except (UnicodeDecodeError, json.JSONDecodeError):
         decoded = None
     match decoded:
         case dict() as state:
-            path_params, contract = route_inputs(request)
+            path_params, contract = read_route_inputs(request)
             result = classify_manifest(build_manifest(path_params, query, state), contract)
-            return result, contract is not None and is_fault(result)
+            match contract is not None and is_fault(result):
+                case True:
+                    return result, _FAULT_HTTP_STATUS[result["category"]]
+                case _:
+                    return result, None
         case _:
-            return fault("invalid_state", "_state must contain a JSON object", "client", [], {}), True
+            return fault("invalid_state", "_state must contain a JSON object", "client", [], {}), _FAULT_HTTP_STATUS["client"]
 
 
 # inherits: hd=python/honest-page/honest-page.hd::intake -> feature=python/honest-page/features/honest-page.feature::intake classifies every request before it reaches a handler -> test=python/honest-page/conformance/laws_hp.py::_law_request_path_renders
 # hd: intake
 async def intake(request: Request, call_next):
     """Classify once before route dispatch and translate Faults at the HTTP boundary."""
-    result, failed = await request_manifest(request, dict(request.query_params))
-    match failed:
-        case True:
-            statuses = {"client": 422, "server": 500}
-            response = JSONResponse(result, status_code=statuses[result["category"]])
-        case _:
+    result, status = await request_manifest(request, dict(request.query_params))
+    match status:
+        case None:
             request.state.manifest = result
             response = await call_next(request)
+        case _:
+            response = JSONResponse(result, status_code=status)
     request_id = request.headers.get("X-Request-ID")
-    response.headers.update({True: {"X-Request-ID": request_id}, False: {}}[request_id is not None])
+    match request_id:
+        case None:
+            pass
+        case _:
+            response.headers["X-Request-ID"] = request_id
     return response
 # inherits: hd=python/honest-page/honest-page.hd::index -> feature=python/honest-page/features/honest-page.feature::index renders the home page -> test=python/honest-page/conformance/laws_hp.py::_law_request_path_renders
 # hd: index
@@ -143,8 +147,7 @@ def search(request: Request):
     """The search door (§10.2): a fragment. It hands the manifest intake placed on the request to
     run_search and renders search_results.html, which does not extend base.html — it carries no
     surfaces, no scripts, no manifest, only the rows that changed."""
-    rows = run_search(request.state.manifest)
-    return request.app.state.templates.TemplateResponse(request, "search_results.html", {"rows": rows})
+    return deliver_search(request, request.state.manifest)
 # inherits: hd=python/honest-page/honest-page.hd::_submitted_state -> feature=python/honest-page/features/honest-page.feature::_submitted_state reads the transport for the request method -> test=python/honest-page/conformance/laws_hp.py::_law_request_path_renders
 # hd: _submitted_state
 async def _submitted_state(request, query_state):
@@ -154,4 +157,20 @@ async def _submitted_state(request, query_state):
         case _:
             body = await request.body()
             fields = dict(parse_qsl(body.decode("utf-8")))
-            return {"_state": "{}", **fields}["_state"]
+            match fields:
+                case {"_state": state}:
+                    return state
+                case _:
+                    return _EMPTY_STATE
+
+
+# inherits: hd=python/honest-page/honest-page.hd::deliver_search -> feature=python/honest-page/features/honest-page.feature::deliver_search supplies a filtered rows context to the fragment writer -> test=python/honest-page/conformance/laws_hp.py::_law_request_path_renders
+# hd: deliver_search
+def deliver_search(request, manifest):
+    return write_search_fragment(request, {"rows": run_search(manifest)})
+
+
+# inherits: hd=python/honest-page/honest-page.hd::write_search_fragment -> feature=python/honest-page/features/honest-page.feature::write_search_fragment renders the prepared context as a search fragment -> test=python/honest-page/conformance/laws_hp.py::_law_request_path_renders
+# hd: write_search_fragment
+def write_search_fragment(request, context):
+    return request.app.state.templates.TemplateResponse(request, "search_results.html", context)

@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
-from starlette.routing import Match
+from starlette.routing import Match, NoMatchFound
 
 import honest_page
 from honest_page import (
@@ -28,8 +28,10 @@ from honest_page import (
     build_app,
     create_app,
     extract_tokens,
+    install,
     page_context,
     read_bundle,
+    register_source,
     route_table,
     search,
     surface_slot,
@@ -294,13 +296,20 @@ def _law_application_factory():
     if not Path(plan["template_dir"]).is_dir() or not Path(plan["static_dir"]).is_dir():
         bad.append("the shipped bundle must point at real template and static directories")
 
-    app = create_app()
-    paths = {getattr(route, "path", None) for route in app.routes}
-    for required in ("/", "/search", "/static", "/api/alerts/stream", "/api/alerts/{message_id}/reply"):
-        if required not in paths:
-            bad.append(f"the built application must serve {required}")
-    if not hasattr(app.state, "templates"):
-        bad.append("the factory must register the template environment on the application")
+    for app in (create_app(), install(plan)):
+        paths = {getattr(route, "path", None) for route in app.routes}
+        for required in ("/", "/search", "/static", "/api/alerts/stream", "/api/alerts/{message_id}/reply"):
+            if required not in paths:
+                bad.append(f"the built application must serve {required}")
+        if not hasattr(app.state, "templates"):
+            bad.append("the factory must register the template environment on the application")
+        try:
+            static_path = app.url_path_for("static", path="theme.css")
+        except NoMatchFound:
+            bad.append("the application must preserve the static mount name for URL generation")
+        else:
+            if static_path != "/static/theme.css":
+                bad.append(f"the static mount must generate /static/theme.css, got {static_path!r}")
     return bad
 
 
@@ -454,6 +463,11 @@ def _law_sse_hook_registers_a_source():
             bad.append("attach_stream must reject an undeclared surface")
         if _REGISTERED_SOURCES[before:] != [registration, toast]:
             bad.append("an undeclared surface must not alter the registry")
+        direct = register_source("honest-alerts-modal", "div", "alert:modal", custom_source)
+        if direct != {"surface_id": "honest-alerts-modal", "slot": "div", "event_type": "alert:modal", "source": custom_source}:
+            bad.append("a direct registration must preserve the surface, slot, event type and source")
+        if _REGISTERED_SOURCES[-1] is not direct:
+            bad.append("a direct registration must return the exact object committed onto the source table")
     finally:
         del _REGISTERED_SOURCES[before:]
     return bad
@@ -539,13 +553,22 @@ def _law_classified_intake_and_reply():
             "binding": {"first": "one", "second": "two"},
         }})
         server_fault = await _drive(broken, "POST", path)
-        route = SimpleNamespace(path=template, matches=lambda scope: (Match.FULL, {}))
+        matched_scopes = []
+
+        def match_custom_route(scope):
+            matched_scopes.append(scope)
+            return Match.FULL, {}
+
+        route = SimpleNamespace(path=template, matches=match_custom_route)
+        later_route = SimpleNamespace(path="/later", matches=match_custom_route)
         contract = app.state.intake_contracts[("POST", template)]
-        custom_router = SimpleNamespace(routes=[route], state=app.state)
+        custom_router = SimpleNamespace(routes=[route, later_route], state=app.state)
         custom_request = Request({"type": "http", "method": "POST", "app": custom_router})
         bad = []
         if route_inputs(custom_request) != ({}, contract):
             bad.append("a full route match without path parameters must still select its intake contract")
+        if len(matched_scopes) != 1 or matched_scopes[0] is not custom_request.scope:
+            bad.append("route intake must stop after the first full match and pass the original scope")
         if good["status"] != 200 or good["body"] or calls != [("m1", {"message_id": "m3", "option": "3"}, body)]:
             bad.append("reply must receive the original request and classified merged manifest exactly once")
         if numeric_search["status"] != 200 or b"alpha" in numeric_search["body"]:

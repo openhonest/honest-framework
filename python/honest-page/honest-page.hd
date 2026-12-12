@@ -3,17 +3,17 @@
 # is templates plus python/app.py, which the architecture spec names as normative; this file is
 # the module's statement of itself, which until the surfaces block existed could not be written.
 # create_app is the composition root (spec §10.4): the host imports it and calls it for the app the
-# ASGI server runs. It hands off to build_app, which pulls the bundle, lays out the assembly, and
-# installs it; the install boundary is the one HTTP write and names FastAPI as the Python driver.
+# ASGI server runs. It hands off to build_app, which resolves the bundle, prepares the assembly,
+# and mounts it through the FastAPI writer.
 
 module honest-page
 
   layer application
 
   # The surface, closed: every side of the world a boundary here touches, and no other. The factory
-  # pulls the bundled template and static directories, then installs routes and middleware, which is
-  # the one HTTP write; every request door reads HTTP and answers by its return.
-  inputs  = { "HTTP:given", "file" }
+  # resolves the bundled template and static directories, then installs routes and middleware.
+  # Request doors read HTTP and hand off to their request paths.
+  inputs  = { "HTTP:given", "honest-page-routing" }
   outputs = { "HTTP:given" }
 
   # The six required surfaces, in the document order section 2.2 requires. The order is the
@@ -43,7 +43,7 @@ module honest-page
 
   fn search_chain : (manifest: dict<str, any>) -> list<any> note "Returns the rows containing the search term carried by the classified manifest. An empty term matches all reference rows."
 
-  orchestrator fn run_search : (manifest: dict<str, any>) -> list<any> invokes search_chain note "Passes the classified request manifest to search_chain and returns its matching rows in their original order."
+  fn run_search : (manifest: dict<str, any>) -> list<any> invokes search_chain note "Passes the classified request manifest to search_chain and returns its matching rows in their original order."
 
   fn page_context : (page_title: str) -> dict<str, any> note "Builds the server-side template context from the section 6 defaults and the supplied page title."
 
@@ -53,29 +53,39 @@ module honest-page
 
   fn build_manifest : (path_params: dict<str, str>, query_params: dict<str, str>, state: dict<str, any>) -> dict<str, any> invokes extract_tokens note "Passes the request's path parameters, query parameters, and page-collected state to extract_tokens."
 
-  reader fn route_inputs : (request: any) -> any side_effect reads "HTTP:given" note "Identifies path parameters and the intake contract for the route before dispatch."
+  reader fn read_route_inputs : (request: any) -> any side_effect reads "honest-page-routing.route_inputs" note "Asks the route observer for path parameters and the intake contract for the matched route."
 
   fn classify_manifest : (merged: dict<str, any>, contract: any) -> dict<str, any> pure_call "honest-type.classify" pure_call "honest-type.is_fault" pure_call "honest-type.check_rejections" note "Serializes merged transport values into tokens for the route's honest-type vocabulary and binding, and screens classification rejections."
 
   reader fn _submitted_state : (request: any, query_state: str) -> str awaited side_effect reads "HTTP:given" note "Returns the encoded GET query state directly, or reads the encoded form field for a body-based request."
 
-  orchestrator fn request_manifest : (request: any, query: dict<str, str>) -> any awaited invokes _submitted_state, route_inputs, build_manifest, classify_manifest pure_call "honest-type.is_fault" pure_call "honest-type.fault" note "Decodes the appropriate state transport, merges values by specificity, and classifies the result with the route contract."
+  orchestrator fn request_manifest : (request: any, query: dict<str, str>) -> any awaited invokes _submitted_state, read_route_inputs, build_manifest, classify_manifest pure_call "honest-type.is_fault" pure_call "honest-type.fault" note "Decodes the appropriate state transport, merges values by specificity, and classifies the result with the route contract. Returns the result and either its fault's HTTP status or NOTHING for ordinary dispatch."
 
   boundary_in fn intake : (request: any, call_next: any) -> any awaited invokes request_manifest side_effect reads "HTTP:given" note "Client Faults answer 422 and server Faults answer 500. Successful classification supplies the handler manifest. The response echoes the incoming request ID when supplied."
 
   boundary_in fn index : (request: any) -> any invokes build_home side_effect reads "HTTP:given" note "Handles the site root. Builds the home template context and returns the rendered full page for the request."
 
-  boundary_in fn search : (request: any) -> any invokes run_search side_effect reads "HTTP:given" note "Reads the classified manifest on the request, runs the search, and renders only the matching rows as an HTML fragment."
+  boundary_in fn search : (request: any) -> any invokes deliver_search side_effect reads "HTTP:given" note "Reads the classified manifest on the request and hands it to search delivery."
 
-  reader fn read_bundle : () -> dict<str, str> side_effect reads "file" note "the bundled template and static directories, as shipped"
+  orchestrator fn deliver_search : (request: any, manifest: dict<str, any>) -> any invokes run_search, write_search_fragment note "Runs the search over the classified manifest and supplies the rows as template context."
+
+  boundary_out fn write_search_fragment : (request: any, context: dict<str, any>) -> any side_effect writes "HTTP:given" note "Passes the prepared context and original request to the search fragment template."
+
+  fn read_bundle : () -> dict<str, str> note "Resolves the bundled template and static directory paths from the installed package location."
 
   fn route_table : () -> list<RouteEntry> note "the route map: module-level data honest-check reads by parsing, never by calling the factory"
 
   fn assembly : (bundle: dict<str, str>, routes: list<RouteEntry>) -> Assembly note "what to mount, in order: static, templates, intake ahead of every route, one handler per route-map entry"
 
-  boundary_out fn install : (plan: Assembly) -> any side_effect writes "HTTP:given" note "Creates the FastAPI application and mounts each route in the plan."
+  boundary_in fn install : (plan: Assembly) -> any invokes install_plan note "Passes a caller-supplied assembly plan to installation."
 
-  orchestrator fn build_app : () -> any invokes read_bundle, route_table, assembly, install note "Reads the bundled asset paths and route table, builds the ordered installation plan, installs it, and returns the application."
+  orchestrator fn install_plan : (plan: Assembly) -> any invokes prepare_routes, mount_application note "Prepares the routes in a supplied assembly plan and mounts the FastAPI application."
+
+  fn prepare_routes : (routes: list<RouteEntry>) -> list<any> note "Resolves handlers, response classes and HTTP method lists for the ordered route entries."
+
+  boundary_out fn mount_application : (static_dir: str, template_dir: str, routes: list<any>) -> any side_effect writes "HTTP:given" note "Mounts the application using the supplied directories and prepared routes."
+
+  orchestrator fn build_app : () -> any invokes read_bundle, route_table, assembly, prepare_routes, mount_application note "Resolves the bundled asset paths and route table, prepares the ordered installation plan, mounts it, and returns the application."
 
   boundary_in fn create_app : (stream_door: any, reply_door: any, intake_contracts: any) -> any invokes build_app, mount_alert_stream note "The composition root binds the host's optional stream and reply doors and per-route vocabulary and binding data."
 
@@ -84,9 +94,15 @@ module honest-page
   # declaration, so the page contract stays fixed as modules are added.
   fn surface_slot : (surface_id: str) -> str | NOTHING note "resolves a surface id against PageSurfaces; nothing when the id is not a declared surface"
 
-  boundary_out fn register_source : (surface_id: str, slot: str, event_type: str, source: any) -> any side_effect writes "HTTP:given" note "Records the surface ID, slot, event type and source in the alert stream's registration table. Returns the registration."
+  boundary_in fn register_source : (surface_id: str, slot: str, event_type: str, source: any) -> any invokes record_source note "Passes a caller-supplied source registration to its installer."
 
-  orchestrator fn attach : (surface_id: str, event_type: str, source: any) -> any invokes surface_slot, register_source note "Resolves the supplied surface identifier to its slot and passes the result, event type, and source to register_source. Returns the registration."
+  orchestrator fn record_source : (surface_id: str, slot: str, event_type: str, source: any) -> any invokes prepare_registration, append_registration note "Builds and records a supplied source registration, preserving the surface identity and slot."
+
+  fn prepare_registration : (surface_id: str, slot: str, event_type: str, source: any) -> any note "Builds a registration carrying the source and event type with the surface identifier and resolved slot."
+
+  boundary_out fn append_registration : (registration: any) -> any side_effect writes "HTTP:given" note "Records the supplied registration in the stream table and returns it unchanged."
+
+  orchestrator fn attach : (surface_id: str, event_type: str, source: any) -> any invokes surface_slot, prepare_registration, append_registration note "Resolves the surface identifier to its slot, builds the registration, and writes it to the stream table."
 
   boundary_in fn attach_stream : (surface_id: str, event_type: str, source: any) -> any invokes attach note "the hook: a module registers its own SSE source against one declared surface"
 
@@ -102,3 +118,5 @@ module honest-page
 
   entry "call:create_app" -> create_app
   entry "call:attach_stream" -> attach_stream
+  entry "export honest_page" -> install
+  entry "export honest_page" -> register_source
