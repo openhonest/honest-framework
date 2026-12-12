@@ -216,7 +216,9 @@ Startup integration runs only construction-time and static analysis rules. It do
 
 ### 3.1 Configuration
 
-honest-check reads `honest-check.toml` from the nearest ancestor directory, or from the path specified by `--config`.
+The CLI reads the file named by `--config` when supplied. Otherwise it selects the nearest ancestor `honest-check.toml`. An unreadable or invalid selected file exits with status 2 and identifies the configuration problem. With no explicit file and no ancestor configuration, the command uses empty configuration.
+
+Positional CLI paths replace `[check].paths` when supplied. Relative configured paths are rooted in the selected configuration file's directory. A command with neither source of paths discovers no files. The `paths` and `disable` settings each require a list of nonempty strings. An empty list is allowed.
 
 ```toml
 # honest-check.toml
@@ -1388,11 +1390,13 @@ In `honest-check.toml`:
 disable = ["HC-P006"]
 ```
 
+In ordinary CLI execution, an explicit `--rule` selection overrides the configured disable for that rule. `--no-rule` excludes a rule even when it is explicitly selected. Configured disables do not limit `--report` counts.
+
 ### 7.4 Suppression policy
 
 A suppression is a claim about the codebase — this violation is known, and here is why it stands. Three requirements keep that claim true. Together they make "passes honest-check" mean the same thing in every codebase that says it.
 
-**Suppressed diagnostics stay visible.** A suppressed diagnostic is downgraded to `info`, never dropped:
+**Source-suppressed diagnostics stay visible.** A diagnostic suppressed by a source directive is downgraded to `info`, never dropped:
 
 ```
 src/pipelines/user.py:42: info

@@ -12,14 +12,14 @@ from .boundary import (
     role_source_path,
     discover_files,
     load_config,
-    load_project_config,
+    read_command_config,
     pair_source,
     read_declaration,
     read_fault,
     read_format_manifest,
     read_source,
     read_seam_inventory,
-    resolve_project_config,
+    resolve_command_config,
     resolve_rule_config,
     write_cli_error,
     write_report,
@@ -320,21 +320,21 @@ def _discovery_fault(path, reason):
 # hd: _run_command
 def _run_command(argv, recipient):
     args = parse_args(argv)
-    project = resolve_project_config(load_project_config())
+    command = resolve_command_config(args, read_command_config(args["config_path"]))
+    match command:
+        case {"problem": _}:
+            plan = cli_terminal_policy(command, recipient)
+            for message in plan["stderr_lines"]:
+                write_cli_error(message)
+            return plan
+    args, project = command["args"], command["project"]
     files = iter(discover_files(args["paths"], project["exclude"]))
-    agenda = ["ordinary"]
-    declaration = None
-    match args["declaration"]:
-        case "":
-            rule_config = resolve_rule_config(load_config())
-        case declaration_path:
-            declaration = read_declaration(declaration_path)
-            match declaration:
-                case str() as reason:
-                    result = read_fault(reason)
-                    agenda = []
-                case _:
-                    rule_config = empty_rule_config()
+    declaration = pick(args["declaration"], lambda: read_declaration(args["declaration"]), lambda: None)
+    match declaration:
+        case str() as reason:
+            result, agenda = read_fault(reason), []
+        case _:
+            agenda, rule_config = ["ordinary"], pick(declaration is None, lambda: command["rule_config"], empty_rule_config)
 
     sources = []
     contexts = []

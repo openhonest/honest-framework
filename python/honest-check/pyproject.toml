@@ -97,3 +97,23 @@ owner = "honest-check-command.hd::entry_point"
 source = "src/honest_check/boundary.py"
 definition = "read_role_candidate"
 owner = "honest-check-command.hd::read_role_candidate"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "load_project_config"
+owner = "honest-check-command.hd::load_project_config"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "read_command_config"
+owner = "honest-check-command.hd::read_command_config"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "resolve_command_config"
+owner = "honest-check-command.hd::resolve_command_config"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "valid_config_list"
+owner = "honest-check-command.hd::valid_config_list"

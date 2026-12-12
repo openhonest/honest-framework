@@ -495,3 +495,66 @@ def read_seam_inventory(paths):
     except (OSError, ValueError) as error:
         problem = f"cannot read seam inventory: {error}"
     return {"problem": problem, "remedy": remedy}
+
+
+# inherits: hd=python/honest-check/honest-check-command.hd::read_command_config -> feature=python/honest-check/features/honest-check.feature::read_command_config reads only the selected configuration -> test=python/honest-check/conformance/probe_checker_command_config.py::probe_checker_command_config
+# hd: read_command_config
+def read_command_config(config_path):
+    path = pick(bool(config_path), lambda: Path(config_path), _find_config)
+    match path:
+        case None:
+            return {"directory": "", "data": {}}
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        return {"directory": str(path.absolute().parent), "data": data}
+    except (OSError, ValueError) as error:
+        return f"cannot read honest-check configuration {path}: {error}"
+
+
+# inherits: hd=python/honest-check/honest-check-command.hd::valid_config_list -> feature=python/honest-check/features/honest-check.feature::valid_config_list recognizes configured string lists -> test=python/honest-check/conformance/probe_checker_command_config.py::probe_checker_command_config
+# hd: valid_config_list
+def valid_config_list(value):
+    match value:
+        case list() as values:
+            return all(map(lambda item: isinstance(item, str) and bool(item), values))
+        case _:
+            return False
+
+
+# inherits: hd=python/honest-check/honest-check-command.hd::resolve_command_config -> feature=python/honest-check/features/honest-check.feature::resolve_command_config prepares CLI source paths and rule selection -> test=python/honest-check/conformance/probe_checker_command_config.py::probe_checker_command_config
+# hd: resolve_command_config
+def resolve_command_config(args, selected):
+    remedy = "correct the honest-check.toml settings or supply a valid --config file"
+    match selected:
+        case str() as reason:
+            return {"problem": reason, "remedy": remedy}
+    data = selected["data"]
+    check = read_or(data, "check", {})
+    rules = read_or(data, "rules", {})
+    match check, rules:
+        case dict(), dict():
+            pass
+        case _:
+            return {"problem": "[check] and [rules] must be TOML tables", "remedy": remedy}
+    configured_paths = read_or(check, "paths", [])
+    configured_disable = read_or(rules, "disable", [])
+    match valid_config_list(configured_paths), valid_config_list(configured_disable):
+        case False, _:
+            return {"problem": "[check].paths must be a list of nonempty strings", "remedy": remedy}
+        case _, False:
+            return {"problem": "[rules].disable must be a list of nonempty strings", "remedy": remedy}
+
+    configured_exclusions = choose(
+        args["report_mode"], set(), set(configured_disable) - set(args["include_rules"]),
+    )
+    exclude_rules = sorted(configured_exclusions | set(args["exclude_rules"]))
+    paths = pick(
+        bool(args["paths"]),
+        lambda: args["paths"],
+        lambda: [str(Path(selected["directory"]) / path) for path in configured_paths],
+    )
+    return {
+        "args": {**args, "paths": paths, "exclude_rules": exclude_rules},
+        "project": resolve_project_config(check),
+        "rule_config": resolve_rule_config(rules),
+    }
