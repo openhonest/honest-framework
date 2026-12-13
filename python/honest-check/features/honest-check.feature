@@ -20,3 +20,8 @@ Feature: Checker CLI configuration admission
     When the CLI runs with default rules, explicit rule selection, or explicit exclusion
     Then HC-OR001 is enforced by default and can be excluded
     And HC-P018 remains available by explicit selection
+
+  Scenario: run_check honors individual seam rules and declared database effects
+    Given one source has no inventory and another calls a database writer, a reader, and a file writer
+    When the applicable state and seam rules are selected individually
+    Then the checker reports only the selected findings and attributes persisted writes only to database writers

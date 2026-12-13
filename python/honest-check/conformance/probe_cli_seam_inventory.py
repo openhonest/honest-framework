@@ -113,6 +113,14 @@ def probe_cli_seam_inventory():
         with redirect_stdout(io.StringIO()):
             if run_check([str(standalone), *flags]) != "0":
                 return ["Standalone source should keep its legacy result"]
+        standalone.write_text(
+            "from honest_persist import flush\ndef interior(): return flush()\n", encoding="utf-8",
+        )
+        evidence = io.StringIO()
+        with redirect_stdout(evidence):
+            result = run_check([str(standalone), "--format", "json", "--rule", "HC-ST001"])
+        if (result, json.loads(evidence.getvalue())["diagnostics"]) != ("0", []):
+            return ["A source without an inventory has no declared persist writers"]
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         caller = _package(
@@ -121,12 +129,15 @@ def probe_cli_seam_inventory():
         )
         _package(
             root, "persist",
-            'module honest-persist\n  boundary_out fn flush : () -> bool side_effect writes "database:given"\n',
+            'module honest-persist\n'
+            '  boundary_out fn flush : () -> bool side_effect writes "database:given"\n'
+            '  reader fn lookup : () -> bool side_effect reads "database:given"\n'
+            '  boundary_out fn write_file : () -> bool side_effect writes "file:given"\n',
         )
         caller.write_text(
             'from honest_persist import flush as write\n'
             'import honest_persist as store\n'
-            'def interior(): return write(), store.flush()\n'
+            'def interior(): return write(), store.flush(), store.lookup(), store.write_file()\n'
             'def door(): return interior(), write()\n',
             encoding="utf-8",
         )
@@ -142,4 +153,12 @@ def probe_cli_seam_inventory():
         expected_message = "Persisted state write in an interior function. Move it to a declared I/O boundary."
         if messages != [expected_message, expected_message]:
             return [f"Expected an actionable remedy on each persisted-state finding, got {messages!r}"]
+        for rule in ("HC-ST001", "HC-REF008"):
+            evidence = io.StringIO()
+            with redirect_stdout(evidence):
+                result = run_check([str(caller), "--format", "json", "--rule", rule])
+            selected = [d["rule"] for d in json.loads(evidence.getvalue())["diagnostics"]]
+            expected = [item[0] for item in actual if item[0] == rule]
+            if (result, selected) != ("1", expected):
+                return [f"Selecting only {rule} must retain its inventory evidence: {result!r}, {selected!r}"]
     return []
