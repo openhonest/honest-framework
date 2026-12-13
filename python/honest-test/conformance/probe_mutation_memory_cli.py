@@ -165,9 +165,13 @@ def probe_failed_baseline_preflight():
                     "undecided", "harness_fault", 7, "1\n"):
             failures.append(f"unchanged exit 7 failed to produce baseline evidence: {report!r}")
         inventory = detail.get("mutation_not_run", [])
+        expected_message = f"Unchanged source {root / 'b_failed.py'} exited 7. Fix the baseline and rerun."
+        if report.get("message") != expected_message:
+            failures.append(f"unchanged baseline failed without repair advice: {report!r}")
         if (detail.get("mutation_caught") != 0 or not inventory
                 or len(inventory) != detail.get("mutation_total")
                 or {row["observation"] for row in inventory} != {"not_run"}
+                or any(not row.get("location") for row in inventory)
                 or {Path(row["source"]).name for row in inventory} != {"a_first.py", "b_failed.py"}):
             failures.append(f"unstarted inventory lost or credited: {detail!r}")
         if marker.exists() or (root / "coverage.json").exists() or output.getvalue():

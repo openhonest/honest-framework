@@ -18,6 +18,7 @@ a dict carrying "problem" and "remedy" (.hd type Fault), recognized by that shap
 """
 
 import json
+from contextlib import nullcontext
 import os
 import sys
 import tempfile
@@ -59,10 +60,10 @@ _COUNT_FIELDS = (
 )
 
 
-def _run_in(src_dir):
+def _run_in(src_dir, work_dir=None):
     """Call run_suite from a throwaway working directory so any coverage.json or
     scaffolding the run writes lands in temp space, not the project tree."""
-    with tempfile.TemporaryDirectory() as work:
+    with (tempfile.TemporaryDirectory() if work_dir is None else nullcontext(work_dir)) as work:
         start = os.getcwd()
         os.chdir(work)
         try:
@@ -76,7 +77,7 @@ def _run_in(src_dir):
             os.chdir(start)
 
 
-def _run_value_fixture(source):
+def _run_value_fixture(source, work_dir=None):
     # These probes exercise loaded declarations. Keep their fixture source out of
     # nested mutation so the tests that assert mutation outcomes stay in control of it.
     root = Path(source)
@@ -93,7 +94,7 @@ def _run_value_fixture(source):
                 (scan / name).write_bytes(sidecar.read_bytes())
         sys.path.insert(0, work)
         try:
-            return _run_in(str(scan))
+            return _run_in(str(scan), work_dir)
         finally:
             sys.path.remove(work)
             sys.modules.pop(imported, None)
@@ -658,6 +659,10 @@ def probe_predicate_generation():
             "characters = lambda token: (print('character', repr(token)), token.isalpha())[1]\n"
             "def integer(token): return (print('integer', token), token.startswith('x'))[1]\n"
             "def literal(token): return (print('literal', token), token == str(0.5))[1]\n"
+            "def identity(fn): return fn\n"
+            "@identity\n"
+            "def whole(token): return (print('whole', token), int(token) == 2)[1]\n"
+            "def scaled(token): return (print('scaled', token), int(token) == 2)[1]\n"
             "def unbounded(token): return len(token) > 100\n"
             "def throwing(token): return {}[token]\n"
             "def recursive(token): return recursive(token)\n"
@@ -667,7 +672,8 @@ def probe_predicate_generation():
             " external=predicate(external), missing=predicate(missing), delegated=predicate(delegated),"
             " throwing=predicate(throwing), invalid_limit=predicate(numeric), recursive=predicate(recursive),"
             " imported=predicate(is_fault), builtin=predicate(str.isdigit), relocated=predicate(relocated),"
-            " integer=predicate(integer), literal=predicate(literal), unbounded=predicate(unbounded)))\n"
+            " integer=predicate(integer), literal=predicate(literal), unbounded=predicate(unbounded),"
+            " whole=predicate(whole), scaled=predicate(scaled)))\n"
             "alias = vocab\n",
             encoding="utf-8",
         )
@@ -676,6 +682,7 @@ def probe_predicate_generation():
             "[predicates.external]\nvalid = ['xray']\ninvalid = ['xball', 'other']\n"
             "[predicates.integer]\nstrategy = 'fibonacci'\nlimit = 0.03\nfloat = true\nnegative = false\n"
             "[predicates.literal]\nstrategy = 'fibonacci'\nlimit = 0.03\nnegative = false\n"
+            "[predicates.scaled]\nstrategy = 'numeric'\nlimit = 1.5\n"
             "[predicates.invalid_limit]\nstrategy = 'fibonacci'\nlimit = 0.0\n"
             "[predicates.throwing]\nstrategy = 'supplied_only'\nvalid = ['failure']\n"
             "[predicates.imported]\nstrategy = 'supplied_only'\ninvalid = ['value']\n"
@@ -691,6 +698,14 @@ def probe_predicate_generation():
         if failures != ["external", "invalid_limit", "length", "throwing"] or warnings != ["missing", "recursive", "relocated", "unbounded"]:
             return [f"expected the predicate case failures and missing-values warnings, got {report!r}"]
         keyed = {item["location"]: item for item in report["findings"]}
+        for name, message in (
+            ("throwing", "Input 'failure' raised KeyError: 'failure'"),
+            ("external", "Input 'xball' expected False, got True."),
+        ):
+            if (keyed[name]["code"], keyed[name]["message"]) != ("predicate_case_failed", message):
+                return [f"incorrect finding for {name}: {keyed[name]!r}"]
+        if (report["failures"], report["warnings"]) != (len(failures), len(warnings)):
+            return [f"the report must count each predicate finding once: {report!r}"]
         if (keyed["invalid_limit"]["code"], keyed["invalid_limit"]["message"]) != (
             "predicate_case_failed", "Use a positive finite Fibonacci limit.",
         ):
@@ -700,6 +715,10 @@ def probe_predicate_generation():
         ):
             return [f"unbounded length must request supplied values: {keyed['unbounded']!r}"]
         lines = out.getvalue().splitlines()
+        for item in report["findings"]:
+            rendered = f"  {item['code']} ({item['location']}): {item['message']}"
+            if rendered not in lines:
+                return [f"printed report omitted {rendered!r}"]
         character_cases = ("", "a", "A", "0", "a0", "é", "Ω", "١", "²", "_", " ")
         characters = [line for line in lines if line.startswith("character ")]
         if characters[-len(character_cases):] != [f"character {token!r}" for token in character_cases]:
@@ -712,6 +731,13 @@ def probe_predicate_generation():
         literals = [line for line in lines if line.startswith("literal ")]
         if literals[-5:] != [line.replace("integer", "literal", 1) for line in expected_integers]:
             return [f"floating syntax must select a decimal sequence: {literals[-5:]!r}"]
+        whole = [line for line in lines if line.startswith("whole ")]
+        if whole[-3:] != ["whole 514229", "whole 832040", "whole 1346269"]:
+            return [f"the decorated predicate must infer integer sampling: {whole[-3:]!r}"]
+        scaled = [line for line in lines if line.startswith("scaled ")]
+        expected_scaled = [f"scaled {value}" for value in (-1, -1, -2, 0, 1, 1, 2)]
+        if scaled[-len(expected_scaled):] != expected_scaled:
+            return [f"numeric sampling must use integer scale and include negatives: {scaled[-len(expected_scaled):]!r}"]
         expected_numeric = {"numeric 0.0", "numeric 0.01", "numeric 0.02", "numeric 0.03"}
         numeric = [line for line in lines if line.startswith("numeric ")]
         if set(numeric[-5:]) != expected_numeric:
@@ -746,6 +772,9 @@ def probe_bdd_scaffolding():
         files = {path.name for path in generated.glob("*.py")}
         if files != expected:
             return [f"expected generated chain and standard steps, got {files!r} from {report!r}"]
+        chain_source = (generated / "steps_views_selection.py").read_text(encoding="utf-8")
+        if "# Chain views.selection, links in execution order: select\n" not in chain_source:
+            return ["generated scaffolding must name the declared link in execution order"]
         feature = folder / "selection.feature"
         feature.write_text(
             "Feature: Color selection\n"
@@ -803,6 +832,26 @@ def probe_bdd_scaffolding():
         disabled = _run_value_fixture(source)
         if "problem" in disabled or "is_err" in disabled or (folder / "disabled").exists():
             return [f"disabled scaffolding should complete without writing: {disabled!r}"]
+        config.write_text("[bdd]\n", encoding="utf-8")
+        with tempfile.TemporaryDirectory() as work:
+            default = _run_value_fixture(source, work)
+            default_paths = {path.name for path in (Path(work) / "test_scaffolding").glob("*.py")}
+        if default_paths != expected:
+            return [f"BDD without explicit settings must generate the default files: {default_paths!r}, {default!r}"]
+    return []
+
+
+def probe_machine_failure_total():
+    with tempfile.TemporaryDirectory() as source:
+        Path(source, "machine.py").write_text(
+            "from honest_type import state_machine\n"
+            "registered = state_machine({'idle', 'done'}, {'finish'}, {('idle', 'finish'): 'done'}, 'idle')\n"
+            "registered = dict(registered, transitions={**registered['transitions'], ('missing', 'finish'): 'done'})\n",
+            encoding="utf-8",
+        )
+        report = _run_value_fixture(source)
+        if report.get("failures") != 1:
+            return [f"one broken declared transition must produce one machine failure: {report!r}"]
     return []
 
 
@@ -815,6 +864,7 @@ def run():
         ("probe_component_isolation", probe_component_isolation),
         ("probe_predicate_generation", probe_predicate_generation),
         ("probe_bdd_scaffolding", probe_bdd_scaffolding),
+        ("probe_machine_failure_total", probe_machine_failure_total),
         ("probe_run_suite_monitor_samples", probe_run_suite_monitor_samples),
         ("probe_run_suite_purity_and_config", probe_run_suite_purity_and_config),
         ("probe_run_suite_non_ascii_mutation_spans", probe_run_suite_non_ascii_mutation_spans),

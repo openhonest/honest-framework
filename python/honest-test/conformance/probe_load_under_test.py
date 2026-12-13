@@ -78,22 +78,32 @@ def probe_load_under_test():
             "def first(manifest): return first_vocab, first_binding\n"
             "@link(accepts=second_vocab, binds=second_binding)\n"
             "def second(manifest): return second_vocab, second_binding\n"
-            "pipeline = chain(first, second)\n",
+            "@link(accepts=second_vocab, boundary=True)\n"
+            "def terminal(manifest): return manifest\n"
+            "pipeline = chain(chain(first, second), terminal)\n"
+            "invalid_registry = dict(provider=dict(name='incomplete'))\n",
             encoding="utf-8",
         )
         ordered = load_under_test(source_dir)
     contracts = ordered["chain_declarations"]
+    if ordered["providers"]:
+        bad.append(f"an invalid provider must not be loaded: {ordered['providers']!r}")
     if len(contracts) != 1:
         bad.append(f"one live chain declaration was expected, got {contracts!r}")
     else:
         contract = contracts[0]
-        names = [link.__name__ for link in contract["links"]]
-        if names != ["first", "second"]:
-            bad.append(f"the chain order must be first and then second, got {names!r}")
+        if len(contract["links"]) != 2 or contract["links"][-1].__name__ != "terminal":
+            bad.append(f"the contract must keep the two outer links in order: {contract['links']!r}")
         else:
-            upstream_vocab, upstream_binding = contract["links"][0]({})
+            from honest_type.chains import chain_meta
+            first, second = chain_meta(contract["links"][0])["links"]
+            if (first.__name__, second.__name__) != ("first", "second"):
+                bad.append("the nested chain must retain its declared link order")
+            upstream_vocab, upstream_binding = first({})
             if contract["vocab"] is not upstream_vocab or contract["binding"] is not upstream_binding:
                 bad.append("the chain declaration must carry the upstream link's vocabulary and binding")
+        if contract["boundary"] is not True:
+            bad.append("the final boundary link must be reflected in the chain contract")
 
     return bad
 

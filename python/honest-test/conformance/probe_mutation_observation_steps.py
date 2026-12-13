@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from honest_test.io_boundary import _observe_mutation_child
+from honest_test.io_boundary import _check_mutation_sampling, _observe_mutation_child
 
 
 def probe_sampler_timeout():
@@ -20,6 +20,8 @@ def probe_sampler_timeout():
 
 
 def run():
+    assert _check_mutation_sampling(0)["code"] == "unbounded_child"
+    assert _check_mutation_sampling(1) is None
     probe_sampler_timeout()
     streams = (SimpleNamespace(data=0, fileobj=10), SimpleNamespace(data=1, fileobj=11))
     steps = _observe_mutation_child(1024, 0.5, 4, 2.0)

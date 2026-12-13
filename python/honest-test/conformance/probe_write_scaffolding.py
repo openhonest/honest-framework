@@ -24,7 +24,8 @@ def probe_write_scaffolding():
     source = "def register(registry):\n    return registry\n"
 
     with tempfile.TemporaryDirectory() as directory:
-        path = os.path.join(directory, "steps_format_pipeline.py")
+        path = os.path.join(directory, "nested", "steps_format_pipeline.py")
+        write_scaffolding(path, "obsolete")
         write_scaffolding(path, source)
 
         if not os.path.exists(path):

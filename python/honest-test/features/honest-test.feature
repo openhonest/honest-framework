@@ -12,3 +12,8 @@ Feature: Honest Test process observation
     Given delegates, supplied cases, a recursive predicate, and an invalid numeric limit
     When the source directory is checked
     Then generated inputs reach the delegates and each refusal is reported at its predicate
+
+  Scenario: run_suite counts a broken declared transition
+    Given a loaded machine declares a transition from an unknown state
+    When the source directory is checked
+    Then the report counts one machine failure
