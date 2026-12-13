@@ -163,15 +163,15 @@ def load_under_test(src_dir):
     # hd: _contract
     def _contract(module, name, chain):
         chain_links = chain_meta(chain)["links"]
-        flattened = list(chain_links)
-        index = 0
-        while index < len(flattened):
-            link = flattened[index]
+        pending = list(reversed(chain_links))
+        flattened = []
+        while pending:
+            link = pending.pop()
             match is_chain(link):
                 case True:
-                    flattened[index:index + 1] = chain_meta(link)["links"]
+                    pending.extend(reversed(chain_meta(link)["links"]))
                 case _:
-                    index += 1
+                    flattened.append(link)
         upstream = link_meta(next(iter(flattened), None))
         return {
             "name": name, "module": module, "links": chain_links,

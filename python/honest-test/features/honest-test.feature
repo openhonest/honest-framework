@@ -17,3 +17,14 @@ Feature: Honest Test process observation
     Given a loaded machine declares a transition from an unknown state
     When the source directory is checked
     Then the report counts one machine failure
+
+  Scenario: load_under_test preserves nested chain declaration order
+    Given a chain contains an empty chain and repeats a link in different nested chains
+    When the declaration is loaded
+    Then the contract retains both references and uses the first leaf's vocabulary and binding
+    And a boundary in the later nested chain is reflected in the contract
+
+  Scenario: load_under_test propagates a cyclic metadata reader failure
+    Given cyclic chain metadata whose reader fails on its third read
+    When the declaration is loaded
+    Then the loader propagates that failure

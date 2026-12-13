@@ -80,7 +80,7 @@ def probe_load_under_test():
             "def second(manifest): return second_vocab, second_binding\n"
             "@link(accepts=second_vocab, boundary=True)\n"
             "def terminal(manifest): return manifest\n"
-            "pipeline = chain(first, chain(second, terminal))\n"
+            "pipeline = chain(chain(chain(), first, second), chain(second, terminal))\n"
             "invalid_registry = dict(provider=dict(name='incomplete'))\n",
             encoding="utf-8",
         )
@@ -92,19 +92,46 @@ def probe_load_under_test():
         bad.append(f"one live chain declaration was expected, got {contracts!r}")
     else:
         contract = contracts[0]
-        if len(contract["links"]) != 2 or contract["links"][0].__name__ != "first":
+        if len(contract["links"]) != 2:
             bad.append(f"the contract must keep the two outer links in order: {contract['links']!r}")
         else:
             from honest_type.chains import chain_meta
+            empty, first, repeated = chain_meta(contract["links"][0])["links"]
             second, terminal = chain_meta(contract["links"][1])["links"]
+            if chain_meta(empty)["links"] or first.__name__ != "first" or repeated is not second:
+                bad.append("the contract must retain empty and repeated nested declarations")
             if (second.__name__, terminal.__name__) != ("second", "terminal"):
                 bad.append("the nested chain must retain its declared link order")
-            first = contract["links"][0]
             upstream_vocab, upstream_binding = first({})
             if contract["vocab"] is not upstream_vocab or contract["binding"] is not upstream_binding:
                 bad.append("the chain declaration must carry the upstream link's vocabulary and binding")
         if contract["boundary"] is not True:
             bad.append("the final boundary link must be reflected in the chain contract")
+
+    with tempfile.TemporaryDirectory() as source_dir:
+        (Path(source_dir) / "cyclic_metadata.py").write_text(
+            "from honest_type import chain\n"
+            "def build_cycle():\n"
+            "    class BoundedMetadata(dict):\n"
+            "        reads = 0\n"
+            "        def __getitem__(self, key):\n"
+            "            self.reads += 1\n"
+            "            if self.reads == 3:\n"
+            "                raise ValueError('cyclic metadata read three times')\n"
+            "            return super().__getitem__(key)\n"
+            "    pipeline = chain()\n"
+            "    pipeline.__honest_chain__ = BoundedMetadata(links=[pipeline])\n"
+            "    return pipeline\n"
+            "pipeline = build_cycle()\n",
+            encoding="utf-8",
+        )
+        try:
+            load_under_test(source_dir)
+        except ValueError as error:
+            if str(error) != "cyclic metadata read three times":
+                bad.append(f"the loader changed the cyclic metadata diagnostic: {error}")
+        else:
+            bad.append("the loader must propagate the cyclic metadata reader's diagnostic")
 
     return bad
 
