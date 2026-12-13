@@ -191,7 +191,9 @@ def probe_baseline_launch_fault():
     fault = io_boundary._unbounded_child("Injected unchanged-source launch refusal")
     with TemporaryDirectory() as directory:
         root = Path(directory)
-        (root / "baseline.py").write_text("print(0)\n", encoding="utf-8")
+        first_source = "print(0)\n"
+        (root / "a_first.py").write_text(first_source, encoding="utf-8")
+        (root / "b_later.py").write_text("print(1)\n", encoding="utf-8")
         with (
             chdir(root),
             redirect_stdout(io.StringIO()) as output,
@@ -199,8 +201,26 @@ def probe_baseline_launch_fault():
             patch.object(io_boundary, "_start_mutation_child", return_value=fault) as launch,
         ):
             report = run_suite(directory)
-        if report is not fault or launch.call_count != 1 or output.getvalue() or (root / "coverage.json").exists():
+        started = [call.args[0] for call in launch.call_args_list]
+        if report is not fault or started != [first_source] or output.getvalue() or (root / "coverage.json").exists():
             return [f"an unchanged-source launch Fault must stop the suite and propagate unchanged: {report!r}"]
+    return []
+
+
+def probe_preflight_sampler_fault():
+    fault = io_boundary._unbounded_child("Injected suite sampler refusal")
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "baseline.py").write_text("print(0)\n", encoding="utf-8")
+        with (
+            chdir(root),
+            redirect_stdout(io.StringIO()) as output,
+            patch.object(io_boundary, "_sample_group_rss", return_value=fault),
+            patch.object(io_boundary, "_start_mutation_child", side_effect=AssertionError("preflight refused launch")) as launch,
+        ):
+            report = run_suite(directory)
+        if report is not fault or launch.called or output.getvalue() or (root / "coverage.json").exists():
+            return [f"the sampler Fault must abort suite preflight before any launch: {report!r}"]
     return []
 
 
@@ -209,7 +229,7 @@ def run():
     if sys.platform in {"darwin", "linux"}:
         failures += (probe_mutation_memory_cli() + probe_failed_source_sample_in_suite()
                      + probe_memory_limit_after_completed_baseline() + probe_failed_baseline_preflight()
-                     + probe_baseline_launch_fault())
+                     + probe_baseline_launch_fault() + probe_preflight_sampler_fault())
     for failure in failures:
         print(f"FAIL mutation memory CLI: {failure}")
     return int(bool(failures))

@@ -48,3 +48,13 @@ Feature: Honest Test process observation
     Given the process launcher returns a Fault for the unchanged source
     When the source directory is checked
     Then the same Fault is returned without starting candidates or writing coverage
+
+  Scenario: run_suite starts no later baseline after a launch refusal
+    Given two unchanged sources have candidate edits and the first launch returns a Fault
+    When the source directory is checked
+    Then the second source is never launched
+
+  Scenario: run_suite starts no baseline after a sampler refusal
+    Given a source has candidate edits and the preflight sampler returns a Fault
+    When the source directory is checked
+    Then the same Fault is returned without launching any source or writing coverage

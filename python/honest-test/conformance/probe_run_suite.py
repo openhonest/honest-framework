@@ -677,7 +677,7 @@ def probe_predicate_generation():
             "vocab = vocabulary(dict(numeric=predicate(numeric), length=predicate(length),"
             " external=predicate(external), missing=predicate(missing), delegated=predicate(delegated),"
             " throwing=predicate(throwing), invalid_limit=predicate(numeric), recursive=predicate(recursive),"
-            " infinite_limit=predicate(numeric),"
+            " infinite_limit=predicate(numeric), negative_limit=predicate(numeric),"
             " imported=predicate(is_fault), builtin=predicate(str.isdigit), relocated=predicate(relocated),"
             " integer=predicate(integer), literal=predicate(literal), unbounded=predicate(unbounded),"
             " whole=predicate(whole), scaled=predicate(scaled), tiny=predicate(tiny),"
@@ -694,6 +694,7 @@ def probe_predicate_generation():
             "[predicates.scaled]\nstrategy = 'numeric'\nlimit = 1.5\n"
             "[predicates.invalid_limit]\nstrategy = 'fibonacci'\nlimit = 0.0\n"
             "[predicates.infinite_limit]\nstrategy = 'fibonacci'\nlimit = inf\n"
+            "[predicates.negative_limit]\nstrategy = 'fibonacci'\nlimit = -1.0\n"
             "[predicates.throwing]\nstrategy = 'supplied_only'\nvalid = ['failure']\n"
             "[predicates.imported]\nstrategy = 'supplied_only'\ninvalid = ['value']\n"
             "[predicates.builtin]\nstrategy = 'supplied_only'\nvalid = ['1']\n",
@@ -716,7 +717,7 @@ def probe_predicate_generation():
             report = _run_in(source)
         failures = sorted(item["location"] for item in report.get("findings", ()) if item["kind"] == "failure")
         warnings = [item["location"] for item in report.get("findings", ()) if item["kind"] == "warning"]
-        if failures != ["external", "infinite_limit", "invalid_limit", "length", "throwing"] or warnings != [
+        if failures != ["external", "infinite_limit", "invalid_limit", "length", "negative_limit", "throwing"] or warnings != [
             "missing", "recursive", "relocated", "unbounded", "undocumented",
         ]:
             return [f"expected the predicate case failures and missing-values warnings, got {report!r}"]
@@ -729,7 +730,7 @@ def probe_predicate_generation():
                 return [f"incorrect finding for {name}: {keyed[name]!r}"]
         if (report["failures"], report["warnings"]) != (len(failures), len(warnings)):
             return [f"the report must count each predicate finding once: {report!r}"]
-        for name in ("invalid_limit", "infinite_limit"):
+        for name in ("invalid_limit", "infinite_limit", "negative_limit"):
             if (keyed[name]["code"], keyed[name]["message"]) != (
                 "predicate_case_failed", "Use a positive finite Fibonacci limit.",
             ):
