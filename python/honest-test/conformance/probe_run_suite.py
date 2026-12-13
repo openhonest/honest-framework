@@ -655,10 +655,13 @@ def probe_predicate_generation():
             "    return token.startswith('x')\n"
             "def missing(token):\n"
             "    return token.endswith('y')\n"
-            "def delegated(token): return characters(token)\n"
+            "def delegated(token):\n"
+            "    is_fault(token)\n"
+            "    return characters(token)\n"
             "characters = lambda token: (print('character', repr(token)), token.isalpha())[1]\n"
             "def integer(token): return (print('integer', token), token.startswith('x'))[1]\n"
             "def literal(token): return (print('literal', token), token == str(0.5))[1]\n"
+            "def tiny(token): return (print('tiny', token), token == str(0.5))[1]\n"
             "def identity(fn): return fn\n"
             "@identity\n"
             "def whole(token): return (print('whole', token), int(token) == 2)[1]\n"
@@ -666,14 +669,17 @@ def probe_predicate_generation():
             "def unbounded(token): return len(token) > 100\n"
             "def throwing(token): return {}[token]\n"
             "def recursive(token): return recursive(token)\n"
-            "def relocated(token): return token.startswith('m')\n"
+            "def relocated(token): return len(token) == 2\n"
+            "def undocumented(token): return token.startswith('undocumented')\n"
+            "def empty_range(token): return 5 <= len(token) <= 3\n"
             "relocated.__code__ = relocated.__code__.replace(co_name='relocated_code')\n"
             "vocab = vocabulary(dict(numeric=predicate(numeric), length=predicate(length),"
             " external=predicate(external), missing=predicate(missing), delegated=predicate(delegated),"
             " throwing=predicate(throwing), invalid_limit=predicate(numeric), recursive=predicate(recursive),"
             " imported=predicate(is_fault), builtin=predicate(str.isdigit), relocated=predicate(relocated),"
             " integer=predicate(integer), literal=predicate(literal), unbounded=predicate(unbounded),"
-            " whole=predicate(whole), scaled=predicate(scaled)))\n"
+            " whole=predicate(whole), scaled=predicate(scaled), tiny=predicate(tiny),"
+            " undocumented=predicate(undocumented), empty_range=predicate(empty_range)))\n"
             "alias = vocab\n",
             encoding="utf-8",
         )
@@ -682,6 +688,7 @@ def probe_predicate_generation():
             "[predicates.external]\nvalid = ['xray']\ninvalid = ['xball', 'other']\n"
             "[predicates.integer]\nstrategy = 'fibonacci'\nlimit = 0.03\nfloat = true\nnegative = false\n"
             "[predicates.literal]\nstrategy = 'fibonacci'\nlimit = 0.03\nnegative = false\n"
+            "[predicates.tiny]\nstrategy = 'fibonacci'\nlimit = 0.005\nnegative = false\n"
             "[predicates.scaled]\nstrategy = 'numeric'\nlimit = 1.5\n"
             "[predicates.invalid_limit]\nstrategy = 'fibonacci'\nlimit = 0.0\n"
             "[predicates.throwing]\nstrategy = 'supplied_only'\nvalid = ['failure']\n"
@@ -695,7 +702,9 @@ def probe_predicate_generation():
             report = _run_in(source)
         failures = sorted(item["location"] for item in report.get("findings", ()) if item["kind"] == "failure")
         warnings = [item["location"] for item in report.get("findings", ()) if item["kind"] == "warning"]
-        if failures != ["external", "invalid_limit", "length", "throwing"] or warnings != ["missing", "recursive", "relocated", "unbounded"]:
+        if failures != ["external", "invalid_limit", "length", "throwing"] or warnings != [
+            "missing", "recursive", "relocated", "unbounded", "undocumented",
+        ]:
             return [f"expected the predicate case failures and missing-values warnings, got {report!r}"]
         keyed = {item["location"]: item for item in report["findings"]}
         for name, message in (
@@ -731,6 +740,9 @@ def probe_predicate_generation():
         literals = [line for line in lines if line.startswith("literal ")]
         if literals[-5:] != [line.replace("integer", "literal", 1) for line in expected_integers]:
             return [f"floating syntax must select a decimal sequence: {literals[-5:]!r}"]
+        tiny = [line for line in lines if line.startswith("tiny ")]
+        if tiny[-2:] != ["tiny 0.0", "tiny 0.01"]:
+            return [f"positive fractional scaled limit must admit sampling: {tiny[-2:]!r}"]
         whole = [line for line in lines if line.startswith("whole ")]
         if whole[-3:] != ["whole 514229", "whole 832040", "whole 1346269"]:
             return [f"the decorated predicate must infer integer sampling: {whole[-3:]!r}"]
@@ -758,7 +770,8 @@ def probe_bdd_scaffolding():
             "colors = vocabulary(dict(color={'red'}))\n"
             "@link(accepts=colors, binds=dict(color='chosen'))\n"
             "def select(manifest): return manifest\n"
-            "selection = chain(select)\n",
+            "def finish(manifest): return manifest\n"
+            "selection = chain(select, finish)\n",
             encoding="utf-8",
         )
         generated = folder / "generated"
@@ -773,7 +786,7 @@ def probe_bdd_scaffolding():
         if files != expected:
             return [f"expected generated chain and standard steps, got {files!r} from {report!r}"]
         chain_source = (generated / "steps_views_selection.py").read_text(encoding="utf-8")
-        if "# Chain views.selection, links in execution order: select\n" not in chain_source:
+        if "# Chain views.selection, links in execution order: select, finish\n" not in chain_source:
             return ["generated scaffolding must name the declared link in execution order"]
         feature = folder / "selection.feature"
         feature.write_text(

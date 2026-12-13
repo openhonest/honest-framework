@@ -67,7 +67,8 @@ def probe_unavailable_sampling_in_suite():
     with TemporaryDirectory() as directory:
         root = Path(directory)
         fixture = root / "fixture.py"
-        fixture.write_text("counter = 123\n")
+        executed = root / "source-ran"
+        fixture.write_text(f"counter = 123\nopen({str(executed)!r}, 'w').close()\n", encoding="utf-8")
         settings = os.environ.copy()
         try:
             os.environ["PATH"] = directory
@@ -79,6 +80,8 @@ def probe_unavailable_sampling_in_suite():
             os.environ.update(settings)
         if result.get("code") != "unbounded_child":
             return [f"the normal suite must surface unavailable sampling, got {result!r}"]
+        if executed.exists():
+            return ["a refused sampler preflight must precede source execution and import"]
         if without_mutants.get("mutation_total") != 0:
             return [f"a source with no mutants must finish without a sampler, got {without_mutants!r}"]
     return []

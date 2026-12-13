@@ -80,7 +80,7 @@ def probe_load_under_test():
             "def second(manifest): return second_vocab, second_binding\n"
             "@link(accepts=second_vocab, boundary=True)\n"
             "def terminal(manifest): return manifest\n"
-            "pipeline = chain(chain(first, second), terminal)\n"
+            "pipeline = chain(first, chain(second, terminal))\n"
             "invalid_registry = dict(provider=dict(name='incomplete'))\n",
             encoding="utf-8",
         )
@@ -92,13 +92,14 @@ def probe_load_under_test():
         bad.append(f"one live chain declaration was expected, got {contracts!r}")
     else:
         contract = contracts[0]
-        if len(contract["links"]) != 2 or contract["links"][-1].__name__ != "terminal":
+        if len(contract["links"]) != 2 or contract["links"][0].__name__ != "first":
             bad.append(f"the contract must keep the two outer links in order: {contract['links']!r}")
         else:
             from honest_type.chains import chain_meta
-            first, second = chain_meta(contract["links"][0])["links"]
-            if (first.__name__, second.__name__) != ("first", "second"):
+            second, terminal = chain_meta(contract["links"][1])["links"]
+            if (second.__name__, terminal.__name__) != ("second", "terminal"):
                 bad.append("the nested chain must retain its declared link order")
+            first = contract["links"][0]
             upstream_vocab, upstream_binding = first({})
             if contract["vocab"] is not upstream_vocab or contract["binding"] is not upstream_binding:
                 bad.append("the chain declaration must carry the upstream link's vocabulary and binding")
