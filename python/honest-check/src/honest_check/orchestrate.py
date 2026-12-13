@@ -54,7 +54,7 @@ from .rules import check_chain_intake, check_source
 from .seams import check_seams
 
 _CODE_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".rb", ".go")
-_PREVIEW_RULES = {"HC-OR001", "HC-P018"}
+_PREVIEW_RULES = {"HC-P018"}
 
 _BY_FORMAT = {
     "human": format_human,
