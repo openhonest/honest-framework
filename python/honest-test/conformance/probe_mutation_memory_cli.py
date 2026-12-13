@@ -8,7 +8,9 @@ from pathlib import Path
 import runpy
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+from honest_test import io_boundary
 from _cleanup_control import run_suite
 
 _HEAVY = (
@@ -185,11 +187,29 @@ def probe_failed_baseline_preflight():
         return failures
 
 
+def probe_baseline_launch_fault():
+    fault = io_boundary._unbounded_child("Injected unchanged-source launch refusal")
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "baseline.py").write_text("print(0)\n", encoding="utf-8")
+        with (
+            chdir(root),
+            redirect_stdout(io.StringIO()) as output,
+            patch.object(io_boundary, "_sample_group_rss", return_value=1),
+            patch.object(io_boundary, "_start_mutation_child", return_value=fault) as launch,
+        ):
+            report = run_suite(directory)
+        if report is not fault or launch.call_count != 1 or output.getvalue() or (root / "coverage.json").exists():
+            return [f"an unchanged-source launch Fault must stop the suite and propagate unchanged: {report!r}"]
+    return []
+
+
 def run():
     failures = probe_unavailable_sampling_in_suite()
     if sys.platform in {"darwin", "linux"}:
         failures += (probe_mutation_memory_cli() + probe_failed_source_sample_in_suite()
-                     + probe_memory_limit_after_completed_baseline() + probe_failed_baseline_preflight())
+                     + probe_memory_limit_after_completed_baseline() + probe_failed_baseline_preflight()
+                     + probe_baseline_launch_fault())
     for failure in failures:
         print(f"FAIL mutation memory CLI: {failure}")
     return int(bool(failures))

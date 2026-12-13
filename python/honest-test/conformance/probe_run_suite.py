@@ -637,6 +637,7 @@ def probe_component_isolation():
 def probe_predicate_generation():
     from contextlib import redirect_stdout
     from io import StringIO
+    from math import isfinite
     from unittest.mock import patch
 
     from honest_test import io_boundary
@@ -676,6 +677,7 @@ def probe_predicate_generation():
             "vocab = vocabulary(dict(numeric=predicate(numeric), length=predicate(length),"
             " external=predicate(external), missing=predicate(missing), delegated=predicate(delegated),"
             " throwing=predicate(throwing), invalid_limit=predicate(numeric), recursive=predicate(recursive),"
+            " infinite_limit=predicate(numeric),"
             " imported=predicate(is_fault), builtin=predicate(str.isdigit), relocated=predicate(relocated),"
             " integer=predicate(integer), literal=predicate(literal), unbounded=predicate(unbounded),"
             " whole=predicate(whole), scaled=predicate(scaled), tiny=predicate(tiny),"
@@ -691,6 +693,7 @@ def probe_predicate_generation():
             "[predicates.tiny]\nstrategy = 'fibonacci'\nlimit = 0.005\nnegative = false\n"
             "[predicates.scaled]\nstrategy = 'numeric'\nlimit = 1.5\n"
             "[predicates.invalid_limit]\nstrategy = 'fibonacci'\nlimit = 0.0\n"
+            "[predicates.infinite_limit]\nstrategy = 'fibonacci'\nlimit = inf\n"
             "[predicates.throwing]\nstrategy = 'supplied_only'\nvalid = ['failure']\n"
             "[predicates.imported]\nstrategy = 'supplied_only'\ninvalid = ['value']\n"
             "[predicates.builtin]\nstrategy = 'supplied_only'\nvalid = ['1']\n",
@@ -698,11 +701,22 @@ def probe_predicate_generation():
         )
         out = StringIO()
         # Keep source parsing and live declarations, and leave nested mutation to its own probes.
-        with redirect_stdout(out), patch.object(io_boundary, "source_mutants", return_value=[]):
+        generate = io_boundary.fibonacci_sequence
+
+        def finite_fibonacci(limit, negative):
+            if not isfinite(limit):
+                raise AssertionError("a nonfinite setting must be rejected before generation")
+            return generate(limit, negative)
+
+        with (
+            redirect_stdout(out),
+            patch.object(io_boundary, "source_mutants", return_value=[]),
+            patch.object(io_boundary, "fibonacci_sequence", side_effect=finite_fibonacci),
+        ):
             report = _run_in(source)
         failures = sorted(item["location"] for item in report.get("findings", ()) if item["kind"] == "failure")
         warnings = [item["location"] for item in report.get("findings", ()) if item["kind"] == "warning"]
-        if failures != ["external", "invalid_limit", "length", "throwing"] or warnings != [
+        if failures != ["external", "infinite_limit", "invalid_limit", "length", "throwing"] or warnings != [
             "missing", "recursive", "relocated", "unbounded", "undocumented",
         ]:
             return [f"expected the predicate case failures and missing-values warnings, got {report!r}"]
@@ -715,10 +729,11 @@ def probe_predicate_generation():
                 return [f"incorrect finding for {name}: {keyed[name]!r}"]
         if (report["failures"], report["warnings"]) != (len(failures), len(warnings)):
             return [f"the report must count each predicate finding once: {report!r}"]
-        if (keyed["invalid_limit"]["code"], keyed["invalid_limit"]["message"]) != (
-            "predicate_case_failed", "Use a positive finite Fibonacci limit.",
-        ):
-            return [f"invalid configuration must retain its reported code and advice: {keyed['invalid_limit']!r}"]
+        for name in ("invalid_limit", "infinite_limit"):
+            if (keyed[name]["code"], keyed[name]["message"]) != (
+                "predicate_case_failed", "Use a positive finite Fibonacci limit.",
+            ):
+                return [f"invalid configuration must retain its reported code and advice: {keyed[name]!r}"]
         if (keyed["unbounded"]["code"], keyed["unbounded"]["message"]) != (
             "missing_supplied_values", "Supply valid and invalid inputs in honest-test.toml.",
         ):
@@ -868,6 +883,29 @@ def probe_machine_failure_total():
     return []
 
 
+def probe_adversarial_rejection_total():
+    from unittest.mock import patch
+
+    from honest_test import io_boundary
+    from honest_type import transition
+
+    source = _FIXTURES / "adopter_machine"
+    standard = _run_value_fixture(source)
+
+    def accept_one_adversarial_state(machine, state, event):
+        if state == "\0cart" and event == "pay":
+            return {"state": "paid"}
+        return transition(machine, state, event)
+
+    with patch.object(io_boundary, "transition", side_effect=accept_one_adversarial_state):
+        report = _run_value_fixture(source)
+    expected = (1, standard["adversarial_rejected"] - 1)
+    actual = (report.get("failures"), report.get("adversarial_rejected"))
+    if actual != expected:
+        return [f"one accepted adversarial state must add a failure and remove a rejection: {actual!r}"]
+    return []
+
+
 def run():
     failed = 0
     for name, probe in (
@@ -878,6 +916,7 @@ def run():
         ("probe_predicate_generation", probe_predicate_generation),
         ("probe_bdd_scaffolding", probe_bdd_scaffolding),
         ("probe_machine_failure_total", probe_machine_failure_total),
+        ("probe_adversarial_rejection_total", probe_adversarial_rejection_total),
         ("probe_run_suite_monitor_samples", probe_run_suite_monitor_samples),
         ("probe_run_suite_purity_and_config", probe_run_suite_purity_and_config),
         ("probe_run_suite_non_ascii_mutation_spans", probe_run_suite_non_ascii_mutation_spans),

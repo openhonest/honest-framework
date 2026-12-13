@@ -80,6 +80,15 @@ def probe_unavailable_sampler():
 
 
 def probe_sampler_scope():
+    fault = boundary._unbounded_child("Injected process sampler refusal")
+    with (
+        patch.object(boundary, "_sample_group_rss", return_value=fault),
+        patch.object(boundary, "_start_mutation_child", side_effect=AssertionError("sampler refused launch")) as launch,
+    ):
+        refused = run_mutant_suite("print('must not start')")
+    if refused is not fault or launch.called:
+        return [f"a sampler Fault must block launch and propagate unchanged: {refused!r}"]
+
     with TemporaryDirectory() as directory:
         program = Path(directory) / "ps"
         program.write_text("#!/bin/sh\nexit 0\n")

@@ -28,3 +28,23 @@ Feature: Honest Test process observation
     Given cyclic chain metadata whose reader fails on its third read
     When the declaration is loaded
     Then the loader propagates that failure
+
+  Scenario: run_suite distinguishes accepted adversarial state inputs
+    Given a transition reader accepts one generated invalid state
+    When the machine is checked
+    Then the report adds one failure and removes one adversarial rejection
+
+  Scenario: run_suite rejects an infinite Fibonacci limit before sampling
+    Given a predicate configures an infinite Fibonacci limit
+    When the source directory is checked
+    Then the report rejects the limit before invoking the generator
+
+  Scenario: run_mutant_suite propagates a sampler refusal before launch
+    Given the process sampler returns a Fault before launch
+    When the source is submitted
+    Then the entry point returns the same Fault and starts no child
+
+  Scenario: run_suite propagates an unchanged-source launch refusal
+    Given the process launcher returns a Fault for the unchanged source
+    When the source directory is checked
+    Then the same Fault is returned without starting candidates or writing coverage
