@@ -1,7 +1,19 @@
 {
   "module": "honest-components",
-  "note": "The portable honest-components conformance suite: language-agnostic cases every implementation must pass. A case is either element-shaped (a public function, an `element` of attributes wrapped so getAttribute reads it, and any `rest` args) or args-shaped (literal positional `args`); the runner applies the function and deep-compares. Portable: the pure per-component behaviours (toggled/handle for the switch, accordionExpanded/accordionHandle for the accordion) and the CSS namespace contract transforms (scopeCss, tokenContractViolations, mergeTokenContracts, section 6). Unit-tested only: the shared runtime's enhance and scan need an event bus, splitRules is an internal helper of scopeCss, and mergeTokenContracts' loud-failure path is a throw. genX's uix is the reference of record.",
+  "note": "The portable honest-components conformance suite: language-agnostic cases every implementation must pass. A case is either element-shaped (a public function, an `element` of attributes wrapped so getAttribute reads it, and any `rest` args) or args-shaped (literal positional `args`); the runner applies the function and deep-compares. Portable: the pure per-component behaviours (toggled/handle for the switch, accordionExpanded/accordionHandle for the accordion, modalHandle for a dialog) and the CSS namespace contract transforms (scopeCss, tokenContractViolations, mergeTokenContracts, section 6). Unit-tested only: the shared runtime's enhance and scan need an event bus, splitRules is an internal helper of scopeCss, and mergeTokenContracts' loud-failure path is a throw. genX's uix is the reference of record.",
   "cases": [
+    {
+      "id": "modal-open",
+      "function": "modalHandle",
+      "args": [{"open": true}, {"type": "toggle"}],
+      "expected": {"aria-hidden": "false"}
+    },
+    {
+      "id": "modal-dismissed",
+      "function": "modalHandle",
+      "args": [{"open": false}, {"type": "toggle"}],
+      "expected": {"aria-hidden": "true"}
+    },
     {
       "id": "toggled-on",
       "function": "toggled",

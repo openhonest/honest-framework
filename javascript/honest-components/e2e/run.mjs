@@ -1,4 +1,5 @@
 // Real DOM and CSS controls for component ownership. CI installs Playwright through honest-DOM.
+import { interactive } from "./interactive.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -92,6 +93,7 @@ try {
     inside: "yes", outside: "", sibling: "", compoundGlobal: "", insideLayer: "yes", outsideLayer: "",
   });
   console.log("e2e: passed — nested ownership and CSS namespace enforcement in Chromium.");
+  await interactive(page);
 } finally {
   await browser?.close();
   server.close();

@@ -10,14 +10,21 @@ export const ACTIVATION_KEYS = new Set(["Enter", " "]);
 
 // Apply an attribute change set to an element, writing each attribute only when it differs (idempotency).
 // The `_preventDefault` marker is not an attribute — it tells the boundary to suppress the default; a
-// null change set is a no-op.
+// null change set is a no-op. Apply related [element, attributes] pairs in _updates
+// before moving _focus. A null attribute value removes a boolean attribute.
 export function applyChanges(el, changes) {
-  const attributeNames = { true: () => [], false: () => Object.keys(changes) };
-  for (const name of attributeNames[changes === null]()) {
-    for (const changed of [name].filter((key) => key !== "_preventDefault" && el.getAttribute(key) !== changes[key])) {
-      el.setAttribute(changed, changes[changed]);
+  const { _preventDefault, _focus, _updates = [], ...attributes } = changes ?? {};
+  for (const [target, patch] of [[el, attributes], ..._updates]) {
+    const changed = Object.entries(patch).filter(([name, value]) => target.getAttribute(name) !== value);
+    for (const [name, value] of changed) {
+      const write = {
+        true: () => target.removeAttribute(name),
+        false: () => target.setAttribute(name, value),
+      };
+      write[value === null]();
     }
   }
+  _focus?.focus();
 }
 
 // Enhance one element: subscribe it to each of the component's events through the injected bus, applying
