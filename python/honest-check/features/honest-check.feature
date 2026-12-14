@@ -115,3 +115,13 @@ Feature: Checker CLI configuration admission
     Given two modules with bare references
     When a single module is selected
     Then only that module contributes bare reference findings
+
+  Scenario: _assigned_call_evidence follows visible reflective bindings
+    Given a local target assigned by getattr or an import and another target overwritten before use
+    When a call uses each target
+    Then the call through the reflective binding inherits the key evidence and the overwritten binding stays quiet
+
+  Scenario: check_source classifies interpolated reflection keys
+    Given formatted names containing an unrestricted parameter, a finite Literal or an unknown expression
+    When the preview rule checks those call targets
+    Then it reports an error, no finding and an informational finding respectively

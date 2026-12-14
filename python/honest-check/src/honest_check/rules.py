@@ -39,7 +39,7 @@ from .decorators import (
     link_declares_emits,
 )
 from .diagnostics import diagnostic, file_diagnostic
-from .dispatch_guards import _guarded_read, _hc_p020, _subscript_key
+from .dispatch_guards import _contains, _guarded_read, _hc_p020, _scope_of, _subscript_key
 from .nodes import (
     _field,
     _text,
@@ -1132,7 +1132,9 @@ def _reflective_call_evidence(ctx, node):
 def _reflection_key_evidence(key):
     match key.type:
         case "string":
-            return None
+            fields = filter(lambda part: part.type == "interpolation", key.named_children)
+            evidence = {_reflection_key_evidence(_field(part, "expression")) for part in fields}
+            return choose("error" in evidence, "error", choose("info" in evidence, "info", None))
         case "identifier":
             params = _field(enclosing_function(key), "parameters")
             candidates = pick(
@@ -1169,7 +1171,7 @@ def _finite_literal_annotation(annotation):
     return False
 
 
-def _dynamic_call_evidence(ctx, call):
+def _dynamic_call_evidence(ctx, call, bindings):
     target = _field(call, "function")
     match _text(target):
         case "eval" | "exec":
@@ -1178,6 +1180,8 @@ def _dynamic_call_evidence(ctx, call):
     match getattr(owner, "type", None):
         case "call":
             return _reflective_call_evidence(ctx, owner)
+        case "identifier":
+            return _assigned_call_evidence(ctx, owner, bindings)
     return None
 
 
@@ -1187,7 +1191,11 @@ def _hc_p018(ctx):
         "info": "Call target bounds could not be determined. Declare the finite dispatch targets.",
     }
     calls = filter(lambda node: node.type == "call", ctx["nodes"])
-    evidence = ((call, _dynamic_call_evidence(ctx, call)) for call in calls)
+    bindings = {}
+    for assignment in filter(lambda node: node.type == "assignment", ctx["nodes"]):
+        left = _field(assignment, "left")
+        bindings.setdefault(_text(left), []).append(assignment)
+    evidence = ((call, _dynamic_call_evidence(ctx, call, bindings)) for call in calls)
     return [
         diagnostic(ctx, "HC-P018", severity, messages[severity], call)
         for call, severity in filter(lambda item: item[1] is not None, evidence)
@@ -1232,3 +1240,19 @@ def check_source(context, declaration, *, startup=False):
         ),
     )
     return syntax + apply_suppression(ctx, combined)
+
+
+# hd: _assigned_call_evidence
+def _assigned_call_evidence(ctx, owner, bindings):
+    candidates = reversed(read_or(bindings, _text(owner), ()))
+    earlier = filter(lambda node: node.end_byte <= owner.start_byte, candidates)
+    binding = next(filter(lambda node: _scope_of(node) == _scope_of(owner), earlier), None)
+    value = _field(binding, "right")
+    match _text(_field(value, "function")):
+        case "getattr" | "importlib.import_module" | "__import__":
+            evidence = _reflective_call_evidence(ctx, value)
+        case _:
+            return None
+    # A binding inside a different branch need not reach this call.
+    conditional = not _contains(binding.parent.parent, owner)
+    return choose(conditional and evidence == "error", "info", evidence)
