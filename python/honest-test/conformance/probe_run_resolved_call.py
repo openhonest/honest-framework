@@ -74,6 +74,19 @@ def probe_run_resolved_call():
         if composed != 13:
             bad.append(f"a $call argument should be applied bottom-up: add(double(5), 3) should return 13, got {composed!r}")
 
+    calls = []
+
+    async def record(value):
+        calls.append(value)
+        return value + 1
+
+    inner = {"$call": record, "args": [1]}
+    outer = {"$call": record, "args": [inner]}
+    keyword = {"$call": record, "args": [7]}
+    result = run_resolved_call({"function": _add, "args": [outer], "kwargs": {"b": keyword}})
+    if result != 11 or calls != [1, 2, 7]:
+        bad.append(f"application order or async results changed: {calls!r}, {result!r}")
+
     return bad
 
 

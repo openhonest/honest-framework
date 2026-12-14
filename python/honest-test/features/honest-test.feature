@@ -58,3 +58,31 @@ Feature: Honest Test process observation
     Given a source has candidate edits and the preflight sampler returns a Fault
     When the source directory is checked
     Then the same Fault is returned without launching any source or writing coverage
+
+  Scenario: _lookup looks up a named function
+    Given a portable value oracle case
+    Then the mapped callable retains its identity
+
+  Scenario: _record_fault records the missing function name
+    Given a portable value oracle case
+    Then the first resolution fault names the missing symbol
+
+  Scenario: _resolve resolves nested references
+    Given a portable value oracle case
+    Then a reference inside a list resolves to its callable
+
+  Scenario: _resolve_args preserves positional argument order
+    Given a portable value oracle case
+    Then the resolved arguments follow the supplied order
+
+  Scenario: _apply requests nested applications before their parents
+    Given a portable value oracle case
+    Then a child result becomes the argument of its parent
+
+  Scenario: _call_steps prepares positional applications before keyword applications
+    Given a portable value oracle case
+    Then the final request contains the completed positional and keyword values
+
+  Scenario: _execute_calls drives each requested coroutine to completion
+    Given a portable value oracle case
+    Then the next application receives the finished value
