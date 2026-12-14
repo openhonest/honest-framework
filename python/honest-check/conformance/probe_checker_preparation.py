@@ -1,7 +1,13 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from honest_check.boundary import _inventory_plan, discover_files, read_command_config, read_seam_inventory
+from honest_check.boundary import (
+    _inventory_plan,
+    _package_metadata,
+    discover_files,
+    read_command_config,
+    read_seam_inventory,
+)
 from honest_check.seams import check_seams, run_seam_rules
 from honest_design import read_hd
 
@@ -14,6 +20,11 @@ def probe_checker_preparation():
         invalid = read_seam_inventory(["bad\x00path"])
         assert invalid["problem"].startswith("cannot read seam inventory: ")
         config = package / "pyproject.toml"
+        assert _package_metadata(package) == {}
+        config.write_bytes(b"\xff")
+        assert _package_metadata(package) == {}
+        config.write_text("[invalid")
+        assert _package_metadata(package) == {}
         config.write_text('[project]\nname = "demo"\ndependencies = ["a_B>=2"]\n')
         assert read_command_config(str(config)) == {
             "directory": str(package), "data": {"project": {"name": "demo", "dependencies": ["a_B>=2"]}},
