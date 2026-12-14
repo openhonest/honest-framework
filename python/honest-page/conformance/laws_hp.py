@@ -541,6 +541,7 @@ def _law_classified_intake_and_reply():
         numeric_search = await _drive(app, "GET", "/search", query=urlencode({"_state": '{"search":3}'}).encode())
         rejected = await _drive(app, "POST", path, query=b"option_id=unknown",
                                 headers=[(b"x-request-id", b"failed-reply")])
+        blank_state = await _drive(app, "POST", path, body=b"_state=")
         bad_state = await _drive(app, "POST", path, body=b"_state=%5B%5D")
         malformed = await _drive(app, "GET", "/search", query=b"_state=%7B")
         unconfigured = await _drive(create_app(), "POST", path)
@@ -573,7 +574,8 @@ def _law_classified_intake_and_reply():
             bad.append("reply must receive the original request and classified merged manifest exactly once")
         if numeric_search["status"] != 200 or b"alpha" in numeric_search["body"]:
             bad.append("numeric JSON search must classify as a token and return the filtered fragment")
-        for response, code in ((rejected, "unrecognized"), (bad_state, "invalid_state"), (malformed, "invalid_state")):
+        for response, code in ((rejected, "unrecognized"), (bad_state, "invalid_state"),
+                               (blank_state, "invalid_state"), (malformed, "invalid_state")):
             if response["status"] != 422:
                 bad.append(f"{code} must answer 422")
             elif (record := json.loads(response["body"]))["code"] != code or record["category"] != "client" or not record["is_err"]:

@@ -156,7 +156,7 @@ async def _submitted_state(request, query_state):
             return query_state
         case _:
             body = await request.body()
-            fields = dict(parse_qsl(body.decode("utf-8")))
+            fields = dict(parse_qsl(body.decode("utf-8"), keep_blank_values=True))
             match fields:
                 case {"_state": state}:
                     return state
