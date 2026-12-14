@@ -71,7 +71,7 @@ def enumerate_check_constraints(schema):
     # inherits: hd=python/honest-test/honest-test-components.hd::_base_row -> feature=python/honest-test/features/honest-test.feature::_base_row fills a row from declared types -> test=python/honest-test/conformance/probe_enumerate_check_constraints.py::probe_enumerate_check_constraints
     # hd: _base_row
     def _base_row(columns):
-        return {name: _read_or(_DEFAULTS, column["type"], "value") for name, column in columns.items()}
+        return {name: _read_or(_DEFAULTS, column["type"], _DEFAULTS["TEXT"]) for name, column in columns.items()}
 
     # inherits: hd=python/honest-test/honest-test-components.hd::_table_cases -> feature=python/honest-test/features/honest-test.feature::_table_cases enumerates each checked column -> test=python/honest-test/conformance/probe_enumerate_check_constraints.py::probe_enumerate_check_constraints
     # hd: _table_cases

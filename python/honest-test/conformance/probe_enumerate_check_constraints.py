@@ -50,6 +50,19 @@ _NO_CHECK_SCHEMA = {
 def probe_enumerate_check_constraints():
     bad = []
 
+    samples = {"id": 1, "label": "value", "weight": 1.0, "payload": b"x", "extra": "value"}
+    columns = {
+        "id": {"type": "INTEGER"}, "label": {"type": "TEXT"}, "weight": {"type": "REAL"},
+        "payload": {"type": "BLOB"}, "extra": {"type": "VARCHAR"},
+        "quantity": {"type": "INTEGER", "check": "quantity >= 10"},
+    }
+    example, = enumerate_check_constraints({"inventory": {"columns": columns, "primary_key": ["id"]}})
+    for field, quantity in (("conforming_row", 10), ("violating_row", 9)):
+        row = example[field]
+        expected = {**samples, "quantity": quantity}
+        if row != expected or any(type(row[key]) is not type(value) for key, value in expected.items()):
+            bad.append(f"{field} must preserve native sample values, got {row!r}")
+
     cases = enumerate_check_constraints(_ONE_CHECK_SCHEMA)
     if not isinstance(cases, list):
         bad.append(f"enumerate_check_constraints should return a list, got {cases!r}")
