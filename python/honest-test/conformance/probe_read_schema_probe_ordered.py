@@ -125,6 +125,26 @@ def probe_read_schema_probe_ordered():
         if key != [("id",)]:
             failures.append(f"table setup must install the declared single-column primary key, got {key!r}")
 
+    with closing(_connect()) as connection:
+        table = {"columns": {"summary": {"type": "VARCHAR"}}, "primary_key": []}
+        observed = read_schema_probe("widgets", table, lambda: connection)
+        if observed != ["round_trip_equal", "undeclared_column_rejected", "empty_rows"]:
+            failures.append(f"implicit nullable field must not prompt an omission probe: {observed!r}")
+        stored = connection.execute("SELECT summary FROM widgets").fetchall()
+        nullable = connection.execute("SELECT [notnull] FROM pragma_table_info('widgets')").fetchall()
+        if stored != [("value",)] or nullable != [(0,)]:
+            failures.append(f"unexpected fallback or implicit nullability: {stored!r}, {nullable!r}")
+
+    # SQLite resolves the temporary table first. It deliberately accepts both invalid operations.
+    for label, extra in (("label", "no_such_column"), ("NO_SUCH_COLUMN", "no_such_column_0")):
+        with closing(_connect()) as connection:
+            connection.execute(f"CREATE TEMP TABLE widgets (name TEXT, {label} TEXT, {extra} TEXT)")
+            table = {"columns": {"name": _REQUIRED_TEXT, label: _NULLABLE_TEXT}, "primary_key": []}
+            observed = read_schema_probe("widgets", table, lambda: connection)
+            expected = ["round_trip_equal", "undeclared_column_accepted", "missing_required_field_accepted", "empty_rows"]
+            if observed != expected:
+                failures.append(f"permissive table with extra column {extra!r}: {observed!r}")
+
     for declared_name in ("no_such_column", "NO_SUCH_COLUMN"):
         table = {"columns": {declared_name: _NULLABLE_TEXT}, "primary_key": []}
         outcomes = read_schema_probe("widgets", table, _connect)

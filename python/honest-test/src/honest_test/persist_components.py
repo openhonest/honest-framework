@@ -115,11 +115,11 @@ def _execute_schema(connect, steps):
     connection.execute(next(steps))
     result = None
     while (request := steps.send(result))[0] is not None:
-        arguments, fetch, decode = request
+        arguments, decode = request
         try:
             result = connection.execute(*arguments)
-            match fetch:
-                case True:
+            match arguments:
+                case (_,):  # Only queries have no bound parameters.
                     result = result.fetchall()
             result = decode(result)
         except Exception:
@@ -156,12 +156,12 @@ def _schema_steps(table_name, table):
     values = [_row_value(column) for _, column in columns]
     placeholders = ", ".join(["?"] * len(values))
 
-    inserted = yield (f"INSERT INTO {table_name} ({', '.join(names)}) VALUES ({placeholders})", values), False, lambda cursor: True
+    inserted = yield (f"INSERT INTO {table_name} ({', '.join(names)}) VALUES ({placeholders})", values), lambda cursor: True
     equal = False
     match inserted:
         case True:
-            equal = yield (f"SELECT {', '.join(names)} FROM {table_name}",), True, lambda rows: (
-                len(rows) == 1 and list(rows[0]) == values
+            equal = yield (f"SELECT {', '.join(names)} FROM {table_name}",), lambda rows: (
+                len(rows) == 1 and list(next(iter(rows))) == values
             )
     outcome = _choose(equal, "round_trip_equal", "round_trip_mismatch")
     outcomes.append(outcome)
@@ -173,7 +173,7 @@ def _schema_steps(table_name, table):
         *(f"no_such_column_{index}" for index in range(len(declared_columns))),
     )
     undeclared_column = next(filter(lambda name: name not in declared_columns, candidates))
-    column_rows = yield (f"SELECT {undeclared_column} FROM {table_name}",), True, lambda rows: rows
+    column_rows = yield (f"SELECT {undeclared_column} FROM {table_name}",), lambda rows: rows
     outcome = _choose(column_rows is None, "undeclared_column_rejected", "undeclared_column_accepted")
     outcomes.append(outcome)
 
@@ -192,11 +192,11 @@ def _schema_steps(table_name, table):
         inserted = yield (
             f"INSERT INTO {table_name} ({', '.join(remaining_names)}) VALUES ({remaining_placeholders})",
             remaining_values,
-        ), False, lambda cursor: cursor
+        ), lambda cursor: cursor
         outcome = _choose(inserted is None, "missing_required_field_rejected", "missing_required_field_accepted")
         outcomes.append(outcome)
 
-    rows = yield (f"SELECT * FROM {table_name} WHERE 1 = 0",), True, list
+    rows = yield (f"SELECT * FROM {table_name} WHERE 1 = 0",), list
     outcome = _choose(rows == [], "empty_rows", "empty_set_faulted")
     outcomes.append(outcome)
     yield None, outcomes
