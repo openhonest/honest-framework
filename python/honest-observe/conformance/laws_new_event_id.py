@@ -36,6 +36,23 @@ def _ms48(id_str):
     return uuid.UUID(id_str).int >> 80
 
 
+def probe_odd_millisecond():
+    """An odd Unix millisecond must survive intact, even at the timestamp's lowest bit."""
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline:
+        before = time.time_ns() // 1_000_000
+        event_id = new_event_id()
+        after = time.time_ns() // 1_000_000
+        # Discard calls that straddle a tick or a scheduling pause.
+        if before == after and before % 2:
+            observed = _ms48(event_id)
+            if observed != before:
+                return [f"UUID timestamp {observed} differs from observed odd millisecond {before}"]
+            return []
+        time.sleep(0.0001)
+    return ["Could not observe a new_event_id call within one odd millisecond"]
+
+
 def probe_new_event_id():
     """new_event_id() returns a fresh UUID v7 (version 7, RFC-4122 variant) whose first 48 bits are
     the Unix millisecond timestamp, time-ordered so ids generated later sort after earlier ones."""
@@ -116,11 +133,14 @@ def probe_new_event_id_bit_variation():
     a_seen_zero = [False] * _RAND_A_BITS
     b_seen_one = [False] * _RAND_B_BITS
     b_seen_zero = [False] * _RAND_B_BITS
+    boundary_pairs = set()
 
     for _ in range(_SAMPLE):
         value = uuid.UUID(new_event_id()).int
         rand_a = (value >> 64) & 0x0FFF
         rand_b = value & 0x3FFFFFFFFFFFFFFF
+        # Both bits can vary individually even when the two fields reuse one random bit.
+        boundary_pairs.add((rand_a >> 11, rand_b & 1))
         for pos in range(_RAND_A_BITS):
             if (rand_a >> pos) & 1:
                 a_seen_one[pos] = True
@@ -131,6 +151,10 @@ def probe_new_event_id_bit_variation():
                 b_seen_one[pos] = True
             else:
                 b_seen_zero[pos] = True
+
+    missing = {(0, 0), (0, 1), (1, 0), (1, 1)} - boundary_pairs
+    if missing:
+        bad.append(f"UUID rand_a high bit and rand_b low bit never produced {sorted(missing)} across {_SAMPLE} ids")
 
     for pos in range(_RAND_A_BITS):
         if not (a_seen_one[pos] and a_seen_zero[pos]):
