@@ -126,7 +126,29 @@ def probe_lost_leader():
     assert fault["message"] == "Could not stop the bounded source group: refused; child cleanup: gone"
 
 
+def probe_missing_group_fallback():
+    # Exercise both halves of the fallback before any probe owns a real child.
+    steps = io_boundary._cleanup_steps(42)
+    assert next(steps) == ("observe", os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    assert steps.send(None) == "signal"
+    assert steps.send(ProcessLookupError()) == "kill"
+    assert steps.send(None) == "wait"
+    assert steps.send(0) == (None, None)
+
+    calls = []
+    child = SimpleNamespace(kill=lambda: calls.append("kill"), wait=lambda: calls.append("wait"))
+
+    def child_only():
+        yield "kill"
+        yield "wait"
+        yield None, None
+
+    assert io_boundary._reap_group(child, child_only()) is None
+    assert calls == ["kill", "wait"]
+
+
 def run():
+    probe_missing_group_fallback()
     probe_lost_leader()
     probe_quiescent_group()
     probe_reaped_child()

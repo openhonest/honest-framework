@@ -136,7 +136,18 @@ def probe_load_under_test():
     return bad
 
 
+def probe_adjacent_declaration():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "first_view.py").write_text("panel = {'name': 'first'}\n", encoding="utf-8")
+        (root / "first_view.hd").write_text("module first_view\n  expose component panel\n", encoding="utf-8")
+        (root / "second_view.py").write_text("panel = {'name': 'second'}\n", encoding="utf-8")
+        components = load_under_test(directory)["components"]
+        assert components == [{"name": "first"}], components
+
+
 def run():
+    probe_adjacent_declaration()
     failures = probe_load_under_test()
     for message in failures:
         print(f"FAIL load_under_test: {message}")
