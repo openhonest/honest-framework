@@ -1022,7 +1022,7 @@ All framework-defined fault codes, their category, and their HTTP mapping:
 | `unbound_type` | server | 500 | Token classified but no binding exists for its type |
 | `reserved_word` | server | 500 | Predicate matched a reserved word at runtime |
 | `vocabulary_overlap` | server | 500 | Token matched two recognizers at classification (a predicate overlap not caught at construction) |
-| `unknown_recognizer_kind` | server | 500 | `recognize()` got a recognizer whose kind is outside the vocabulary, hitting the terminal entry of its kind dispatch (section 13.7) |
+| `unknown_recognizer_kind` | server | 500 | The declared recognition policy converts a kind dispatch miss to this fault (§13.7) |
 
 Application code may define additional fault codes. Application fault codes must specify their category. The HTTP mapping for unknown codes defaults to 422 (client) or 500 (server) based on category.
 
@@ -1099,7 +1099,7 @@ rejection_policy = {
 }
 ```
 
-Inside the chain, there are no rejections — only the clean manifest or a fault.
+These are the named rows. The final catch-all (§13.7) returns `NoMatch` with the listed rejection codes in `accepted` and the unlisted code in `arrived`. The boundary must handle that result explicitly before treating the decision as `warn` or `fault`.
 
 ### 13.6 validate_all() Fault Structure
 
@@ -1121,19 +1121,20 @@ Fault {
 
 Every link's result is present, in order. The caller sees exactly what passed and what failed. No information is discarded.
 
-### 13.7 Every Dispatch Table Faults on an Unknown Key
+### 13.7 Every Dispatch Table Reports an Unmatched Key
 
-Every table that selects what runs by a key ends with one entry for the key that matched nothing. That entry returns a fault. Its `message` states, in a sentence, every key the table accepts, the key that actually arrived, and that no branch ran. Its `detail` carries the same facts as structured data, `{"accepted": [...], "arrived": ...}`, so a test asserts them without substring-matching English. Its category is `server`, because a vocabulary bounds the key at construction, so a key that reaches the table unmatched can only come from a program bug, never from client input.
+Every decision or dispatch table ends with a catch-all row, even when the declared key type covers exactly the named rows. If no named row matches, no named handler runs. The catch-all returns a non-halting `NoMatch` record. Its `accepted` field lists the keys of the named rows and `arrived` preserves the actual key. For example, a channel table with two handlers can return `{"accepted": ["email", "sms"], "arrived": "fax"}`.
 
-The terminal entry need not be a row in the table. It may be an explicit default the caller passes, which is how `catch_at_boundary()` handles a fault code its output table does not list: its `server_default` and `client_default` parameters are the terminal entries, passed as arguments instead of written as rows. Either form satisfies this rule; a table with neither a terminal row nor a terminal default does not.
+For named results of type `B`, the dispatch result is `B | NoMatch`. A `NoMatch` has no `is_err` field and the chain keeps running. A caller may pass the union to a consumer that accepts both arms. Before using a bare `B`, it must handle the miss explicitly. Only a declared policy can turn the miss into a `Fault` and thereby halt the chain (§12). A bare lookup exception or a fallback disguised as a hit loses the record of the miss.
 
-This is not the defensive interior check that section 17.2 bans. That check re-validates client input the vocabulary already typed. The terminal entry does the opposite: it catches the impossible key a construction bug produced and turns a silent lookup miss into a loud, self-describing fault. It makes one bug category structurally impossible: a dispatch that falls through in silence, leaving the caller a bare lookup error with no record of what was expected.
+The following policies govern honest-type's dispatches:
 
-Every caller of a dispatched function treats that fault as a possible return, the same as any other fault.
+- `recognize()` converts a kind miss into the server `Fault` `unknown_recognizer_kind`, preserving `accepted` and `arrived` in its detail. `classify()` propagates that fault unchanged.
+- `transition()` applies the state and event policy in §9 to distinguish an invalid name from a missing transition.
+- `check_rejections()` applies the declared rejection policy to boundary rejections. A rejection and a miss in the policy table are distinct outcomes.
+- `catch_at_boundary()` handles a fault-code miss by selecting the supplied `server_default` or `client_default` according to the original fault's category. These outputs belong to boundary policy after the catch-all reports the miss.
 
-The dispatch tables in honest-type are: `recognize()` on the recognizer kind, `transition()` on the state and event, `check_rejections()` on the rejection policy, and `catch_at_boundary()` on the fault code. `classify()` is not among them; it is two passes over the vocabulary, and its only table is the kind dispatch it reaches through `recognize()`.
-
-**Selection invariants.** A Boolean decision selects exactly one outcome. A value stays unchanged, including a falsey value or a callable supplied as data. A deferred decision evaluates only the selected zero-argument alternative and returns its answer unchanged. An open-key read distinguishes membership from truthiness. An absent key returns the caller's explicit no-match value. A lookup that dispatches a handler still requires the faulting terminal case above.
+**Selection invariants.** A Boolean decision selects exactly one outcome. A value stays unchanged, including a falsey value or a callable supplied as data. A deferred decision evaluates only the selected zero-argument alternative and returns its answer unchanged. An open-key read distinguishes membership from truthiness. An absent key returns the caller's explicit no-match value. A handler dispatch always requires the `NoMatch` catch-all above.
 
 ---
 
@@ -1457,7 +1458,7 @@ This is not surprising once you understand why. A class-based object graph does 
 
 A pure function over a flat dict does one thing: it looks up values by key and returns a new dict. No allocation beyond the return value. No hierarchy. No hidden state. No side effects. The CPU does what it is good at, uninterrupted.
 
-Honest-type adds safety on top of that: every value in the manifest was classified at the boundary before the chain started. A function that receives `manifest["currency"]` knows it is one of `{"USD", "EUR", "GBP"}` because the vocabulary said so and `classify()` enforced it. No defensive checks inside the function. No runtime surprises. A dispatch table's terminal entry (section 13.7) is not a defensive check: it does not re-test a typed value, it catches a key that only a construction bug could produce and reports it loudly.
+Honest-type adds safety on top of that: every value in the manifest was classified at the boundary before the chain started. A function that receives `manifest["currency"]` knows it is one of `{"USD", "EUR", "GBP"}` because the vocabulary said so and `classify()` enforced it. No defensive checks inside the function. No runtime surprises. The catch-all in §13.7 records the outcome of dispatch without re-validating the input.
 
 Faster and safer is not a tradeoff here. It is the same thing.
 

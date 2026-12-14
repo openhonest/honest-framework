@@ -37,7 +37,7 @@ Every HC rule is a precondition for auto-generation. Each rule, when it fires, n
 | HC-P017 | Cannot generate serialization tests — HTTP output function has no declared vocabulary |
 | HC-P018 | Cannot enumerate the callees — a call whose target set is unbounded makes the call graph infinite |
 | HC-P019 | Cannot enumerate the miss — a lookup's fallback default serves an unknown key as a known one, so no generated case covers the unknown-key path |
-| HC-P020 | Cannot enumerate the miss — a dispatch table read without a guard lets an unknown key stop the program with a bare KeyError, so no generated case covers the unknown-key path |
+| HC-P020 | Cannot enumerate the miss — a dispatch table read without a guard can raise a bare KeyError before the catch-all reports the miss |
 | HC-R001 | Cannot reach every function — orphan function has no declared role |
 
 **honest-check is the gate between dishonest code and the auto-generation pipeline.** Code that passes honest-check has a complete auto-generated test suite. Code that fails has no test story at all.
@@ -206,6 +206,8 @@ if settings.ENV == "development":
 | `raise` | Raise `HonestCheckError` with full report |
 | `halt` | Print violations and exit process with code 1 |
 
+The `on_error` choices apply to findings from a completed check. When a required grammar cannot be selected or loaded (§3.2), startup reports the path and reason and exits 2 even under `warn`.
+
 Startup integration runs only construction-time and static analysis rules. It does not run rules that require full AST analysis of the entire codebase, as those are too slow for startup. The subset that runs at startup is declared in each rule's metadata as `startup: true/false`.
 
 **Startup-eligible rules:** HC-SYN, HC001, HC002, HC003, HC006, HC007, HC011, HC-SM01, HC-SM02, HC-SM05. HC-SYN runs first, because a file that does not parse has no architecture to check, so a parse failure blocks startup ahead of every other rule.
@@ -252,6 +254,8 @@ on_error = "warn"
 ### 3.2 File Discovery
 
 An eligible source falls under an input path, is recognized by honest-parse, and matches none of the exclusion patterns. Directory inputs include eligible descendants recursively.
+
+An explicitly requested file with an unsupported extension and an admitted file whose grammar is unavailable both make analysis incomplete. An unmatched dispatch returns `NoMatch` with `accepted` and `arrived`. Checker policy treats failure to obtain a required grammar as an internal failure. The command and startup boundaries report the path and reason to stderr and exit 2. This takes precedence over ordinary findings, severity filters and `--report`. A syntax error under a working grammar remains an HC-SYN finding (normally exit 1).
 
 honest-check takes no language. honest-parse owns the extension-to-grammar table, and the grammar for each file is detected from its extension when honest-parse parses it. Discovery keeps a file when honest-parse recognizes its extension, and the checker requests each file's syntax tree through the declared parser boundary under the grammar honest-parse selects for that file's path. A single run may therefore cover a mixed tree; each file is read under its own grammar, so a Python backend and a browser JavaScript client are checked together, each file under the right rules, with no language named at the boundary.
 
@@ -1162,11 +1166,11 @@ These rules cannot be verified statically. honest-check emits an `info` diagnost
 
 A lookup reads a value out of a table by a key. When it is written `TABLE.get(key, default)`, the `default` is handed back for any key the table does not hold, so a key nobody wrote a row for is served the answer written for a different situation, and the fact that the key was unknown disappears (principle P16, Dispatch Tables Close Open Input). The miss is filed as a hit, which is the input side of silent failure.
 
-Two honest forms replace it. If the empty or absent case is itself a real, expected case, it gets its own row: an explicit key in the table, so an ordinary lookup finds it rather than falling through. If the key can lie outside the table's declared set, the lookup is read without a fallback and the miss is handled in the open — the code returns or raises a fault that says the key was not expected and names the keys that are, the way `recognize()` names the accepted recognizer kinds.
+Two honest forms replace it. If the empty or absent case is itself a real, expected case, it gets its own row: an explicit key in the table, so an ordinary lookup finds it rather than falling through. A dispatch catch-all returns `NoMatch` with `accepted` and `arrived` (honest-type §13.7). A declared policy may then convert the miss to a `Fault`, as `recognize()` does for an unknown kind.
 
 The violation is the fallback argument, and it sits in the call the way a parameter default sits in a signature: a `.get` with a second positional argument. The rule fires on every such call, not only on a handler-dispatch table, because no lookup is allowed to come up empty by falling back.
 
-An attribute call named `get` with at least two positional arguments is an HC-P019 error at the call because it supplies a fallback. An absent case requires an explicit key. An unknown key requires a reported miss that names the expected keys.
+An attribute call named `get` with at least two positional arguments is an HC-P019 error at the call because it supplies a fallback. An absent case requires an explicit key. A dispatch miss reports the expected keys and the key received.
 
 **Severity.** HC-P019 emits an error. A fallback lookup files a miss as a hit and loses the unknown key, so the module does not pass until each one is given its own row or read without a fallback and reports the miss.
 
@@ -1180,7 +1184,7 @@ An attribute call named `get` with at least two positional arguments is an HC-P0
 
 #### HC-P020 — Dispatch read not proved safe
 
-A dispatch table maps a key to the function or value that handles it. Read as `TABLE[key]` with a variable key, an unknown key raises a bare `KeyError`: the program stops, and the error names neither the keys the table expected nor a fault a caller can read. The miss halts the run without closing the input (principle P16, Dispatch Tables Close Open Input), the same open input HC-P019 leaves when it swallows the miss with a fallback default. The two rules are the two directions of the one requirement: a dispatch table may neither default the miss (HC-P019) nor leave it to a bare exception (HC-P020).
+A variable-key read of `TABLE[key]` can raise a bare `KeyError` before the dispatch reports `NoMatch`. HC-P020 checks the safety of the read. HC-P019 separately rejects fallback defaults that hide a miss.
 
 The guarded read defined here is Python only; the JavaScript and Ruby rows below are not changed by it. The honest form reads the table under a guard. The exemption belongs to one read, never to a function: a read of `TABLE[key]` is exempt only when every path that reaches it has proved that this `key` is a member of this `TABLE`.
 
@@ -1191,7 +1195,7 @@ The guarded read defined here is Python only; the JavaScript and Ruby rows below
 1. Every path from the start of the function to the read passes through a guard and leaves it on the member side.
 2. On each path from the test to the read, nothing can have changed the answer: neither name is bound again or deleted, no entry of the table is assigned or deleted, no method of the table is called, no other call is made, and execution does not pass into a nested function, lambda or class body.
 
-**The miss belongs to the function.** This rule asks only whether the lookup is safe. What the non-member path does is governed by the function's declared outcome: it may raise, return a `Fault`, return plain data such as `NoMatch`, or continue to other work. It need not name the key or the table. A non-member path that reaches the read is not guarded, whatever it does on the way.
+**A guard proves membership only.** The non-member path must avoid the read. Every dispatch still needs a catch-all returning non-halting `NoMatch` with `accepted` and `arrived` (honest-type §13.7). Only explicit policy may convert that value to a `Fault`. Passing HC-P020 alone proves neither the catch-all result nor its handling by callers (HC-R010). HC-P001 still applies to the guard.
 
 A proof does not enter a loop, a `with` block, an exception handler or a `finally` clause from outside it, and no proof survives a loop, `try` or `with` statement. A read inside a comprehension is not proved. Anything the checker cannot establish is not proved, and the read is reported. A conditional expression, a boolean operator, an `assert` and a helper that is passed the test are not guards.
 
@@ -1199,7 +1203,7 @@ The violation is a subscript whose object is a name bound to a dict literal and 
 
 A subscript of a named nonempty literal dispatch table with a variable key produces an HC-P020 error unless membership of that key in that table is proved on every reaching path. The diagnostic identifies the unguarded read.
 
-**Severity.** HC-P020 emits an error. A bare dispatch read stops the program on an unknown key and names neither the expected keys nor a fault, so the module does not pass until each one is a guarded read.
+**Severity.** HC-P020 emits an error. Each variable-key read in scope requires proof of membership.
 
 **Language equivalents:**
 

@@ -1,7 +1,7 @@
 # Honest Code: Coding Principles
 
 ## Dict-Lookup Polymorphism
-Most imperative conditional structures (if/elif/else chains) that dispatch on type or category can be replaced by a dict mapping keys to functions: `HANDLERS = {"email": send_email, "sms": send_sms}` then `HANDLERS[channel](data)`. The dict is a declarative dispatch table. Adding a new case means adding a row, not modifying control flow.
+Most imperative conditional structures (if/elif/else chains) that dispatch on type or category can be replaced by a dict mapping keys to functions: `HANDLERS = {"email": send_email, "sms": send_sms}` then dispatch on `channel` with the catch-all described below. The dict is a declarative dispatch table. Adding a new case means adding a row, not modifying control flow.
 
 ## Typed Dicts Over Classes
 A `class User` with fields, methods, getters, setters, and lifecycle hooks becomes `User = TypedDict("User", {"email": str, "name": str})`. The data is just data — no behavior attached. If you can't `json.dumps()` it, it's too clever by half.
@@ -52,11 +52,9 @@ Instead of `componentDidMount`, `useEffect` cleanup, `ngOnInit` — use HTMX att
 Extract one pure function from one class method per sprint. The method now calls the function. The class still exists; the interface doesn't change. After six months the class is a thin shell that does nothing, and removing it is a trivial cleanup.
 
 ## Dispatch Tables Close Open Input
-An open input space cannot be tested in full, so the work is to close it, and a table with its keys written out is how you close it. The keys are the type. `HANDLERS = {"email": send_email, "sms": send_sms}` declares that exactly two channels exist, so the partition a test must cover is two, whatever the caller passes. The same move works whether the value selects a handler, a format, a parser or a node kind, and it is why `getattr(obj, name)` is honest when `name` ranges over a declared set and dishonest when it ranges over the request. The line is bounded against unbounded, never static against dynamic.
+A dispatch table names the keys it handles and ends with a catch-all row. For the channel table above, test the two named handlers and the miss. Given `"fax"`, the catch-all returns `NoMatch` carrying `{"accepted": ["email", "sms"], "arrived": "fax"}`. Neither handler runs.
 
-The half that gets dropped is the miss. Read the table by subscript and let an unknown key raise. `table.get(key, default)` files an input nobody wrote a rule for under an answer somebody wrote for a different input, and afterwards nothing can tell the two apart. That is the input side of silent failure, and it does more damage here than anywhere else: the table was the thing that made the space enumerable, so a default quietly re-opens it while the code still reads closed. Where a miss is genuinely expected, return it as a named case the caller has to handle, never as a value shaped like a hit.
-
-Then record what missed. An unknown key is not the caller's mistake, it is a gap in your table, and a table only grows correctly if the misses are collected rather than absorbed. The bug category this eliminates is an unhandled input read as a handled one.
+The chain continues with this value. Callers handle the miss explicitly before using a handler result. A declared policy may convert the miss to a `Fault` to halt the chain (honest-type §13.7). A bare subscript can raise before the catch-all runs, and a fallback such as `table.get(key, default)` can disguise a miss as a hit.
 
 ## Atomic Test-and-Set Over Check-Then-Act
 A guard that reads a shared value and then writes it is not a guard. Between the read and the write another caller reads the same answer, and both proceed believing they hold the thing exclusively. Under real threads this is rare enough to be unreproducible from a bug report; under an async runtime it is not rare at all — any await between the two, a log line or a metric or any I/O, makes the race certain rather than occasional, and the code that does it looks completely ordinary. Express the guard as one operation whose return value distinguishes "I took it" from "someone else holds it": an atomic insert, a compare-and-swap, an insert-if-absent. The token written must be unique to the caller, because a shared sentinel is not a fix — every later caller reads it back, matches it, and reports success. The bug category this eliminates is a guard that reports protection while protecting nothing.
