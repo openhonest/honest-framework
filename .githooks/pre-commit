@@ -21,7 +21,7 @@ root=$(git rev-parse --show-toplevel)
 echo "parser gate (installed parser reads every committed declaration)…"
 uv run --project "$root/python/honest-design" python "$root/python/parser-check.py" || exit 1
 
-staged=$(git diff --cached --name-only --diff-filter=ACM)
+staged=$("$root/python/staged-files.sh") || exit 1
 py=$(printf '%s\n' "$staged" | grep -E '^python/.*\.py$' || true)
 feat=$(printf '%s\n' "$staged" | grep -E '\.feature$' || true)
 hd=$(printf '%s\n' "$staged" | grep -E '\.hd$' || true)

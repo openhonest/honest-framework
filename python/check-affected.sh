@@ -9,7 +9,8 @@
 set -uo pipefail
 cd "$(dirname "$0")"            # -> python/
 
-staged=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^python/honest-[^/]+/.*\.py$' || true)
+staged=$(./staged-files.sh) || exit 1
+staged=$(printf '%s\n' "$staged" | grep -E '^python/honest-[^/]+/.*\.py$' || true)
 if [ -z "$staged" ]; then
     echo "check-affected: no honest-* Python staged; nothing to check."
     exit 0
