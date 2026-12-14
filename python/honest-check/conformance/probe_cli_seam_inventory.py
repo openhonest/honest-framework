@@ -137,7 +137,10 @@ def probe_cli_seam_inventory():
         caller.write_text(
             'from honest_persist import flush as write\n'
             'import honest_persist as store\n'
-            'def interior(): return write(), store.flush(), store.lookup(), store.write_file()\n'
+            'def interior():\n'
+            '    write()\n'
+            '    store.flush()\n'
+            '    return store.lookup(), store.write_file()\n'
             'def door(): return interior(), write()\n',
             encoding="utf-8",
         )
@@ -146,7 +149,7 @@ def probe_cli_seam_inventory():
             result = run_check([str(caller), "--format", "json"])
         findings = json.loads(evidence.getvalue())["diagnostics"]
         actual = [(d["rule"], d["severity"], d["line"]) for d in findings]
-        expected = [("HC-ST001", "error", 3), ("HC-ST001", "error", 3), ("HC-REF008", "error", None)]
+        expected = [("HC-ST001", "error", 4), ("HC-ST001", "error", 5), ("HC-REF008", "error", None)]
         if (result, actual) != ("1", expected):
             return [f"Expected two interior writes and a bare seam, got {result!r}, {actual!r}"]
         messages = [d["message"] for d in findings if d["rule"] == "HC-ST001"]
