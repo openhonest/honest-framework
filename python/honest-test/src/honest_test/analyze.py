@@ -257,7 +257,7 @@ def _removal_mutants(root):
     changes = []
     for site in filter(lambda node: node.is_named, walk(root)):
         parent = site.parent
-        match parent is None or site.type == "comment":
+        match parent is None or site.is_extra or site.type == "case_clause":
             case True:
                 continue
         match parent.type == "block" or site.type in {"elif_clause", "else_clause"}:
@@ -266,21 +266,21 @@ def _removal_mutants(root):
         match site.type == "expression_statement" and any(child.type == "string" for child in site.named_children):
             case True:
                 continue
-        siblings = list(filter(lambda node: node.type != "comment", parent.named_children))
-        sole = parent.type == "block" and len(siblings) == 1
+        sole = parent.type == "block" and sum(not node.is_extra for node in parent.named_children) == 1
+        start, end = site.start_byte - root.start_byte, site.end_byte - root.start_byte
         adjacent = filter(lambda node: node is not None, (site.prev_sibling, site.next_sibling))
         legacy_arm = site.type == "else_clause" and parent.type != "if_statement"
         match legacy_arm or any(node.type == ";" for node in adjacent):
             case True:
                 replacement = _choose(sole, "pass", "")
-                changed = source[:site.start_byte] + replacement.encode("utf-8") + source[site.end_byte:]
+                changed = source[:start] + replacement.encode("utf-8") + source[end:]
             case _:
                 kind = _choose(parent.type == "if_statement", "alternative_arm",
                                _choose(sole, "sole_statement", "statement_with_siblings"))
                 removal = remove_executable(source, {
                     "source_digest": source_digest,
-                    "start_byte": site.start_byte,
-                    "end_byte": site.end_byte,
+                    "start_byte": start,
+                    "end_byte": end,
                     "text": site.text.decode("utf-8"),
                     "site": kind,
                 })
