@@ -247,7 +247,7 @@
       "startup": false,
       "lsp": true,
       "description": "Default parameter value (implicit default)",
-      "prevents": "Cannot exercise the omitted-argument region — a default absorbs the caller's omission, so no generated case covers the path where the argument is absent",
+      "prevents": "Cannot exercise the omitted-argument region \u2014 a default absorbs the caller's omission, so no generated case covers the path where the argument is absent",
       "enforced_by": "honest-check",
       "deferred_cases": [],
       "emitted_by_honest_check": true
@@ -311,6 +311,18 @@
       "enforced_by": "honest-check",
       "deferred_cases": [],
       "emitted_by_honest_check": true
+    },
+    {
+      "id": "HC-P021",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Parameter or alias mutation in pure role (Formal)",
+      "prevents": "Hidden in-place mutation of caller-owned data inside a declared pure fn, preserving referential transparency and finite exhaustive testability.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-R001",
@@ -383,6 +395,54 @@
       "enforced_by": "honest-check",
       "deferred_cases": [],
       "emitted_by_honest_check": true
+    },
+    {
+      "id": "HC-R007",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Exact call-graph bijection and four-column directionality (Formal)",
+      "prevents": "Undeclared calls, phantom invokes/seam/pure_call declarations, reordered chains, and four-column directionality violations over host source code.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": false
+    },
+    {
+      "id": "HC-R008",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Boundary effect-kind containment (Formal)",
+      "prevents": "A boundary performing an undeclared kind or direction of external I/O or declaring a world side_effect kind never exercised.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": false
+    },
+    {
+      "id": "HC-R009",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Fault, raises, and emits fidelity (Formal)",
+      "prevents": "Undeclared interior exceptions, undeclared Fault codes/categories/detail keys, phantom fault/raises/emits clauses, and event-payload schema drift.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": false
+    },
+    {
+      "id": "HC-R010",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Structural type and handle-opacity conformance (Formal)",
+      "prevents": "Record field typos, missing/extra record fields, unhandled non-halting NoMatch misses, mismatched union returns, invalid call arguments, and pure-role handle inspection.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-REF001",
@@ -595,7 +655,7 @@
       "startup": false,
       "lsp": false,
       "description": "Shadow copy of user state outside the manifest-declared DOM",
-      "prevents": "Cannot keep one store of user state — a module-level binding of honest-dom's collect() caches what the DOM holds, and the copy drifts from the page it mirrors.",
+      "prevents": "Cannot keep one store of user state \u2014 a module-level binding of honest-dom's collect() caches what the DOM holds, and the copy drifts from the page it mirrors.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
       "emitted_by_honest_check": true
@@ -623,6 +683,18 @@
       "enforced_by": "honest-check",
       "deferred_cases": [],
       "emitted_by_honest_check": true
+    },
+    {
+      "id": "HC-SUP003",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Soundness rule suppressed at Formal adoption level",
+      "prevents": "Undisclosed soundness holes via inline/file suppressions or module exemptions at the Formal adoption tier.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-SYN",

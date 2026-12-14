@@ -807,6 +807,37 @@ A class with no explicit base, or with a base outside the language's approved li
 
 Same detection as HC008, elevated from warning to error for the principle tier. A function not declared as a boundary that performs I/O is a structural violation of Honest Code principle 4.
 
+**Closed-World Pure Kernel Mode (`Formal` adoption level):** At adoption levels `Boundary`, `Typed`, and `Declared`, `HC-P004` operates in watch-list mode. At adoption level **`Formal`** (`honest-formal-method.md` §2.3), `HC-P004` switches to **closed-world mode**, eliminating uncatalogued I/O, hidden non-determinism, and transitive ("one call away") boundary invocation inside a declared pure `fn`:
+
+```text
+FUNCTION check_HC_P004_formal(source_tree, declaration, workspace_decls, pure_kernel):
+    FOR EACH fn IN declared_functions_with_role(declaration, "fn"):
+        FOR EACH call IN static_calls(fn.ast):
+            target ← resolve_call_target(call, source_tree, workspace_decls)
+            IF target IS UNRESOLVED:
+                EMIT error(HC-P004, call.location,
+                    "Pure function '{fn.name}' calls '{call}', which does not resolve "
+                    "to a declared pure fn or the Pure Kernel allowlist.")
+            ELSE IF target IS workspace_function:
+                IF target.role ≠ "fn":
+                    EMIT error(HC-P004, call.location,
+                        "Pure function '{fn.name}' calls '{target.qualified_name}' "
+                        "(declared {target.role}). Pure functions may call only pure fn.")
+            ELSE IF target IS host_or_external_callable:
+                IF target NOT IN pure_kernel AND target NOT IN declared_record_constructors:
+                    EMIT error(HC-P004, call.location,
+                        "Pure function '{fn.name}' calls '{target}', which is outside "
+                        "the versioned Pure Kernel allowlist. Move the call to a boundary "
+                        "or reader.")
+
+        FOR EACH ref IN non_local_reads(fn.ast):
+            IF NOT is_frozen_constant_or_pure_binding(ref):
+                EMIT error(HC-P004, ref.location,
+                    "Pure function '{fn.name}' reads non-frozen global '{ref.name}'.")
+```
+
+The per-language Pure Kernel allowlist (`pure_kernel.<lang>.json`) is published as versioned, conformance-tested plain data; its SHA-256 digest is recorded as `tcb.pure_kernel_hash` on `FormalAttestation`.
+
 #### HC-P005 — isinstance() or type() in business logic
 
 HC-P005 warns at a call to `isinstance` or `type` in a function outside a declared boundary. The diagnostic directs type-dependent business rules to the vocabulary.
@@ -1007,6 +1038,41 @@ Two carve-outs draw the line between a door that touches the world and a door do
 The transformation predicate is decided from the source: with the declared I/O call and the single return or handoff removed, a clean door has nothing left but the names flowing through and at most a format encode or decode, while a transforming door has the comprehension, the record it assembles, or the representation it renders. A function the declaration does not name is skipped, as in the rules above.
 
 Each source is consumed at most once per check. A parser failure preserves the provider's original failure result and leaves later sources untouched. Completed sources cannot re-enter export or binding analysis. An undeclared internal route is refused.
+
+#### HC-P021 — Parameter or Alias Mutation in Pure Role (`Formal`)
+
+**Severity:** Error · **Firing time:** Static · **Adoption level:** `Formal`  
+**Bug category eliminated:** Hidden in-place mutation of caller-owned data inside a declared pure `fn` (the static counterpart to `honest-test` §4.2 `detect_mutation`).
+
+Using intra-procedural alias tainting from `fn.param_names` (fixed-point propagation across bindings that do not copy or construct a fresh value), `HC-P021` rejects index mutation, field mutation, element deletion, mutating host calls from `mutating_ops_for_lang`, or mutable-reference passing on any tainted binding inside a pure `fn`.
+
+#### HC-R007 — Exact Call-Graph Bijection and Four-Column Directionality (`Formal`)
+
+**Severity:** Error · **Firing time:** Static · **Adoption level:** `Formal`  
+**Bug category eliminated:** Undeclared calls, phantom `invokes`/seam/`pure_call` declarations, reordered chains, and four-column directionality violations directly over host source code (generalizing `HC-R002` and extending `honest-design` `column_direction` from `.hd` to source).
+
+For every declared function, `HC-R007` recursively expands every indirect call site (dispatch-table lookups, nested tables, chain links, function-typed bindings) down to concrete termini (failing closed via `HC-P018` on `UNRESOLVED`) and verifies: (1) bidirectional intra-module call agreement (`actual_intra == declared_intra`), (2) bidirectional cross-module seam and `pure_call` agreement (respecting `HC-REF012` publication rules), (3) ordered chain sequence preservation, and (4) four-column role directionality (`boundary_in -> {orchestrator}`, `reader -> ∅`, `orchestrator -> {reader, fn, boundary_out}`, `fn -> {fn}`, `boundary_out -> {fn, boundary_out}`).
+
+#### HC-R008 — Boundary Effect-Kind Containment (`Formal`)
+
+**Severity:** Error · **Firing time:** Static · **Adoption level:** `Formal`  
+**Bug category eliminated:** A boundary function (`boundary_in`, `reader`, `boundary_out`) performing an undeclared kind or direction of external I/O, or declaring a world `side_effect` kind never exercised.
+
+Every host call outside `pure_kernel` and declared workspace targets is resolved against `effect_map.<lang>.json` (or audited `foreign_effects`); unmapped calls fail closed, disallowed `(direction, kind)` calls emit `HC-R008`, `env:<NAME>` reads must pass literal `<NAME>`, and every declared non-`store` world side kind must be exercised.
+
+#### HC-R009 — Fault, `raises`, and `emits` Fidelity (`Formal`)
+
+**Severity:** Error · **Firing time:** Static · **Adoption level:** `Formal`  
+**Bug category eliminated:** Undeclared exceptions inside interior roles, undeclared `Fault` codes/categories/detail keys, phantom `fault`/`raises`/`emits` declarations, and event-payload schema drift.
+
+Explicit `throw`/`raise`/`panic` is forbidden outside `boundary_in` and `boundary_out` (and boundary raises must name a static literal code in `raises`). Every constructed `Fault` must match a declared `fault` clause's `code`, `category`, and closed `detail` keys; every emitted event must match a declared `emits` clause's `event` and closed `payload` keys; and locally declared `fault`/`emits` clauses must be constructed or propagated from an invoked callee.
+
+#### HC-R010 — Structural Type & Handle-Opacity Conformance (`Formal`)
+
+**Severity:** Error · **Firing time:** Static · **Adoption level:** `Formal`  
+**Bug category eliminated:** Record field typos, missing/extra record fields, unhandled non-halting `NoMatch` misses, missing downstream field provenance, mismatched union returns, invalid call argument shapes, and pure functions inspecting opaque `handle` values.
+
+In the closed `.hd` type environment (`HC-P003`, `HC-P001`, `HC-P018`), `HC-R010` infers structural types across expressions and rejects indeterminate types, unknown record fields, mismatched record literals, incompatible call arguments, pure-role inspection of `handle` values, non-inhabiting exit paths (subsuming `HC-R004` with zero indeterminate skips), and passing unhandled `B | NoMatch` where bare `B` is expected.
 
 #### HC-R001 — Orphan function (no role, not reachable from any role)
 
@@ -1407,7 +1473,9 @@ src/pipelines/user.py:42: info
 
 **A suppression without a reason is an error (HC-SUP002).** The reason is what lets the next reader judge whether the suppression still holds. Without one, the directive records that someone silenced a rule and nothing about whether they were right.
 
-**Neither rule can itself be suppressed.** `HC-SUP001` and `HC-SUP002` are excluded from every suppression form. A directive naming one suppresses nothing, so it is reported as dead by HC-SUP001 — the attempt to hide the rule is what surfaces it.
+**A soundness rule suppressed at the `Formal` adoption level is an error (HC-SUP003).** At adoption level `Formal`, any inline or file suppression directive (`ignore` / `disable`) targeting a soundness rule, or any non-empty module exemption list (`HC-REF005` / `HC-REF011`), is rejected as `HC-SUP003`.
+
+**None of these rules can itself be suppressed.** `HC-SUP001`, `HC-SUP002`, and `HC-SUP003` are excluded from every suppression form. A directive naming one suppresses nothing, so it is reported as dead by HC-SUP001 — the attempt to hide the rule is what surfaces it.
 
 ---
 
@@ -1476,6 +1544,12 @@ src/pipelines/user.py:42: info
 | HC-ST002 | Error | Static | — | Shadow copy of user state outside the manifest-declared DOM |
 | HC-HF001 | Error | Static | — | `feature_state` references a flag not declared in FEATURES |
 | HC-HF002 | Warning | Static | — | Handler table missing an entry for a declared flag state |
+| HC-P021 | Error | Static | — | Parameter or alias mutation in pure role (`Formal`) |
+| HC-R007 | Error | Static | — | Exact call-graph bijection and four-column directionality (`Formal`) |
+| HC-R008 | Error | Static | — | Boundary effect-kind containment (`Formal`) |
+| HC-R009 | Error | Static | — | Fault, `raises`, and `emits` fidelity (`Formal`) |
+| HC-R010 | Error | Static | — | Structural type and handle-opacity conformance (`Formal`) |
+| HC-SUP003 | Error | Static | — | Soundness rule suppressed at `Formal` adoption level |
 
 **Withdrawn:** *HC-SM06 ("transition writes to undeclared state field")* has been removed. It assumed a state-machine model where a state is a record of fields and transitions are field-writing functions. The canonical model (`honest-state-architecture.md`) defines a state as an atomic name and `transition()` as a pure `(state, event) → next_state` lookup that writes nothing — the caller persists the next state. There are no transition-written fields to police, so the rule described a model the framework does not have. honest-state §4 correctly lists only HC-SM01/02/03/04/05.
 
@@ -1543,6 +1617,9 @@ An adoption level is a named, closed set of rules. A codebase declares one; the 
 | **Boundary** | I/O, faults, persistence, and identity cross only at declared boundaries; the interior is pure | HC-P002, HC-P004, HC-P005, HC-P006, HC-P010, HC-P013, HC-ST001, HC-A001, HC-A002 |
 | **Typed** | The vocabulary, chain, and state-machine type system holds | HC001–HC011, HC-SM01–HC-SM05, HC-P014, HC-P017, HC-P018 |
 | **Declared** | Everything is declared rather than inferred: roles, orchestration, static references, and user state | HC-R001, HC-R002, HC-R003, HC-R004, HC-R005, HC-R006, HC-OR001, HC-OR003, HC-REF001–HC-REF012, HC-ST002, HC-HF001, HC-HF002 |
+| **Formal** | Every `.hd` proposition is statically proved over source with fail-closed semantics and zero soundness suppressions (`honest-formal-method.md`) | HC-P004 (closed-world Pure Kernel), HC-P021, HC-R007, HC-R008, HC-R009, HC-R010, HC-SUP003 + fail-closed HC-P018 / HC-R004 / HC-REF005 / HC-REF006–008 + validator `untyped_any` |
+
+**Fail-closed switches active at `Formal`:** (1) `HC-P018` elevates `UNDETERMINED` from `info` to `Error`; (2) `HC-R004` elevates `INDETERMINATE` from skip to `Error` (resolved via `HC-R010`); (3) `HC-REF005` requires every declared function to exist in source with zero module exemptions; (4) `HC-REF006`–`008` treat any unloaded workspace seam module as `Error`; and (5) `HC-REF011` forbids module exemptions. The six `Formal`-tier rule IDs (`HC-P021`, `HC-R007`–`HC-R010`, `HC-SUP003`) are catalogued in `specs/rules.json` with `emitted_by_honest_check: false` until implemented in `honest-check`.
 
 **Three rules hold at every level: HC-SYN, HC-SUP001, and HC-SUP002.** A codebase that does not parse has no level, and the suppression guarantee of section 7.4 cannot be level-dependent — if it were, a low level would silently buy the right to hide things, which is the dial problem again.
 
@@ -1553,7 +1630,7 @@ An adoption level is a named, closed set of rules. A codebase declares one; the 
 adoption = "Boundary"
 ```
 
-**An absent declaration means `Declared`**, the strictest level. Silence never buys leniency; a project that has said nothing is held to everything. This is the same rule as section 7.4's: the mechanism must not reward saying less.
+**An absent declaration currently defaults to `Declared`** until all reference framework modules self-certify at `Formal`. Silence never buys leniency below `Declared`; a project opting into the formal proof tier declares `adoption = "Formal"`.
 
 **Rules above the declared level still run, and still report, downgraded to `info`.** They never fail the run and they are never dropped — the same treatment a suppressed diagnostic gets, for the same reason. A level is a statement about what a codebase holds today, not permission to stop looking.
 

@@ -557,7 +557,7 @@ Everything inside the boundary is a pure function. It takes data in. It returns 
 
 ### How this is achieved
 
-The `@link` decorator is the boundary marker. A function decorated with `@link` is permitted to perform I/O. A function not decorated with `@link` is not. honest-check enforces this statically: any I/O call (database query, HTTP call, file read, clock read) inside a non-linked function is a violation.
+I/O is permitted only inside functions explicitly declared as boundaries—via a boundary-marked link (`@link(boundary=True)`), a boundary marker (`@boundary` / `// honest: boundary`), or a `.hd` boundary role (`boundary_in`, `reader`, `boundary_out`), never an unmarked link or pure `fn`. `honest-check` enforces this statically: any I/O call (database query, HTTP call, file read, clock read) inside a non-boundary function is a violation (`HC-P004`, upgraded to closed-world Pure Kernel mode with `HC-R007` call-graph bijection at the `Formal` adoption tier).
 
 The chain is the unit of boundary-scoped execution. A chain is a sequence of links. The chain executes at the boundary. Its inputs are the request manifest (pure data). Its output is the response manifest (pure data). Inside the chain, pure functions compose freely. I/O happens only in links.
 
@@ -655,6 +655,26 @@ The mechanism is implementation-defined. The outcome — I/O only at boundaries 
 
 ---
 
+## Module 8: Formal Soundness (`Formal` Adoption Tier)
+
+### Background
+
+`honest-formal-method.md` defines the Honest Framework's formal system $(V, A, R)$ and the `Formal` adoption tier (`honest-check --adoption Formal` paired with `honest-test` `FormalAttestation`). The laws below verify that an implementation enforcing the `Formal` tier closes watch-list gaps, alias mutation, call-graph drift, boundary effect leaks, fault/emit drift, structural type errors, soundness suppressions, and harness/partial-tree attestation failures.
+
+### Laws
+
+- **Law HFormal-1 (Pure Kernel Closure):** No pure `fn` calling any symbol outside declared pure `fn`s, declared record constructors, and the versioned Pure Kernel passes `honest-check --adoption Formal` (`HC-P004` closed-world mode).
+- **Law HFormal-2 (Parameter Immutability):** No pure `fn` containing an in-place mutation of any parameter or parameter alias passes `honest-check --adoption Formal` (`HC-P021`).
+- **Law HFormal-3 (Call-Graph Bijection):** Any undeclared intra-module or cross-module call, any phantom `invokes`/seam/`pure_call` declaration, any chain-order mismatch, or any four-column directionality violation produces `HC-R007`.
+- **Law HFormal-4 (Effect-Kind Containment):** Any boundary invoking a host primitive whose `(direction, kind)` is absent from its `.hd` `side_effect` clauses—or declaring a world `side_effect` kind never exercised—produces `HC-R008`.
+- **Law HFormal-5 (Fault, NoMatch, Raise, and Emit Fidelity):** Any interior `raise`, any undeclared `Fault` code/category/detail key, any undeclared boundary `raise`, or any undeclared event/payload key produces `HC-R009`. Conformance proves both dispatch-miss cases: a plain `NoMatch` (`{accepted, arrived}`) travels as ordinary data and leaves the chain running, whereas an explicit declared policy translating that same miss into a `Fault` (`is_err`) short-circuits and halts the chain.
+- **Law HFormal-6 (Structural Type & Handle Opacity):** Any closed-record field mismatch, unhandled `B | NoMatch` passed where bare `B` is expected, missing downstream field provenance, return-type inhabitation failure, call-argument type mismatch, `any` type, or pure-role `handle` inspection produces `HC-R010` (or validator `untyped_any`).
+- **Law HFormal-7 (Fail-Closed & Non-Suppressibility):** At `Formal`, every `UNDETERMINED`/`INDETERMINATE` analysis result fails with an error, and any suppression/exemption targeting a soundness rule produces `HC-SUP003`.
+- **Law HFormal-8 (Attestation Reproducibility & Bound Honesty):** Given fixed `.hd`, source, toolchain configuration, and TCB versions, `FormalAttestation` is byte-identical across runs, and every external side, open predicate, oracle exemption, and set-aside mutant appears in `bound`.
+- **Law HFormal-9 (Attestation Integrity & Partial-Tree Refusal):** Harness bound signals (`undecided`) are unforgeable by subject code; a failed/skipped/shim-only run emits `execution_status = "REFUSED"` with no numeric score; and any multi-module workspace with $k < N$ attested modules emits `"REFUSED"` on the affected workspace verdict/status (`workspace_static_verdict` / `workspace_execution_status`).
+
+---
+
 ## Conformance Levels
 
 An implementation declares a conformance level by asserting that all laws at that level and below hold.
@@ -664,6 +684,7 @@ An implementation declares a conformance level by asserting that all laws at tha
 | **Core** | HT-1, HT-3, HT-4, HT-5, HT-6, HP-1, HP-2, HP-3, HP-4, HP-5, HF-1, HF-2, HF-3, HF-4, HF-5, HF-7, HF-8, HF-9, IO-1, IO-2, IO-4 |
 | **Full** | Core + HT-2, HT-7, HT-8, HP-6, HF-6, HO-1, HO-2, HO-4, HO-5, HO-6, HTest-1, HTest-2, HTest-3, HTest-4, HTest-5, IO-3 |
 | **Complete** | Full + HO-3, HO-7, HTest-6, HC-1, HC-2, HC-3, HC-4, HC-5 |
+| **Formal** | Complete + HFormal-1, HFormal-2, HFormal-3, HFormal-4, HFormal-5, HFormal-6, HFormal-7, HFormal-8, HFormal-9 |
 
 ---
 

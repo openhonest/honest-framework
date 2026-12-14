@@ -21,7 +21,8 @@ For a reader deciding whether the framework is worth more time. Four documents, 
 1. `README.md`, all 66 lines. The gate is the definition: code that passes `honest-check` is Honest Code, and there is no partial credit.
 2. `specs/GLOSSARY.md`, 68 lines. Every coined word in one table. Read it before any spec, not as a lookup afterward. The specs do not re-define their terms.
 3. `specs/01-framework/honest-framework-spec.md`, lines 9 to 70 and 226 to 331. The definition, the origin, apophasis, the comparison with Haskell and Elixir, and the verification model. Skip the rest of this document on a first pass.
-4. `principles/poka-yoke.md`, 173 lines. Why each rule exists: a design decision earns its place by making a named category of bug impossible to write.
+4. `specs/01-framework/honest-formal-method.md`. The formal system $(V, A, R)$, Trusted Computing Base, four mechanical rules of inference, and the explicit soundness/bound statement for the `Formal` adoption tier.
+5. `principles/poka-yoke.md`, 173 lines. Why each rule exists: a design decision earns its place by making a named category of bug impossible to write.
 
 A reader who stops here has the argument and none of the machinery.
 

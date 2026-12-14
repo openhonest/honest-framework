@@ -482,6 +482,83 @@ For each roled function it proves, honest-test emits `hf.proof.checked` (honest-
 
 **The value oracle covers the public surface.** The portable contract (`suite.json`) names a module's public functions: its API and its cross-language test-of-record. An internal helper, used only inside the module, is off that contract. It is verified indirectly: by full coverage (every line is exercised), the laws, and the public value-checks that run it, since a wrong value in a helper surfaces as a wrong value in the public function that calls it. An internal helper therefore carries no value oracle of its own, and the absence of one is not a failure. This is a scoping boundary, fixing what the value contract covers, not an exemption.
 
+#### 8.5.1 Unified `FormalAttestation` and `WorkspaceAttestation`
+
+When invoked alongside a passing `honest-check --adoption Formal` run (`honest-formal-method.md`), `honest-test` emits a deterministic, machine-readable `FormalAttestation` record (the static+dynamic counterpart to `honest-rca`'s `Attestation` + `Bound`), distinguishing what was *proved statically*, what was *exhaustively verified over a closed finite domain*, what was *probed on an open domain*, and what sat *outside the trust boundary*:
+
+```text
+FormalAttestation = {
+  module:                    str,
+  hd_hash:                   str,
+  source_hash:               str,
+  oracle_inventory:          [ { path: str, kind: "suite" | "feature" | "laws", sha256: str } ],
+  resolved_dependencies:     [ { name: str, version_or_commit: str, sha256: str } ],
+  tcb: {
+    parser_version:          str,
+    checker_version:         str,
+    pure_kernel_hash:        str,
+    effect_map_hash:         str,
+    toolchain_cfg_hash:      str,      // hash of explicit host/toolchain configuration (never hard-coded)
+    foreign_effects:         [str],
+  },
+  static_verdict:            "PROVED" | "FAILED" | "REFUSED",
+  static_refusal_reason:     str | NOTHING,   // populated iff static_verdict == "REFUSED"
+  execution_status:          "PASSED" | "FAILED" | "REFUSED",
+  execution_refusal_reason:  str | NOTHING,   // populated iff execution_status == "REFUSED" (no score emitted)
+  functions: [
+    {
+      name:                  str,
+      role:                  "boundary_in" | "reader" | "orchestrator" | "fn" | "boundary_out",
+      domain_class:          "FINITE_EXHAUSTIVE" | "DECIDABLE_FRAGMENT" | "BOUNDED_PROBED" | "BOUNDARY_INTEGRATION",
+      cases_executed:        int,
+      proof_claims: {
+        totality_proved:           bool,   // true iff FINITE_EXHAUSTIVE completed on all of D
+        exhaustive_oracle_proved:  bool,   // true iff FINITE_EXHAUSTIVE agreed with oracle on all of D
+        parametric_passthrough:    bool,   // true iff separate parametric obligation holds on opaque arrived
+      },
+      oracle_status:         "PASSED" | "EXEMPT_WITH_LAWS" | "FAILED",
+      coverage_pct:          { line: int, branch: int } | NOTHING,
+      mutation_status:       { caught: int, set_aside: int, undecided: int } | NOTHING,
+    }
+  ],
+  bound: {
+    external_sides:          [str],
+    open_predicates:         [str],
+    oracle_exemptions:       [ { function: str, reason: str } ],
+    set_aside_mutants:       [ { location: str, change_kind: str, reason: str } ],
+  }
+}
+
+WorkspaceAttestation = {
+  workspace_static_verdict:    "PROVED" | "FAILED" | "REFUSED",
+  workspace_execution_status:  "PASSED" | "FAILED" | "REFUSED",
+  workspace_inventory_hash:    str,      // SHA-256 of complete workspace module/file manifest
+  modules_attested:            int,
+  modules_total:               int,
+  module_attestations:         [FormalAttestation],
+  refused_modules:             [ { module: str, reason: str } ],
+}
+```
+
+**Domain classification rules (derived mechanically, never hand-authored):**
+- `FINITE_EXHAUSTIVE`: role is `fn` (or pure `state_machine`), every parameter ranges over a mechanically complete finite type (`Set`, `bool`, `Maybe<Finite>`, closed record/union of finite types), static purity (`HC-P004` closed-world + `HC-P021`) holds, and every inhabitant of $D$ completed execution against the hashed independent oracle with zero `undecided` cases. `proof_claims.totality_proved = true` and `proof_claims.exhaustive_oracle_proved = true`. *(An open `arrived` value on a catch-all `NoMatch` branch is NOT established as `FINITE_EXHAUSTIVE` by a single representative plus a comment; opaque passthrough may carry `proof_claims.parametric_passthrough = true` as a separate obligation, while behavior depending on `arrived` requires explicit partition justification or classification as `BOUNDED_PROBED`.)*
+- `DECIDABLE_FRAGMENT`: *(Deferred to a follow-on revision)* predicate/parameter constraints decided statically via interval arithmetic / DFA.
+- `BOUNDED_PROBED`: pure `fn` taking at least one unbounded scalar/predicate (`int`, `float`, open `str`, arbitrary `list`), verified via §3.3–§3.7 probing + value oracle + laws + mutation adequacy. An open-domain probed run can earn `execution_status == "PASSED"` while `proof_claims.totality_proved = false` (never claiming exhaustive totality), and every open predicate/parameter is automatically listed in `bound.open_predicates`.
+- `BOUNDARY_INTEGRATION`: role is `boundary_in`, `reader`, `boundary_out`, or `orchestrator` invoking boundaries; verified against real drivers (§6) and protocol assertions (§8.4). Every declared world side is listed in `bound.external_sides`.
+
+**Gate rule:** A module passes the `Formal` gate iff (1) `static_verdict == "PROVED"` (`honest-design` + `honest-check --adoption Formal` exit 0 with zero errors and zero `HC-SUP003` findings), (2) `execution_status == "PASSED"` (every function has `coverage_pct == {line: 100, branch: 100}`, `oracle_status != "FAILED"`, and `mutation_status.undecided == 0` with `caught + set_aside == total` relative to the declared mutant inventory and exercised inputs), and (3) every `FINITE_EXHAUSTIVE` function has `proof_claims.totality_proved == true` and `proof_claims.exhaustive_oracle_proved == true`.
+
+#### 8.5.2 Attestation Integrity Invariants
+
+Six structural invariants prevent harness failure modes from ever masquerading as valid proof or numeric scores, enforcing a clean line between *"the code has property X"* and *"the gate could not determine X"*:
+
+1. **Unforgeable bound signals:** A limit imposed by the verification harness (time ceiling, memory ceiling, or iteration bound producing `undecided`) must travel on a reserved, out-of-band channel that no code under test can produce or collide with. A subject process's own exit code or error return must never be indistinguishable from a harness-enforced bound.
+2. **Disclosure never excuses a method override:** The runner must never override a module's declared skip directives or test-execution switches via external flags and record a prose note claiming comparability. A module whose verification suite is turned off produces a `REFUSED` attestation, not a forced score.
+3. **Single source of truth for bounds and invocation policy:** Every execution rule, filter, or `Bound` definition must live in one place consumed by both the orchestration driver and the verification engine (never duplicated across driver scripts and runner code without a mechanical crossing check).
+4. **Refusal carries a reason and no score:** When a build fails, a runner crashes, or instrumentation measures only a task-runner wrapper rather than the module's own declared source files, the attestation must emit `execution_status = "REFUSED"` with `execution_refusal_reason` and `coverage_pct = NOTHING` / `mutation_status = NOTHING`. A numeric `0%` or `100%` emitted over a failed run or wrapper shim is a conformance failure.
+5. **Host and toolchain facts live in configuration:** Operating-system paths, compiler/interpreter executables, and host resource limits must be supplied via explicit configuration (hashed into `tcb.toolchain_cfg_hash`), never hard-coded into the checker or runner.
+6. **Multi-module / monorepo partial-tree refusal:** A `WorkspaceAttestation` earns `workspace_static_verdict == "PROVED"` and `workspace_execution_status == "PASSED"` iff `modules_attested == modules_total` (verified against `workspace_inventory_hash`) and every module has `static_verdict == "PROVED"` and `execution_status == "PASSED"`. If any module in the workspace fails to parse, cannot run, or is refused ($k < N$), the affected workspace status is **`REFUSED`** (reporting `$k$ of $N$` and naming every refused module with its reason)—never averaged over the readable subset.
+
 ### 8.6 Value-Assertion Step Library (pure functions)
 
 §8.4 gives a standard step library for the HTTP surface. This is its counterpart for the pure-function surface: the small, parametrized vocabulary that makes a function's output **value** checkable, so a `Then` step asserts what the function returned, not merely that it ran or that the shape conformed. Every implementation of honest-test ships these steps; the gherkin engine (honest-gherkin) runs them. Like the §8.4 steps, this vocabulary is template material honest-test ships for an adopter's feature suite, not part of honest-test's own call graph; its verdict is computed by the value-oracle engine below.
