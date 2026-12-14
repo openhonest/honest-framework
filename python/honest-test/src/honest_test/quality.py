@@ -106,9 +106,13 @@ def _quality_limits(rules, line_limit, mock_limit):
         match table:
             case dict():
                 limit = _read_or(table, key, standard)
-                match type(limit) is int and limit >= 0:
-                    case True:
-                        limits.append(limit)
-                        continue
+                match limit:
+                    case bool():
+                        pass
+                    case int():
+                        match limit >= 0:
+                            case True:
+                                limits.append(limit)
+                                continue
         return fault("invalid_test_limits", f"Set [rules.{rule}] {key} to a nonnegative integer.", "server", [], {})
     return limits
