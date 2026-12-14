@@ -117,3 +117,88 @@ owner = "honest-check-command.hd::resolve_command_config"
 source = "src/honest_check/boundary.py"
 definition = "valid_config_list"
 owner = "honest-check-command.hd::valid_config_list"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "discover_files"
+owner = "honest-check-command.hd::discover_files"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_read_files"
+owner = "honest-check-command.hd::_read_files"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_eligible_files"
+owner = "honest-check-command.hd::_eligible_files"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_read_role_paths"
+owner = "honest-check-command.hd::_read_role_paths"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_role_identity"
+owner = "honest-check-command.hd::_role_identity"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_legacy_module"
+owner = "honest-check-command.hd::_legacy_module"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_package_metadata"
+owner = "honest-check-command.hd::_package_metadata"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_split_evidence"
+owner = "honest-check-command.hd::_split_evidence"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_owner_bytes"
+owner = "honest-check-command.hd::_owner_bytes"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_owner_result"
+owner = "honest-check-command.hd::_owner_result"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_owner_rows"
+owner = "honest-check-command.hd::_owner_rows"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_inventory_paths"
+owner = "honest-check-command.hd::_inventory_paths"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_inventory_plan"
+owner = "honest-check-command.hd::_inventory_plan"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_inventory_file"
+owner = "honest-check-command.hd::_inventory_file"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_inventory_result"
+owner = "honest-check-command.hd::_inventory_result"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_read_settings"
+owner = "honest-check-command.hd::_read_settings"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_check/boundary.py"
+definition = "_config_result"
+owner = "honest-check-command.hd::_config_result"

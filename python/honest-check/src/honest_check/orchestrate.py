@@ -9,16 +9,23 @@ from ._util import choose, pick, read_or
 from .boundary import (
     discover_declaration,
     resolve_declaration,
-    role_source_path,
-    discover_files,
+    _read_role_paths,
+    _role_identity,
+    _read_files,
+    _eligible_files,
     load_config,
-    read_command_config,
+    _find_config,
+    _read_settings,
+    _config_result,
     pair_source,
     read_declaration,
     read_fault,
     read_format_manifest,
     read_source,
-    read_seam_inventory,
+    _inventory_paths,
+    _inventory_plan,
+    _inventory_file,
+    _inventory_result,
     resolve_command_config,
     resolve_rule_config,
     write_cli_error,
@@ -337,7 +344,8 @@ def _discovery_fault(path, reason):
 # hd: _run_command
 def _run_command(argv, recipient):
     args = parse_args(argv)
-    command = resolve_command_config(args, read_command_config(args["config_path"]))
+    config_path = pick(bool(args["config_path"]), lambda: Path(args["config_path"]), _find_config)
+    command = resolve_command_config(args, _config_result(config_path, _read_settings(config_path)))
     match command:
         case {"problem": _}:
             plan = cli_terminal_policy(command, recipient)
@@ -345,7 +353,7 @@ def _run_command(argv, recipient):
                 write_cli_error(message)
             return plan
     args, project = command["args"], command["project"]
-    files = iter(discover_files(args["paths"], project["exclude"]))
+    files = iter(_eligible_files(_read_files(args["paths"]), project["exclude"]))
     declaration = pick(args["declaration"], lambda: read_declaration(args["declaration"]), lambda: None)
     match declaration:
         case str() as reason:
@@ -416,7 +424,7 @@ def _run_command(argv, recipient):
                         prepared = [
                             file_check({
                                 **ctx,
-                                "role_source": role_source_path(ctx["path"]),
+                                "role_source": _role_identity(*_read_role_paths(ctx["path"])),
                                 "role_cards": _file_role_cards(ctx, choice["declaration"]),
                             }, choice["declaration"])
                             for ctx, choice in zip(contexts, chosen)
@@ -425,13 +433,12 @@ def _run_command(argv, recipient):
                         manifest = pick(bool(manifest_path), lambda: read_format_manifest(manifest_path), lambda: None)
                         seam_rules = {"HC-REF006", "HC-REF007", "HC-REF008", "HC-REF012", "HC-ST001"}
                         selected = set(rule_ids) or seam_rules
-                        seam_evidence = pick(
-                            bool(seam_rules & (selected - set(args["exclude_rules"]))),
-                            lambda: read_seam_inventory(
-                                [ctx["path"] for ctx in filter(lambda ctx: ctx["path"].endswith(_CODE_SUFFIXES), contexts)]
-                            ),
-                            lambda: None,
-                        )
+                        seam_evidence = None
+                        match bool(seam_rules & (selected - set(args["exclude_rules"]))):
+                            case True:
+                                code_paths = [ctx["path"] for ctx in filter(lambda ctx: ctx["path"].endswith(_CODE_SUFFIXES), contexts)]
+                                inventory = _inventory_plan(_inventory_paths(code_paths))
+                                seam_evidence = _inventory_result(inventory, map(_inventory_file, inventory["files"]))
                         match seam_evidence:
                             case {"problem": _, "remedy": _}:
                                 result = seam_evidence

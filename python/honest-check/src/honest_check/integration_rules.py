@@ -10,8 +10,6 @@ distribution_pure_dependencies can take dist_roots as data and touch no world
 
 from pathlib import Path
 
-from ._util import pick
-
 
 # inherits: hd=python/honest-check/honest-check.hd::read_pyproject_dirs -> feature=specs/features/honest-check.feature::read_pyproject_dirs -> test=python/honest-check/conformance/probe_read_pyproject_dirs.py::probe_read_pyproject_dirs
 # hd: read_pyproject_dirs
@@ -33,5 +31,7 @@ def read_pyproject_dirs(dirs):
             present = Path(directory, "pyproject.toml").is_file()
         except OSError:
             present = False
-        roots = pick(present, lambda: roots | {directory}, lambda: roots)
+        match present:
+            case True:
+                roots.add(directory)
     return roots
