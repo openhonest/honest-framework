@@ -80,6 +80,19 @@ def probe_read_schema_probe_ordered():
     with closing(sqlite3.connect(":memory:")) as connection:
         statements = []
         connection.set_trace_callback(statements.append)
+        connection.set_authorizer(
+            lambda action, table, *_: sqlite3.SQLITE_DENY
+            if action == sqlite3.SQLITE_INSERT and table == "widgets" else sqlite3.SQLITE_OK
+        )
+        table = {"columns": {"label": _NULLABLE_TEXT}, "primary_key": []}
+        observed = read_schema_probe("widgets", table, lambda: connection)
+        if observed != ["round_trip_mismatch", "undeclared_column_rejected", "empty_rows"]:
+            failures.append(f"failed insert must leave later probes intact: {observed!r}")
+        if "SELECT label FROM widgets" in statements:
+            failures.append("round trip attempted to read after a refused insert")
+    with closing(sqlite3.connect(":memory:")) as connection:
+        statements = []
+        connection.set_trace_callback(statements.append)
         table = {
             "columns": {
                 "name": _REQUIRED_TEXT,

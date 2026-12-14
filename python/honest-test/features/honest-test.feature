@@ -182,3 +182,43 @@ Feature: Honest Test process observation
   Scenario: _wait_flags requests nonblocking exit observation without reaping
     Given an exited leader
     Then the same leader remains observable twice
+
+  Scenario: _check_values chooses values at a CHECK boundary
+    Given a closed numeric constraint
+    Then the conforming value satisfies it and the violating value fails it
+
+  Scenario: _base_row fills a row from declared types
+    Given a table with multiple columns
+    Then each column receives its type example
+
+  Scenario: _table_cases enumerates each checked column
+    Given a table with one CHECK
+    Then one pair of full rows exercises the constraint
+
+  Scenario: _load_component reports loader completion
+    Given a loader raising an ordinary exception
+    Then the attempt reports failure
+
+  Scenario: _startup_observation pairs the original name with loader completion
+    Given a component and its loader result
+    Then the observation retains the supplied name and status
+
+  Scenario: _schema_steps prepares schema SQL in contract order
+    Given a table with one non-nullable field
+    Then round trip, unknown column, omitted field and empty set run in order
+
+  Scenario: _row_value selects native sample values
+    Given a BLOB column
+    Then the inserted example carries bytes
+
+  Scenario: _column_def retains nullability
+    Given a non-nullable column
+    Then its definition includes NOT NULL
+
+  Scenario: _create_sql includes the primary key
+    Given a table with a declared key
+    Then the created table retains that key
+
+  Scenario: _execute_schema propagates fixture errors
+    Given a database refusing table creation
+    Then the original setup exception reaches the caller

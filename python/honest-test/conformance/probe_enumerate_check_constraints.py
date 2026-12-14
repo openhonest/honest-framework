@@ -1,5 +1,5 @@
 # scenario: enumerate_check_constraints enumerates the CHECK-constraint contract cases
-# inherits: hd=python/honest-test/honest-test.hd::enumerate_check_constraints -> feature=specs/features/honest-test.feature::enumerate_check_constraints enumerates the CHECK-constraint contract cases
+# inherits: hd=python/honest-test/honest-test-components.hd::enumerate_check_constraints -> feature=specs/features/honest-test.feature::enumerate_check_constraints enumerates the CHECK-constraint contract cases
 """honest-test conformance: enumerate_check_constraints.
 
 enumerate_check_constraints(schema) -> list<CheckCase> produces, for each CHECK declared

@@ -81,26 +81,6 @@ definition = "test_adversarial_state_machine"
 owner = "honest-test-machines.hd::test_adversarial_state_machine"
 
 [[tool.honest-check.role-owners]]
-source = "src/honest_test/persist_components.py"
-definition = "extract_css_classes"
-owner = "honest-test-pure.hd::extract_css_classes"
-
-[[tool.honest-check.role-owners]]
-source = "src/honest_test/persist_components.py"
-definition = "test_css_isolation"
-owner = "honest-test-pure.hd::test_css_isolation"
-
-[[tool.honest-check.role-owners]]
-source = "src/honest_test/persist_components.py"
-definition = "test_route_isolation"
-owner = "honest-test-pure.hd::test_route_isolation"
-
-[[tool.honest-check.role-owners]]
-source = "src/honest_test/persist_components.py"
-definition = "enumerate_check_constraints"
-owner = "honest-test-pure.hd::enumerate_check_constraints"
-
-[[tool.honest-check.role-owners]]
 source = "src/honest_test/report.py"
 definition = "coverage_ratio"
 owner = "honest-test-pure.hd::coverage_ratio"
