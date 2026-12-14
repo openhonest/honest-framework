@@ -3542,6 +3542,8 @@ def _probe_rollback_also_fails():
         how_to_write = _need("how_to_write")
 
         class _DyingSqlite:
+            in_transaction = False
+
             def execute(self, *_a, **_k):
                 raise sqlite3.OperationalError("the write group blew up")
 
