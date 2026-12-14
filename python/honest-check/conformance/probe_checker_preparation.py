@@ -43,4 +43,9 @@ def probe_checker_preparation():
         assert gate[:len(base)] == base
         assert [d["source_location"] for d in gate[len(base):]] == expected
         assert all(d["rule_id"] == "HC-REF008" for d in gate[len(base):])
+        expected_messages = {
+            "a": "call names two without a door. Name the specific two.function.",
+            "b": "call names one without a door. Name the specific one.function.",
+        }
+        assert [d["message"] for d in gate[len(base):]] == [expected_messages[path] for path in expected]
     return []
