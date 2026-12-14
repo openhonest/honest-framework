@@ -1,7 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from honest_check.boundary import discover_files, read_command_config, read_seam_inventory
+from honest_check.boundary import _inventory_plan, discover_files, read_command_config, read_seam_inventory
 from honest_check.seams import check_seams, run_seam_rules
 from honest_design import read_hd
 
@@ -21,6 +21,11 @@ def probe_checker_preparation():
         primary = package / "honest-demo.hd"
         primary.write_text("module demo\n")
         src = package / "demo.py"
+        sibling = package / "honest-extra.hd"
+        assert _inventory_plan({}) == {"files": [], "affected": set()}
+        assert _inventory_plan({src: [primary, sibling]}) == {
+            "files": [config, primary, sibling], "affected": {"honest-demo"},
+        }
         inventory = read_seam_inventory([src])
         assert inventory["in_scope"] == ["demo"]
         assert inventory["manifest_deps"] == {"demo": ["a-b"]}

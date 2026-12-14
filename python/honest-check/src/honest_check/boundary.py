@@ -236,11 +236,10 @@ def read_role_candidate(path):
 def read_package_evidence(path):
     """Read the nearest package's legacy declaration or its split-role evidence."""
     source = Path(path).resolve()
-    nearest = _nearest_declaration_path(source)
-    match nearest:
+    hd_path = _nearest_declaration_path(source)
+    match hd_path:
         case None:
             return None
-    hd_path = nearest
     root = hd_path.parent
     siblings = sorted(
         filter(lambda candidate: candidate != hd_path, root.glob("honest-*.hd"))
@@ -255,21 +254,22 @@ def read_package_evidence(path):
 # hd: _legacy_module
 def _legacy_module(path):
     try:
-        return _base_declaration(path)
+        parsed = _base_declaration(path)
     except _READ_ERRORS:
         return None
+    return parsed
 
 
 # hd: _package_metadata
 def _package_metadata(root):
     path = root.joinpath("pyproject.toml")
     try:
-        match not path.is_symlink() and path.is_file():
+        match path.is_symlink() or not path.is_file():
             case True:
-                return tomllib.loads(path.read_bytes().decode("utf-8"))
+                return dict()
+        return tomllib.loads(path.read_bytes().decode("utf-8"))
     except _METADATA_ERRORS:
         return dict()
-    return dict()
 
 
 # hd: _split_evidence
@@ -342,9 +342,9 @@ def read_owner(hd_path):
 # hd: _owner_bytes
 def _owner_bytes(hd_path):
     match os.access(hd_path, os.R_OK):
-        case True:
-            return Path(hd_path).read_bytes()
-    return None
+        case False:
+            return None
+    return Path(hd_path).read_bytes()
 
 
 # hd: _owner_result
@@ -486,9 +486,9 @@ def _inventory_plan(listings):
             return {"files": [], "problem": f"cannot read seam inventory: {listings}"}
     roots = {}
     affected = set()
-    for source, files in listings.items():
-        root = files[0].parent.parent
-        roots[root] = files
+    for source, listing in listings.items():
+        root = next(iter(listing)).parent.parent
+        roots[root] = listing
         affected.add(source.relative_to(root).parts[0])
     match sorted(roots):
         case []:
