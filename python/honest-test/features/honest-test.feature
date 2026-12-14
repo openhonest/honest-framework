@@ -86,3 +86,99 @@ Feature: Honest Test process observation
   Scenario: _execute_calls drives each requested coroutine to completion
     Given a portable value oracle case
     Then the next application receives the finished value
+
+  Scenario: _numeric_steps requests decimal shifts in order
+    Given the literal one
+    Then zero precedes two in the replacement inventory
+
+  Scenario: _numeric_refusal identifies the refused token
+    Given a numeric conversion beyond the interpreter limit
+    Then the fault includes the cause and UTF-8 byte range
+
+  Scenario: _convert_numbers observes interpreter conversion limits
+    Given a decimal token beyond the configured limit
+    Then the decoder reports a refusal before attempting shifts
+
+  Scenario: _observation_steps requests a sample at the cutoff
+    Given a bounded source reaching its sampling interval
+    Then the observer requests group memory before another wait
+
+  Scenario: include_observation passes back the completed observation
+    Given an observer returning captured output
+    Then the final request retains the observation
+
+  Scenario: _predicate_findings collects predicate generation failures
+    Given a predicate with missing supplied values
+    Then the findings name that predicate
+
+  Scenario: _source_node matches a predicate by source line and name
+    Given a decorated predicate
+    Then the decorator line locates its definition
+
+  Scenario: _strategy follows a predicate delegate
+    Given a predicate delegating to a length check
+    Then the delegate supplies the generation strategy
+
+  Scenario: _collection_verdict reports both rebinding sites
+    Given two rebindings at different lines
+    Then the message contains both source locations
+
+  Scenario: _collection_message formats ordered rejection sites
+    Given multiple collection findings
+    Then a semicolon and space separate each location and message pair
+
+  Scenario: _invoke_monitored runs the instrumented link once
+    Given a link writing to the monitored streams
+    Then the monitor records the writes in call order
+
+  Scenario: _module_files lists Python sources
+    Given a source directory with sibling modules
+    Then each Python file is available for ordered import
+
+  Scenario: _module_stems orders imports by path
+    Given two modules in the same directory
+    Then the earlier path supplies the first stem
+
+  Scenario: _import_modules restores the import environment
+    Given a module whose initialization fails
+    Then the original path and cached modules survive the exception
+
+  Scenario: _module_inventory combines live metadata with exposed components
+    Given modules with chains and components
+    Then the live inventory retains declaration order
+
+  Scenario: _read_declarations reads available adjacent declarations
+    Given a Python module with a sibling declaration
+    Then the declaration text reaches the component inventory
+
+  Scenario: _sample_steps sums resident memory for the selected group
+    Given two matching rows and an unrelated process
+    Then only the matching KiB count toward the byte total
+
+  Scenario: _child_command prepares the isolated source command
+    Given a source string
+    Then the command passes the whole source as one isolated interpreter argument
+
+  Scenario: _cleanup_steps requires evidence before clearing a signal refusal
+    Given a stopped leader and another live group member
+    Then the cleanup refusal remains observable
+
+  Scenario: _reap_group reaps a leader after a refused group signal
+    Given a child whose process group cannot be signaled
+    Then the individual child is stopped and reaped
+
+  Scenario: _read_chunk reads one ready stream
+    Given a source writing both output streams
+    Then each ready descriptor contributes its own bytes
+
+  Scenario: _rss_rows decodes row pairs from ps
+    Given rows with process group IDs and memory in KiB
+    Then the decoded pairs retain both numeric fields
+
+  Scenario: _group_states filters process states to the owned group
+    Given a process table with multiple process groups
+    Then only members of the requested group contribute states
+
+  Scenario: _wait_flags requests nonblocking exit observation without reaping
+    Given an exited leader
+    Then the same leader remains observable twice

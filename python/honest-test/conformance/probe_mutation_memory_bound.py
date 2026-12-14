@@ -109,7 +109,7 @@ def probe_sampler_scope():
             return [f"missing group observations must fail closed, got {results!r}"]
         if "running source group" not in missing_child["message"]:
             return [f"a lost child group must name the failed observation, got {missing_child!r}"]
-    child = boundary._start_mutation_child("from time import sleep; sleep(0.25)")
+    child = boundary._start_mutation_child(boundary._child_command(sys.executable, "from time import sleep; sleep(0.25)"))
     with child, _sampler(f"printf '%s 0\\n' {child.pid}"):
         observed = observe_existing_child(
             child, memory_limit_bytes=536870912, capture_limit_bytes=64,
@@ -139,7 +139,7 @@ def probe_sampler_errors_and_deadline():
     failures = []
     stalled = "/bin/sleep 0.25"
     with _sampler(stalled):
-        timed_out = boundary._sample_group_rss(None, 0.04)
+        timed_out = boundary._sample_group_rss(boundary._sample_steps(None, 0.04))
         preflight = boundary._check_mutation_sampling(timed_out)
     if (timed_out.get("code"), timed_out.get("category")) != ("sample_timeout", "server"):
         failures.append(f"sampler timeout must propagate its server Fault category: {timed_out!r}")
@@ -152,7 +152,7 @@ def probe_sampler_errors_and_deadline():
     fault = boundary._unbounded_child("Could not sample process-group memory: inert sampler failure")
     ticks = iter((0.0, 0.005))
     clock = SimpleNamespace(monotonic=lambda: next(ticks))
-    child = boundary._start_mutation_child("from signal import pause; pause()")
+    child = boundary._start_mutation_child(boundary._child_command(sys.executable, "from signal import pause; pause()"))
     with child:
         with patch.object(boundary, "time", clock), patch.object(boundary, "_sample_group_rss", return_value=fault):
             observed = observe_existing_child(
@@ -167,7 +167,7 @@ def probe_sampler_errors_and_deadline():
         ("exit 7", 0.25, 0.07, {"output": "", "completed": False}),
     ):
         with _sampler(program):
-            child = boundary._start_mutation_child("from time import sleep; sleep(1)")
+            child = boundary._start_mutation_child(boundary._child_command(sys.executable, "from time import sleep; sleep(1)"))
             started = time.monotonic()
             with child:
                 observed = observe_existing_child(
@@ -188,7 +188,7 @@ def probe_sampler_errors_and_deadline():
         failures.append(f"spawn failure must carry its Fault back through the public entry: {failed_spawn!r}")
 
     with _sampler(f"printf '%s 101\\n%s 17\\n%s 999\\n' 42 42 84"):
-        rss = boundary._sample_group_rss(42, timeout=1)
+        rss = boundary._sample_group_rss(boundary._sample_steps(42, timeout=1))
     if rss != (101 + 17) * 1024:
         failures.append(f"RSS must sum only the requested process group and use KiB: {rss!r}")
     return failures
@@ -196,7 +196,7 @@ def probe_sampler_errors_and_deadline():
 
 def probe_deadline_and_group_cleanup():
     failures = []
-    child = boundary._start_mutation_child("from time import sleep; sleep(0.4)")
+    child = boundary._start_mutation_child(boundary._child_command(sys.executable, "from time import sleep; sleep(0.4)"))
     with child:
         observed = observe_existing_child(
             child, memory_limit_bytes=536870912, capture_limit_bytes=64,

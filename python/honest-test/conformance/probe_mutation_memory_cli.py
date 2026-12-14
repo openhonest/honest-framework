@@ -202,7 +202,7 @@ def probe_baseline_launch_fault():
         ):
             report = run_suite(directory)
         started = [call.args[0] for call in launch.call_args_list]
-        if report is not fault or started != [first_source] or output.getvalue() or (root / "coverage.json").exists():
+        if report is not fault or started != [[sys.executable, "-I", "-c", first_source]] or output.getvalue() or (root / "coverage.json").exists():
             return [f"an unchanged-source launch Fault must stop the suite and propagate unchanged: {report!r}"]
     return []
 

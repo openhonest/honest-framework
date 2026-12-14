@@ -21,6 +21,7 @@ from honest_test.predicate_analysis import (
 )
 from honest_test.removal import digest_source, remove_executable
 
+_CONVERSION_ERRORS = (ValueError, OverflowError)
 _SWAP = {"<": "<=", ">": ">=", "==": "!=", "<=": "<", ">=": ">", "!=": "=="}
 _CONSTANTS = {"0": "1", "1": "0", "True": "False", "False": "True"}
 
@@ -81,6 +82,22 @@ def resolve_supplied_config(table):
 # inherits: hd=python/honest-test/honest-test.hd::read_numeric_inventory -> feature=specs/features/honest-test.feature::read_numeric_inventory refuses a host decode or shifted rendering failure -> test=python/honest-test/conformance/probe_numeric_generation_refusal.py::probe_numeric_generation_refusal
 # hd: read_numeric_inventory
 def read_numeric_inventory(root):
+    return _convert_numbers(_numeric_steps(root))
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_numeric_refusal -> feature=python/honest-test/features/honest-test.feature::_numeric_refusal identifies the refused token -> test=python/honest-test/conformance/probe_numeric_generation_refusal.py::probe_numeric_generation_refusal
+# hd: _numeric_refusal
+def _numeric_refusal(cause, node, token):
+    return {
+        "numeric_cause": cause,
+        "problem": f"Python {cause} at UTF-8 bytes {node.start_byte}:{node.end_byte} for {token!r}",
+        "remedy": "Use a numeric literal whose value and shifts the Python interpreter can convert.",
+    }
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_numeric_steps -> feature=python/honest-test/features/honest-test.feature::_numeric_steps requests decimal shifts in order -> test=python/honest-test/conformance/probe_numeric_generation_refusal.py::probe_numeric_generation_refusal
+# hd: _numeric_steps
+def _numeric_steps(root):
     inventory = {}
     match root.has_error:
         case True:
@@ -91,21 +108,36 @@ def read_numeric_inventory(root):
     for node, token in filter(lambda pair: not pair[1].endswith(("j", "J")), tokens):
         integer = node.type == "integer"
         base = _choose(token[:2].lower() in ("0x", "0o", "0b"), 0, 10)
-        cause = "numeric_decode_refused"
-        try:
-            value = _pick(integer, lambda: int(token, base), lambda: float(token))
-            shifts = (value - 1, value + 1)
-            eligible = _choose(integer, shifts, filter(lambda shifted: math.isfinite(shifted) and shifted != value, shifts))
-            cause = "numeric_render_refused"
-            replacements = [_choose(shifted < 0, f"({shifted})", str(shifted)) for shifted in eligible]
-        except (ValueError, OverflowError):
-            return {
-                "numeric_cause": cause,
-                "problem": f"Python {cause} at UTF-8 bytes {node.start_byte}:{node.end_byte} for {token!r}",
-                "remedy": "Use a numeric literal whose value and shifts the Python interpreter can convert.",
-            }
+        value = yield _choose(integer, (int, (token, base)), (float, (token,)))
+        match value:
+            case None:
+                return _numeric_refusal("numeric_decode_refused", node, token)
+        shifts = (value - 1, value + 1)
+        eligible = _choose(integer, shifts, filter(lambda shifted: math.isfinite(shifted) and shifted != value, shifts))
+        replacements = []
+        for shifted in eligible:
+            rendered = yield str, (shifted,)
+            match rendered:
+                case None:
+                    return _numeric_refusal("numeric_render_refused", node, token)
+            replacements.append(_choose(shifted < 0, f"({rendered})", rendered))
         inventory[node.start_byte] = {"value": value, "replacements": replacements}
     return inventory
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_convert_numbers -> feature=python/honest-test/features/honest-test.feature::_convert_numbers observes interpreter conversion limits -> test=python/honest-test/conformance/probe_numeric_generation_refusal.py::probe_numeric_generation_refusal
+# hd: _convert_numbers
+def _convert_numbers(steps):
+    result = None
+    while True:
+        try:
+            convert, arguments = steps.send(result)
+        except StopIteration as completed:
+            return completed.value
+        try:
+            result = convert(*arguments)
+        except _CONVERSION_ERRORS:
+            result = None
 
 
 # inherits: hd=python/honest-test/honest-test.hd::_number_mutants -> feature=specs/features/honest-test.feature::_number_mutants shifts hexadecimal octal and binary tokens -> test=python/honest-test/conformance/probe_number_mutants_bases.py::run
@@ -372,7 +404,7 @@ def source_mutants(root, numbers):
 def run_source_mutation(source):
     """Read the Python root and return its mutation findings."""
     root = parse_source(source)
-    return source_mutants(root, read_numeric_inventory(root))
+    return source_mutants(root, _convert_numbers(_numeric_steps(root)))
 
 
 # inherits: hd=python/honest-test/honest-test.hd::mutate_source -> feature=specs/features/honest-test.feature::mutate_source generates every mechanical mutant of the source -> test=python/honest-test/conformance/probe_mutate_source.py::probe_mutate_source

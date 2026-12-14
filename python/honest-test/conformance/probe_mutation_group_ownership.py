@@ -2,6 +2,7 @@
 # inherits: hd=python/honest-test/honest-test.hd::_mutation_child_exited -> feature=specs/features/honest-test.feature::_mutation_child_exited observes death without reaping the group leader
 # inherits: hd=python/honest-test/honest-test.hd::_stop_mutation_group -> feature=specs/features/honest-test.feature::_stop_mutation_group reports a refused signal for an owned group
 import os
+import sys
 import signal
 from subprocess import TimeoutExpired
 from types import SimpleNamespace
@@ -12,11 +13,11 @@ from honest_test import io_boundary
 
 
 def probe_group_ownership():
-    child = io_boundary._start_mutation_child("print('retained output')")
+    child = io_boundary._start_mutation_child(io_boundary._child_command(sys.executable, "print('retained output')"))
     with child:
         os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
-        assert io_boundary._mutation_child_exited(child)
-        assert io_boundary._mutation_child_exited(child)
+        assert io_boundary._mutation_child_exited(child, io_boundary._wait_flags())
+        assert io_boundary._mutation_child_exited(child, io_boundary._wait_flags())
         assert child.returncode is None
         with patch.object(io_boundary.os, "killpg", side_effect=ProcessLookupError):
             observed = observe_existing_child(
@@ -29,7 +30,7 @@ def probe_group_ownership():
 
 def probe_refused_group_signal():
     for error in (PermissionError(1, "injected refusal"), OSError(22, "injected stop error")):
-        child = io_boundary._start_mutation_child("from time import sleep; sleep(1)")
+        child = io_boundary._start_mutation_child(io_boundary._child_command(sys.executable, "from time import sleep; sleep(1)"))
         with child:
             try:
                 with patch.object(io_boundary.os, "killpg", side_effect=error) as signal_group:
@@ -48,7 +49,7 @@ def probe_refused_group_signal():
 
 def probe_quiescent_group():
     for status, expected in (("Z+", True), ("S", False), (None, False), ("malformed", False), ("timeout", False)):
-        child = io_boundary._start_mutation_child("pass")
+        child = io_boundary._start_mutation_child(io_boundary._child_command(sys.executable, "pass"))
         with child:
             os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
             table = "" if status is None else f"{child.pid} {child.pid} Z\n43 {child.pid} {status}\n"
@@ -69,7 +70,7 @@ def probe_quiescent_group():
 
 
 def probe_reaped_child():
-    child = io_boundary._start_mutation_child("pass")
+    child = io_boundary._start_mutation_child(io_boundary._child_command(sys.executable, "pass"))
     with child:
         child.wait()
         with patch.object(io_boundary.os, "killpg") as signal_group:
@@ -79,7 +80,7 @@ def probe_reaped_child():
 
 
 def probe_direct_stop_refusal():
-    child = io_boundary._start_mutation_child("from time import sleep; sleep(1)")
+    child = io_boundary._start_mutation_child(io_boundary._child_command(sys.executable, "from time import sleep; sleep(1)"))
     with child:
         try:
             with patch.object(io_boundary.os, "killpg", side_effect=PermissionError(1, "group denied")):
@@ -115,7 +116,18 @@ def probe_fault_precedes_completion():
     assert child.stdout.closed and child.stderr.closed
 
 
+def probe_lost_leader():
+    steps = io_boundary._cleanup_steps(42)
+    assert next(steps) == ("observe", os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    assert steps.send(None) == "signal"
+    assert steps.send(PermissionError("refused")) == ("observe", os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    final, fault = steps.send(ChildProcessError("gone"))
+    assert final is None
+    assert fault["message"] == "Could not stop the bounded source group: refused; child cleanup: gone"
+
+
 def run():
+    probe_lost_leader()
     probe_quiescent_group()
     probe_reaped_child()
     probe_group_ownership()

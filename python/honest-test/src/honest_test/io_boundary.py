@@ -31,7 +31,7 @@ from honest_type.state_machine import transition
 
 from honest_test._gate_honesty import _finding
 from honest_test._util import _choose, _pick, _read_or
-from honest_test.analyze import classify_mutant_result, parse_source, read_numeric_inventory, resolve_supplied_config, source_mutants
+from honest_test.analyze import _convert_numbers, _numeric_steps, classify_mutant_result, parse_source, resolve_supplied_config, source_mutants
 from honest_test.generate import adversarial_neighbors, enumerate_sets, enumerate_test_cases, generate_scaffolding
 from honest_test.honesty import (
     body_findings,
@@ -105,21 +105,61 @@ def load_under_test(src_dir):
     vocabularies, bindings, links, link declarations, chains, machines, schemas, components,
     providers and gates. Loading runs each module's own top-level code, so this is a
     boundary."""
-    stems = [path.stem for path in sorted(Path(src_dir).glob("*.py"))]
-    cached_modules = {stem: sys.modules[stem] for stem in filter(sys.modules.__contains__, stems)}
+    stems = _module_stems(_module_files(src_dir))
+    modules = _import_modules(src_dir, stems)
+    return _read_declarations(_module_inventory(src_dir, modules))
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_module_files -> feature=python/honest-test/features/honest-test.feature::_module_files lists Python sources -> test=python/honest-test/conformance/probe_load_under_test.py::probe_load_under_test
+# hd: _module_files
+def _module_files(src_dir):
+    return Path(src_dir).glob("*.py")
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_module_stems -> feature=python/honest-test/features/honest-test.feature::_module_stems orders imports by path -> test=python/honest-test/conformance/probe_load_under_test.py::probe_load_under_test
+# hd: _module_stems
+def _module_stems(paths):
+    return [path.stem for path in sorted(paths)]
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_import_modules -> feature=python/honest-test/features/honest-test.feature::_import_modules restores the import environment -> test=python/honest-test/conformance/probe_load_under_test_failed_import.py::probe_load_under_test_failed_import
+# hd: _import_modules
+def _import_modules(src_dir, stems):
+    cached_modules = dict()
+    for stem in filter(sys.modules.__contains__, stems):
+        cached_modules[stem] = sys.modules[stem]
     original_path = sys.path
     original_entries = list(original_path)
     try:
         for stem in stems:
             sys.modules.pop(stem, None)
         original_path.insert(0, str(src_dir))
-        modules = [importlib.import_module(stem) for stem in stems]
+        return list(map(importlib.import_module, stems))
     finally:
         for stem in stems:
             sys.modules.pop(stem, None)
         sys.modules.update(cached_modules)
         original_path[:] = original_entries
         sys.path = original_path
+
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_read_declarations -> feature=python/honest-test/features/honest-test.feature::_read_declarations reads available adjacent declarations -> test=python/honest-test/conformance/probe_load_under_test.py::probe_load_under_test
+# hd: _read_declarations
+def _read_declarations(steps):
+    source = None
+    while (request := steps.send(source))[0] is not None:
+        path = request[0]
+        source = None
+        match path.is_file():
+            case True:
+                source = path.read_text(encoding="utf-8")
+    return request[1]
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_module_inventory -> feature=python/honest-test/features/honest-test.feature::_module_inventory combines live metadata with exposed components -> test=python/honest-test/conformance/probe_load_under_test.py::probe_load_under_test
+# hd: _module_inventory
+def _module_inventory(src_dir, modules):
     attributes = [value for module in modules for value in vars(module).values()]
     registries = filter(lambda value: isinstance(value, Mapping) and set(value) == {"provider"}, attributes)
     providers = []
@@ -132,9 +172,10 @@ def load_under_test(src_dir):
     declared_components = []
     for module in modules:
         declaration = Path(src_dir) / f"{module.__name__}.hd"
-        match declaration.is_file():
-            case True:
-                root = parse_root_node(read_source(str(declaration)).encode("utf-8"), "hd")
+        source = yield declaration, None
+        match source:
+            case str():
+                root = parse_root_node(source.encode("utf-8"), "hd")
                 exposes = filter(lambda node: node.type == "expose_decl", walk(root))
                 for node in exposes:
                     match node.child_by_field_name("kind").text:
@@ -180,7 +221,7 @@ def load_under_test(src_dir):
             "boundary": any(map(lambda link: _read_or(link_meta(link), "boundary", False), flattened)),
         }
 
-    return {
+    yield None, {
         "vocabularies": vocabularies,
         "bindings": [],
         "links": links,
@@ -223,23 +264,50 @@ def _validate_mutation_bounds(memory_limit_bytes, sample_interval_seconds, captu
     )
 
 
+_PROCESS_ERRORS = (OSError, ValueError, subprocess.SubprocessError)
+_SPAWN_ERRORS = (OSError, ValueError)
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_wait_flags -> feature=python/honest-test/features/honest-test.feature::_wait_flags requests nonblocking exit observation without reaping -> test=python/honest-test/conformance/probe_mutation_group_ownership.py::probe_group_ownership
+# hd: _wait_flags
+def _wait_flags():
+    return os.WEXITED | os.WNOHANG | os.WNOWAIT
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_rss_rows -> feature=python/honest-test/features/honest-test.feature::_rss_rows decodes row pairs from ps -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_sampler_errors_and_deadline
+# hd: _rss_rows
+def _rss_rows(output):
+    return [(int(pgid), int(kib)) for pgid, kib in map(bytes.split, output.splitlines())]
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_sample_steps -> feature=python/honest-test/features/honest-test.feature::_sample_steps sums resident memory for the selected group -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_sampler_errors_and_deadline
+# hd: _sample_steps
+def _sample_steps(group, timeout):
+    result = yield ["ps", "-axo", "pgid=,rss="], timeout, group, _rss_rows
+    match result:
+        case subprocess.TimeoutExpired():
+            yield type_fault("sample_timeout", "The process sampler exhausted its deadline.", "server", [], {})
+        case Exception():
+            yield _unbounded_child(f"Could not sample process-group memory: {result}")
+        case rows:
+            pgid = yield
+            resident = [kib * 1024 for _, kib in filter(lambda row: row[0] == pgid, rows)]
+            yield _pick(bool(resident), lambda: sum(resident), lambda: None)
+
+
 # inherits: hd=python/honest-test/honest-test.hd::_sample_group_rss -> feature=specs/features/honest-test.feature::_sample_group_rss reads and sums ps resident KiB for the requested process group and returns bytes -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
 # hd: _sample_group_rss
-def _sample_group_rss(group, timeout):
+def _sample_group_rss(steps):
     """Return summed RSS in bytes and None when the group has no rows."""
+    command, timeout, group, decode = next(steps)
     try:
-        result = subprocess.run(
-            ["ps", "-axo", "pgid=,rss="],
-            capture_output=True, check=True, timeout=timeout,
-        )
+        result = subprocess.run(command, capture_output=True, check=True, timeout=timeout)
         pgid = _pick(group is None, os.getpgrp, lambda: group)
-        rows = [tuple(map(int, line.split())) for line in result.stdout.splitlines()]
-        resident = [kib * 1024 for _, kib in filter(lambda row: row[0] == pgid, rows)]
-        return _pick(bool(resident), lambda: sum(resident), lambda: None)
-    except subprocess.TimeoutExpired:
-        return type_fault("sample_timeout", "The process sampler exhausted its deadline.", "server", [], {})
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
-        return _unbounded_child(f"Could not sample process-group memory: {error}")
+        rows = decode(result.stdout)
+    except _PROCESS_ERRORS as error:
+        return steps.send(error)
+    steps.send(rows)
+    return steps.send(pgid)
 
 
 # inherits: hd=python/honest-test/honest-test.hd::_unbounded_child -> feature=specs/features/honest-test.feature::_unbounded_child builds the explicit Fault returned when sampling cannot be maintained -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
@@ -250,59 +318,107 @@ def _unbounded_child(message):
 
 # inherits: hd=python/honest-test/honest-test.hd::_mutation_child_exited -> feature=specs/features/honest-test.feature::_mutation_child_exited observes death without reaping the group leader -> test=python/honest-test/conformance/probe_mutation_group_ownership.py::probe_group_ownership
 # hd: _mutation_child_exited
-def _mutation_child_exited(child):
-    return os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+def _mutation_child_exited(child, flags):
+    return os.waitid(os.P_PID, child.pid, flags) is not None
 
 
 # inherits: hd=python/honest-test/honest-test.hd::_stop_mutation_group -> feature=specs/features/honest-test.feature::_stop_mutation_group reports a refused signal for an owned group -> test=python/honest-test/conformance/probe_mutation_group_ownership.py::probe_refused_group_signal
 # inherits: hd=python/honest-test/honest-test.hd::_stop_mutation_group -> feature=specs/features/honest-test.feature::_stop_mutation_group requires the pinned leader and only zombie group members -> test=python/honest-test/conformance/probe_mutation_group_ownership.py::probe_quiescent_group
 # hd: _stop_mutation_group
 def _stop_mutation_group(child):
+    return _reap_group(child, _cleanup_steps(child.pid))
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_group_states -> feature=python/honest-test/features/honest-test.feature::_group_states filters process states to the owned group -> test=python/honest-test/conformance/probe_mutation_group_ownership.py::probe_quiescent_group
+# hd: _group_states
+def _group_states(output, leader):
+    rows = [(int(pid), int(pgid), state) for pid, pgid, state in map(str.split, output.splitlines())]
+    return {pid: state for pid, _, state in filter(lambda row: row[1] == leader, rows)}
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_cleanup_steps -> feature=python/honest-test/features/honest-test.feature::_cleanup_steps requires evidence before clearing a signal refusal -> test=python/honest-test/conformance/probe_mutation_group_ownership.py::probe_quiescent_group
+# hd: _cleanup_steps
+def _cleanup_steps(pid):
     refusal = None
-    flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
-    try:
-        # A successful non-reaping lookup pins the group number to our child.
-        os.waitid(os.P_PID, child.pid, flags)
-        try:
-            os.killpg(child.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            child.kill()
-        except OSError as error:
-            refusal = str(error)
-            match error, os.waitid(os.P_PID, child.pid, flags):
-                case PermissionError(), None:
+    status = yield "observe", _wait_flags()
+    match status:
+        case OSError():
+            refusal = str(status)
+        case _:
+            signal_result = yield "signal"
+            match signal_result:
+                case ProcessLookupError():
+                    status = yield "kill"
+                case OSError():
+                    refusal = str(signal_result)
+                    status = yield "observe", _wait_flags()
+                    match signal_result, status:
+                        case PermissionError(), None:
+                            pass
+                        case PermissionError(), OSError():
+                            pass
+                        case PermissionError(), _:
+                            group = yield "inspect", ["/bin/ps", "-axo", "pid=,pgid=,stat="], _group_states
+                            match group:
+                                case Exception():
+                                    refusal = f"{refusal}; process table: {group}"
+                                case _:
+                                    match pid in group and all(state.startswith("Z") for state in group.values()):
+                                        case True:
+                                            refusal = None
+                    match refusal is not None and not isinstance(status, OSError):
+                        case True:
+                            status = yield "kill"
+            match status:
+                case OSError():
                     pass
-                case PermissionError(), _:
-                    try:
-                        table = subprocess.run(
-                            ["/bin/ps", "-axo", "pid=,pgid=,stat="],
-                            capture_output=True, text=True, check=True, timeout=1,
-                        )
-                        rows = [(int(pid), int(pgid), state) for pid, pgid, state in map(str.split, table.stdout.splitlines())]
-                        members = filter(lambda row: row[1] == child.pid, rows)
-                        group = {pid: state for pid, _, state in members}
-                        match child.pid in group and all(state.startswith("Z") for state in group.values()):
-                            case True:
-                                refusal = None
-                    except (OSError, ValueError, subprocess.SubprocessError) as inspection:
-                        refusal = f"{refusal}; process table: {inspection}"
-            match refusal:
-                case str():
-                    child.kill()
-        child.wait()
-    except OSError as error:
-        refusal = _pick(refusal is None, lambda: str(error), lambda: f"{refusal}; child cleanup: {error}")
-    return _pick(
+                case _:
+                    status = yield "wait"
+            match status:
+                case OSError():
+                    refusal = _pick(refusal is None, lambda: str(status), lambda: f"{refusal}; child cleanup: {status}")
+    yield None, _pick(
         refusal is None,
         lambda: None,
         lambda: type_fault("mutation_cleanup_failed", f"Could not stop the bounded source group: {refusal}", "server", [], {}),
     )
 
 
+# inherits: hd=python/honest-test/honest-test.hd::_reap_group -> feature=python/honest-test/features/honest-test.feature::_reap_group reaps a leader after a refused group signal -> test=python/honest-test/conformance/probe_mutation_group_ownership.py::probe_refused_group_signal
+# hd: _reap_group
+def _reap_group(child, steps):
+    result = None
+    while True:
+        request = steps.send(result)
+        try:
+            match request:
+                case "observe", flags:
+                    result = os.waitid(os.P_PID, child.pid, flags)
+                case "signal":
+                    result = os.killpg(child.pid, signal.SIGKILL)
+                case "kill":
+                    result = child.kill()
+                case "wait":
+                    result = child.wait()
+                case "inspect", command, decode:
+                    table = subprocess.run(command, capture_output=True, text=True, check=True, timeout=1)
+                    result = decode(table.stdout, child.pid)
+                case _:
+                    return request[1]
+        except _PROCESS_ERRORS as error:
+            result = error
+
+
 # inherits: hd=python/honest-test/honest-test.hd::_read_mutation_events -> feature=specs/features/honest-test.feature::_read_mutation_events reads the ready child streams -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_capture_and_configuration
 # hd: _read_mutation_events
 def _read_mutation_events(selector, timeout):
-    return [(key, os.read(key.fd, io.DEFAULT_BUFFER_SIZE)) for key, _ in selector.select(timeout)]
+    return selector.select(timeout)
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_read_chunk -> feature=python/honest-test/features/honest-test.feature::_read_chunk reads one ready stream -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_capture_and_configuration
+# hd: _read_chunk
+def _read_chunk(key):
+    return os.read(key.fd, io.DEFAULT_BUFFER_SIZE)
 
 
 # inherits: hd=python/honest-test/honest-test.hd::_mutation_due -> feature=specs/features/honest-test.feature::_mutation_due includes the exact cutoff -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_released_bounds
@@ -320,7 +436,8 @@ def _memory_ceiling_exceeded(resident_bytes, ceiling_bytes):
 # inherits: hd=python/honest-test/honest-test.hd::_observe_mutation_child -> feature=specs/features/honest-test.feature::_observe_mutation_child drains the streams and records either completion, deadline, or sampled memory evidence -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::run
 # hd: _observe_mutation_child
 def _observe_mutation_child(memory_limit_bytes, sample_interval_seconds, capture_limit_bytes, deadline_seconds):
-    # inherits: feature=python/honest-test/features/honest-test.feature::_observe_mutation_child applies the deadline and collects child evidence -> test=python/honest-test/conformance/probe_mutation_observation_steps.py::run
+    # inherits: hd=python/honest-test/honest-test.hd::_observation_steps -> feature=python/honest-test/features/honest-test.feature::_observation_steps requests a sample at the cutoff -> test=python/honest-test/conformance/probe_mutation_observation_steps.py::probe_sampler_timeout
+    # hd: _observation_steps
     def _observation_steps(memory_limit_bytes, sample_interval_seconds, capture_limit_bytes, deadline_seconds):
         buffers = (bytearray(), bytearray())
         started = yield "clock", ()
@@ -385,21 +502,26 @@ def _check_mutation_sampling(rss):
 
 # inherits: hd=python/honest-test/honest-test.hd::_start_mutation_child -> feature=specs/features/honest-test.feature::_start_mutation_child starts the source in an isolated group -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_memory_limit
 # hd: _start_mutation_child
-def _start_mutation_child(source):
+def _start_mutation_child(command):
     try:
-        return subprocess.Popen(
-            [sys.executable, "-I", "-c", source], start_new_session=True,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-    except (OSError, ValueError) as error:
-        return _unbounded_child(f"Could not start a bounded source process: {error}")
+        return subprocess.Popen(command, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except _SPAWN_ERRORS as error:
+        return error
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_child_command -> feature=python/honest-test/features/honest-test.feature::_child_command prepares the isolated source command -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_sampler_errors_and_deadline
+# hd: _child_command
+def _child_command(executable, source):
+    return [executable, "-I", "-c", source]
 
 
 # inherits: hd=python/honest-test/honest-test.hd::_launch_bounded_child -> feature=specs/features/honest-test.feature::_launch_bounded_child launches and reaps the sampled source process -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_memory_limit
 # hd: _launch_bounded_child
 def _launch_bounded_child(source, bounds, *, deadline_seconds, include_exit_status=False):
-    child = _start_mutation_child(source)
+    child = _start_mutation_child(_child_command(sys.executable, source))
     match child:
+        case Exception():
+            return _unbounded_child(f"Could not start a bounded source process: {child}")
         case {"code": _}:
             return child
     try:
@@ -409,14 +531,15 @@ def _launch_bounded_child(source, bounds, *, deadline_seconds, include_exit_stat
             readers = {
                 "clock": time.monotonic,
                 "registered": selector.get_map,
-                "exited": lambda: _mutation_child_exited(child),
-                "rss": lambda timeout: _sample_group_rss(child.pid, timeout),
-                "events": lambda wait: _read_mutation_events(selector, wait),
+                "exited": lambda: _mutation_child_exited(child, _wait_flags()),
+                "rss": lambda timeout: _sample_group_rss(_sample_steps(child.pid, timeout)),
+                "events": lambda wait: [(key, _read_chunk(key)) for key, _ in _read_mutation_events(selector, wait)],
                 "unregister": selector.unregister,
                 "unbounded": _unbounded_child,
             }
 
-            # inherits: feature=python/honest-test/features/honest-test.feature::_launch_bounded_child preserves the final process observation -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_deadline_and_group_cleanup
+            # inherits: hd=python/honest-test/honest-test.hd::include_observation -> feature=python/honest-test/features/honest-test.feature::include_observation passes back the completed observation -> test=python/honest-test/conformance/probe_mutation_memory_bound.py::probe_deadline_and_group_cleanup
+            # hd: include_observation
             def include_observation(steps):
                 yield None, (yield from steps)
 
@@ -428,7 +551,7 @@ def _launch_bounded_child(source, bounds, *, deadline_seconds, include_exit_stat
                 result = readers[operation](*args)
             observation = request[1]
     finally:
-        cleanup = _stop_mutation_group(child)
+        cleanup = _reap_group(child, _cleanup_steps(child.pid))
         child.stdout.close()
         child.stderr.close()
     match cleanup:
@@ -452,7 +575,7 @@ def run_mutant_suite(source, **settings):
             return invalid
     unavailable = _check_mutation_sampling(_pick(
         _supports_mutation_sampling(sys.platform),
-        lambda: _sample_group_rss(None, _MUTATION_DEADLINE_SECONDS),
+        lambda: _sample_group_rss(_sample_steps(None, _MUTATION_DEADLINE_SECONDS)),
         lambda: None,
     ))
     return _pick(unavailable is not None, lambda: unavailable, lambda: _launch_bounded_child(source, bounds, deadline_seconds=_MUTATION_DEADLINE_SECONDS))
@@ -482,12 +605,8 @@ def io_monitor(link, test_manifest):
 
     # inherits: hd=python/honest-test/honest-test.hd::_install -> feature=specs/features/honest-test.feature::_install installs recording wrappers while retaining the original attributes for restoration -> test=python/honest-test/conformance/probe_io_monitor.py::probe_io_monitor
     # hd: _install
-    def _install(targets, saved):
-        for owner, attr, name in targets:
-            original = getattr(owner, attr)
-            setattr(owner, attr, _wrap(name, original))
-            saved.append((owner, attr, original))
-        return saved
+    def _install(owner, attr, wrapper):
+        setattr(owner, attr, wrapper)
 
     # inherits: hd=python/honest-test/honest-test.hd::_restore -> feature=specs/features/honest-test.feature::_restore restores the original monitored attributes -> test=python/honest-test/conformance/probe_io_monitor.py::probe_io_monitor
     # hd: _restore
@@ -505,19 +624,32 @@ def io_monitor(link, test_manifest):
         (sys.stdin, "read", "sys.stdin.read"),
     ]
 
-    saved = _install(targets, [])
+    saved = []
+    for owner, attr, name in targets:
+        original = getattr(owner, attr)
+        _install(owner, attr, _wrap(name, original))
+        saved.append((owner, attr, original))
     try:
-        link(test_manifest)
+        _invoke_monitored(link, test_manifest)
     finally:
         _restore(saved)
     return record
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_invoke_monitored -> feature=python/honest-test/features/honest-test.feature::_invoke_monitored runs the instrumented link once -> test=python/honest-test/conformance/probe_io_monitor.py::probe_io_monitor
+# hd: _invoke_monitored
+def _invoke_monitored(link, test_manifest):
+    link(test_manifest)
+
+
+_OPTIONAL_OS_CALLS = {"os.getlogin", "os.uname"}
 
 
 # inherits: hd=python/honest-test/honest-test.hd::_available_call_target -> feature=specs/features/honest-test.feature::_available_call_target permits absent platform-specific bindings only -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
 # hd: _available_call_target
 def _available_call_target(target):
     name, owner, attr = target
-    return name not in {"os.getlogin", "os.uname"} or hasattr(owner, attr)
+    return name not in _OPTIONAL_OS_CALLS or hasattr(owner, attr)
 
 
 # inherits: hd=python/honest-test/honest-test.hd::call_monitor -> feature=specs/features/honest-test.feature::call_monitor records the link's non-deterministic calls while leaving its result unchanged -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
@@ -539,24 +671,19 @@ def call_monitor(link, test_manifest):
 
     # inherits: hd=python/honest-test/honest-test.hd::_call_target -> feature=specs/features/honest-test.feature::_call_target resolves builtins, module attributes and the environment mapping method -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
     # hd: _call_target
-    def _call_target(name):
-        owner, _, attr = name.rpartition(".")
+    def _call_target(owner):
         match owner:
             case "":
-                return builtins, attr
+                return builtins
             case "os.environ":
-                return importlib.import_module("os").environ, attr
+                return importlib.import_module("os").environ
             case _:
-                return importlib.import_module(owner), attr
+                return importlib.import_module(owner)
 
     # inherits: hd=python/honest-test/honest-test.hd::_install_calls -> feature=specs/features/honest-test.feature::_install_calls installs wrappers and saves binding ownership for restoration -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
     # hd: _install_calls
-    def _install_calls(targets):
-        for name, owner, attr in targets:
-            original = getattr(owner, attr)
-            direct = attr in vars(owner)
-            setattr(owner, attr, _wrap_call(name, original))
-            saved.append((owner, attr, original, direct))
+    def _install_calls(owner, attr, wrapper):
+        setattr(owner, attr, wrapper)
 
     # inherits: hd=python/honest-test/honest-test.hd::_restore_calls -> feature=specs/features/honest-test.feature::_restore_calls restores bindings in reverse order and removes inherited-method overrides -> test=python/honest-test/conformance/probe_call_monitor.py::probe_call_monitor
     # hd: _restore_calls
@@ -568,11 +695,18 @@ def call_monitor(link, test_manifest):
                 case _:
                     delattr(owner, attr)
 
-    targets = [(name, *_call_target(name)) for name in NONDETERMINISTIC_CALLS]
+    targets = []
+    for name in NONDETERMINISTIC_CALLS:
+        module, _, attr = name.rpartition(".")
+        targets.append((name, _call_target(module), attr))
     available = filter(_available_call_target, targets)
     try:
-        _install_calls(available)
-        link(test_manifest)
+        for name, owner, attr in available:
+            original = getattr(owner, attr)
+            direct = attr in vars(owner)
+            _install_calls(owner, attr, _wrap_call(name, original))
+            saved.append((owner, attr, original, direct))
+        _invoke_monitored(link, test_manifest)
     finally:
         _restore_calls()
     return record
@@ -597,15 +731,25 @@ def check_test_body(collector):
     raising collection_failure when the list is non-empty, so a test body that rebinds a
     call target at runtime does not run."""
     source = collector.path.read_text(encoding="utf-8")
-    findings = run_body_check(source)
-    match bool(findings):
-        case True:
-            sites = "; ".join(f"{finding['location']}: {finding['message']}" for finding in findings)
-            raise RuntimeError(f"collection_failure: {sites}")
-    return findings
+    verdict = _collection_verdict(source)
+    match verdict:
+        case str():
+            raise RuntimeError(verdict)
+    return verdict
 
 
-# ---- orchestrators ---------------------------------------------------------
+# inherits: hd=python/honest-test/honest-test.hd::_collection_verdict -> feature=python/honest-test/features/honest-test.feature::_collection_verdict reports both rebinding sites -> test=python/honest-test/conformance/probe_check_test_body.py::probe_check_test_body
+# hd: _collection_verdict
+def _collection_verdict(source):
+    findings = body_findings(parse_source(source))
+    return _pick(bool(findings), lambda: _collection_message(findings), lambda: findings)
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_collection_message -> feature=python/honest-test/features/honest-test.feature::_collection_message formats ordered rejection sites -> test=python/honest-test/conformance/probe_check_test_body.py::probe_check_test_body
+# hd: _collection_message
+def _collection_message(findings):
+    sites = "; ".join(f"{finding['location']}: {finding['message']}" for finding in findings)
+    return f"collection_failure: {sites}"
 
 
 # inherits: hd=python/honest-test/honest-test.hd::run_body_check -> feature=specs/features/honest-test.feature::run_body_check reports runtime rebinding in supplied source -> test=python/honest-test/conformance/probe_run_body_check_runtime_rebinding.py::probe_run_body_check_runtime_rebinding
@@ -654,7 +798,7 @@ def run_suite(src_dir):
             case True:
                 unavailable = _check_mutation_sampling(_pick(
                     _supports_mutation_sampling(sys.platform),
-                    lambda: _sample_group_rss(None, _MUTATION_DEADLINE_SECONDS),
+                    lambda: _sample_group_rss(_sample_steps(None, _MUTATION_DEADLINE_SECONDS)),
                     lambda: None,
                 ))
                 match unavailable is not None:
@@ -808,12 +952,16 @@ def run_suite(src_dir):
             )
         return len(list(filter(lambda found: found["kind"] == "warning", findings)))
 
+    # inherits: hd=python/honest-test/honest-test.hd::_predicate_findings -> feature=python/honest-test/features/honest-test.feature::_predicate_findings collects predicate generation failures -> test=python/honest-test/conformance/probe_run_suite.py::probe_predicate_generation
+    # hd: _predicate_findings
     def _predicate_findings(live):
         source_nodes = {
             path.name: list(filter(lambda node: node.type in ("function_definition", "lambda"), walk(root)))
             for path, root in zip(paths, roots)
         }
 
+        # inherits: hd=python/honest-test/honest-test.hd::_source_node -> feature=python/honest-test/features/honest-test.feature::_source_node matches a predicate by source line and name -> test=python/honest-test/conformance/probe_run_suite.py::probe_predicate_generation
+        # hd: _source_node
         def _source_node(fn):
             code = fn.__code__
             candidates = _read_or(source_nodes, Path(code.co_filename).name, ())
@@ -828,6 +976,8 @@ def run_suite(src_dir):
                                 return node
             return None
 
+        # inherits: hd=python/honest-test/honest-test.hd::_strategy -> feature=python/honest-test/features/honest-test.feature::_strategy follows a predicate delegate -> test=python/honest-test/conformance/probe_run_suite.py::probe_predicate_generation
+        # hd: _strategy
         def _strategy(fn, visited):
             match inspect.isfunction(fn) and fn not in visited:
                 case False:
@@ -923,7 +1073,9 @@ def run_suite(src_dir):
             case True:
                 return tally
         caught, total, undecided = tally
-        live = load_under_test(src_dir)
+        stems = _module_stems(_module_files(src_dir))
+        modules = _import_modules(src_dir, stems)
+        live = _read_declarations(_module_inventory(src_dir, modules))
         permutations = sum(len(enumerate_sets(vocab)) for vocab in live["vocabularies"])
         coverage = build_coverage_report(_vocab_coverage(live), {}, {}, {})
         findings = _predicate_findings(live)
@@ -1004,7 +1156,7 @@ def run_suite(src_dir):
     paths = sorted(Path(src_dir).glob("*.py"))
     texts = [read_source(str(path)) for path in paths]
     roots = [parse_source(text) for text in texts]
-    sources_and_mutants = [(text, source_mutants(root, read_numeric_inventory(root))) for text, root in zip(texts, roots)]
+    sources_and_mutants = [(text, source_mutants(root, _convert_numbers(_numeric_steps(root)))) for text, root in zip(texts, roots)]
     fault = _first_fault(sources_and_mutants)
     outcomes = _pick(
         fault is not None,
