@@ -222,3 +222,43 @@ Feature: Honest Test process observation
   Scenario: _execute_schema propagates fixture errors
     Given a database refusing table creation
     Then the original setup exception reaches the caller
+
+  Scenario: _quality_findings accepts exactly ten step lines
+    Given a decorated step with ten body lines and the standard limit
+    Then there is no HC-P008 warning
+
+  Scenario: _step_names recognizes registered steps
+    Given a handler passed to register_step
+    Then the handler name identifies its definition as a step
+
+  Scenario: _decorators reads decorators on a function
+    Given a qualified step decorator above a function
+    Then the decorator belongs to that function alone
+
+  Scenario: _double_count accepts two doubles at the standard limit
+    Given a test with a Mock and a MagicMock
+    Then the count is two and no HC-P012 warning is emitted
+
+  Scenario: _quality_warning names the observed count and threshold
+    Given a limit exceeded by one
+    Then the warning identifies the definition location, count and configured limit
+
+  Scenario: _quality_findings warns above ten step lines
+    Given a step body with eleven lines
+    Then HC-P008 reports eleven against the limit of ten
+
+  Scenario: _quality_findings warns above two doubles
+    Given a test with three doubles
+    Then HC-P012 reports three against the limit of two
+
+  Scenario: run_suite applies the HC-P008 max_lines override
+    Given a two-line step and max_lines set to one in honest-test.toml
+    Then the report counts a step length warning without failing the run
+
+  Scenario: run_suite applies the HC-P012 max_mocks override
+    Given a test with one double and max_mocks set to zero in honest-test.toml
+    Then the report counts a test double warning without failing the run
+
+  Scenario: _quality_limits validates the configured thresholds
+    Given a negative or non-integer threshold
+    Then the configuration fault identifies the rule and expected domain

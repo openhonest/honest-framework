@@ -49,6 +49,7 @@ from honest_test.machines import test_adversarial_state_machine, test_invalid_tr
 from honest_test.mutation_spans import apply_verified_mutation, build_mutation_span_index, plan_mutation_run
 from honest_test.predicate_analysis import classify_predicate, enumerate_lengths, fibonacci_sequence, supplied_cases
 from honest_test.persist_components import run_startup_isolation_check, test_css_isolation, test_route_isolation
+from honest_test.quality import _quality_findings, _quality_limits
 from honest_test.report import (
     build_coverage_report,
     build_run_report,
@@ -1079,6 +1080,8 @@ def run_suite(src_dir):
         permutations = sum(len(enumerate_sets(vocab)) for vocab in live["vocabularies"])
         coverage = build_coverage_report(_vocab_coverage(live), {}, {}, {})
         findings = _predicate_findings(live)
+        for path, root in zip(paths, roots):
+            findings.extend(_quality_findings(root, path.name, max_lines, max_mocks))
         for chain, entry in zip(live["chains"], live["chain_declarations"]):
             match _is_vocab(entry["vocab"]) and not entry["boundary"]:
                 case True:
@@ -1136,6 +1139,11 @@ def run_suite(src_dir):
         return report
 
     config = read_config(str(Path(src_dir) / "honest-test.toml"))
+    limits = _quality_limits(_read_or(config, "rules", {}), 10, 2)
+    match limits:
+        case {"code": _}:
+            return limits
+    max_lines, max_mocks = limits
     supplied = resolve_supplied_config(config)
     bdd = _read_or(config, "bdd", None)
     scaffolding = _pick(
