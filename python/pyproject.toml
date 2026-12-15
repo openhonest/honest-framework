@@ -62,4 +62,4 @@ show_missing = true
 # composition root). They stay in the dev group too so the reference runs under the gate here even
 # outside honest-page's own closure. The pure modules never import them.
 [dependency-groups]
-dev = ["pydantic>=2", "django>=4", "psycopg[binary]>=3", "pyturso>=0.1", "fastapi>=0.110", "jinja2>=3"]
+dev = ["pydantic>=2", "django>=4", "psycopg[binary]>=3", "asyncpg>=0.29", "pyturso>=0.1", "fastapi>=0.110", "jinja2>=3"]
