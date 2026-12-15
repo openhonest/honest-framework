@@ -100,19 +100,19 @@ def _keep(path, exclude):
 
 # hd: _read_files
 def _read_files(paths):
+    files = list()
     for node in map(Path, paths):
-        match node.is_dir():
-            case True:
-                yield from filter(Path.is_file, node.rglob("*"))
-            case _:
-                match node.is_file():
-                    case True:
-                        yield node
+        match node.is_dir(), node.is_file():
+            case True, _:
+                files.extend(map(str, filter(Path.is_file, node.rglob("*"))))
+            case False, True:
+                files.append(str(node))
+    return files
 
 
 # hd: _eligible_files
 def _eligible_files(files, exclude):
-    return list(filter(lambda path: _keep(path, exclude), map(str, files)))
+    return list(filter(lambda path: _keep(path, exclude), files))
 
 
 def discover_files(paths, exclude):
@@ -195,9 +195,9 @@ def role_source_path(path):
 # hd: _read_role_paths
 def _read_role_paths(path):
     source = Path(path).resolve()
-    yield source
-    yield _nearest_declaration_path(source)
-    yield tuple(takewhile(lambda parent: parent.joinpath("__init__.py").is_file(), source.parents))
+    declaration = _nearest_declaration_path(source)
+    parents = tuple(takewhile(lambda parent: parent.joinpath("__init__.py").is_file(), source.parents))
+    return source, declaration, parents
 
 
 # hd: _role_identity

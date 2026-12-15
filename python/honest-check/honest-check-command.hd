@@ -145,7 +145,7 @@ module honest-check-command
     rule_config: RuleConfig
   } note "Effective Checker command settings ready for discovery and analysis."
 
-  reader fn _read_settings : (path: any) -> any side_effect reads "file" note "Decode TOML or return the read error."
+  reader fn _read_settings : (path: any) -> any | NOTHING side_effect reads "file" note "Return NOTHING when no path was selected. Otherwise decode TOML or return the read error."
   fn _config_result : (path: any, data: any) -> RawCommandConfig | str note "Pair the file directory with its settings or explain a failed read."
   orchestrator fn read_command_config : (config_path: str) -> RawCommandConfig | str invokes _read_settings, _config_result
     note "Use only an explicit path when supplied; otherwise select the nearest honest-check.toml. Return the location and parsed TOML, or a reason on failure. Leave startup's existing config reader intact."
@@ -172,7 +172,7 @@ module honest-check-command
 
   reader fn _inventory_paths : (paths: list<str>) -> any side_effect reads "file" note "List the nearest inventory files for each resolved source."
   fn _inventory_plan : (listings: any) -> any note "Select one root and order the files to read."
-  reader fn _inventory_file : (path: any) -> any side_effect reads "file" side_effect reads "honest-design.read_hd" note "Decode one manifest or declaration or return its read error."
+  reader fn _inventory_file : (path: any) -> any | NOTHING side_effect reads "file" side_effect reads "honest-design.read_hd" note "Return NOTHING for a missing pyproject.toml. Otherwise decode the manifest or declaration or return its read error."
   fn _inventory_result : (plan: any, documents: any) -> SeamEvidence | CliAdmissionFault | NOTHING note "Resolve dependencies and affected declarations in discovery order, stopping at the first fault."
   orchestrator fn read_seam_inventory : (paths: list<str>) -> SeamEvidence | CliAdmissionFault | NOTHING invokes _inventory_paths, _inventory_plan, _inventory_file, _inventory_result note "Reads the nearest conventional inventory of the affected sources. Returns no evidence when none applies, a Fault for ambiguous or unreadable inventory, or the complete inputs to the pure seam evaluator, including the affected module names."
 
@@ -195,7 +195,7 @@ module honest-check-command
   fn _owner_result : (parsed: any) -> dict<str, any> note "Pair a declaration or its failure with the absent counterpart."
   orchestrator fn read_owner : (hd_path: str) -> dict<str, any> invokes _owner_bytes, _owner_result, read_declaration note "reads the one sibling declaration that owns a source file and answers {declaration, fault}: the parsed declaration, or the fault that it cannot be read, is not UTF-8 text or does not parse (section 3.6)."
   reader fn read_role_candidate : (path: str) -> dict<str, any> side_effect reads "file" side_effect reads "honest-design.read_hd" note "Reads one regular non-symlink split-role declaration candidate. Returns the parser envelope, or an empty record for an unavailable, unreadable or non-UTF-8 candidate."
-  reader fn _legacy_module : (path: any) -> any side_effect reads "file" side_effect reads "honest-design.read_hd" note "Read the primary legacy declaration when available."
+  reader fn _legacy_module : (path: any) -> Declaration | NOTHING side_effect reads "file" side_effect reads "honest-design.read_hd" note "Return the primary legacy declaration or NOTHING when it cannot be read or parsed."
   reader fn _package_metadata : (root: any) -> any side_effect reads "file" note "Decode available non-link package metadata."
   fn _split_evidence : (source: any, primary: any, candidates: any, metadata: any) -> SplitRoleDiscovery note "Admit only single modules named for their files and distinguish the primary."
   orchestrator fn read_package_evidence : (path: str) -> Declaration | SplitRoleDiscovery | NOTHING invokes read_role_candidate, _package_metadata, _split_evidence, _legacy_module note "the evidence of the nearest package when no sibling declaration owns the file: its legacy declaration, or its primary, siblings and pyproject metadata as split-role evidence."
