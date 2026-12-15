@@ -12,9 +12,9 @@ from honest_persist.types import is_fault
 from honest_persist.view_registry import view_registry_store
 
 
-async def probe_view_registry():
+def _visible_items():
     empty_condition = {"each": {}, "any_of": [], "none_of": []}
-    view = {
+    return {
         "name": "visible items",
         "declaration": {
             "model": "items", "wanted": "all", "columns": ["name"],
@@ -26,6 +26,10 @@ async def probe_view_registry():
         "cadence": {"interval_seconds": 60.0, "deadline_seconds": 5.0},
         "attempts_allowed": 3,
     }
+
+
+async def probe_view_registry():
+    view = _visible_items()
     with closing(sqlite3.connect(":memory:")) as conn:
         conn.execute("CREATE TABLE items (name TEXT, position INTEGER)")
         conn.execute("INSERT INTO items VALUES ('first', 1)")
@@ -88,6 +92,44 @@ async def probe_view_registry():
 
 def run_view_registry_law():
     asyncio.run(probe_view_registry())
+    return []
+
+
+async def probe_turso_registry(target):
+    """An unreadable registry and an invalid view must never look like an empty catalogue."""
+    from honest_persist import query_run_statement, session_close_connection, session_open_connection
+
+    conn = await session_open_connection(target, "turso", 1)
+    try:
+        inspector = how_to_inspect("turso")
+        view = _visible_items()
+        declaration = view["declaration"]
+        operation, = difference({"tables": [], "views": []}, {"tables": [], "views": [view]})
+        write = {**view, "declaration": {**declaration, "wanted": "insert"}}
+        result = spell_operation({**operation, "view": write}, "turso", False)
+        assert is_fault(result) and result["code"] == "view_not_a_question"
+        malformed = {**view, "declaration": {**declaration, "columns": "name"}}
+        refused = view_registry_store(malformed, "turso")
+        assert is_fault(refused) and refused["code"] == "invalid_view_definition"
+
+        valid = view_registry_store(view, "turso")
+        applied = await query_run_together(conn, "turso", valid, how_to_write("turso"))
+        assert not is_fault(applied), applied
+        assert (await schema_inspect(conn, "turso", inspector))["views"] == [view]
+        for value in (json.dumps(malformed), json.dumps({**view, "declaration": {
+                **declaration, "condition": {"each": {}}}}), b"{}"):
+            updated = await query_run_statement(conn, "turso", {
+                "text": "UPDATE _hp_object SET definition = ?", "parameters": {"value": value}})
+            assert updated == 1, updated
+            result = await schema_inspect(conn, "turso", inspector)
+            assert is_fault(result) and result["code"] == "invalid_view_definition", result
+        renamed = await query_run_statement(conn, "turso", {
+            "text": "ALTER TABLE _hp_object RENAME COLUMN definition TO lost", "parameters": {}})
+        assert not is_fault(renamed), renamed
+        result = await schema_inspect(conn, "turso", inspector)
+        assert is_fault(result) and result["code"] == "inspection_refused" and "view registry" in result["message"]
+    finally:
+        await session_close_connection(conn)
     return []
 
 
