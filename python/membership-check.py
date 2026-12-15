@@ -14,7 +14,7 @@ import pathlib
 import sys
 
 # A module is a directory carrying its language's package manifest.
-MANIFESTS = ("pyproject.toml", "package.json")
+MANIFESTS = ("pyproject.toml", "package.json", "Cargo.toml")
 
 # A member is exempt only by name, with the reason it is not yet declared; the list only
 # shrinks (HC-REF011). A module absent from this table owes a declaration.
@@ -32,7 +32,8 @@ def undeclared_members(members, with_declaration):
     """Workspace members that carry no .hd and no exemption, sorted. Pure: the directory walk
     is the boundary in main(); this is the decision. An exempt member is subtracted by name,
     never by noticing its file is missing."""
-    return sorted(set(members) - set(with_declaration) - set(EXEMPT_FROM_DECLARATION))
+    return sorted(member for member in set(members) - set(with_declaration)
+                  if member.name not in EXEMPT_FROM_DECLARATION)
 
 
 def modules(roots):
@@ -45,15 +46,16 @@ def main():
     # cwd, not Path("."): the parent of a relative "." is "." again, so a relative root never
     # leaves the tree it started in and the check passes having looked at nothing.
     here = pathlib.Path.cwd()
-    found_modules = modules([here, here.parent / "javascript"])
+    workspace = here.parent
+    found_modules = modules(workspace.iterdir())
     missing = undeclared_members(
-        {d.name for d in found_modules},
-        {d.name for d in found_modules if list(d.glob("*.hd"))},
+        {d.relative_to(workspace) for d in found_modules},
+        {d.relative_to(workspace) for d in found_modules if list(d.glob("*.hd"))},
     )
     if not missing:
         return 0
     print("HC-REF011: these modules carry no .hd and no exemption, so they escape every "
-          "declaration check: " + ", ".join(missing), file=sys.stderr)
+          "declaration check: " + ", ".join(member.as_posix() for member in missing), file=sys.stderr)
     print("  Write the declaration, or add the module to EXEMPT_FROM_DECLARATION with its reason.", file=sys.stderr)
     return 1
 

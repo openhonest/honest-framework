@@ -15,7 +15,7 @@ from itertools import combinations
 from honest_type._util import _choose, _pick
 from honest_type.recognizers import is_bounded, members, normalize, recognize
 from honest_type.reserved import is_reserved, reservation_layer
-from honest_type.types import fault
+from honest_type.types import Fault, fault, is_fault
 
 
 # A fixed, diverse corpus for catch-all detection (section 13.3): deterministic, not random — the
@@ -93,19 +93,27 @@ def _check_overlap(base_types: dict) -> list:
     return [_overlap_fault(pair) for pair in overlapping]
 
 
-def _accepts(recognizer: dict, token: str) -> bool:
+def _accepts(recognizer: dict, token: str) -> bool | Fault:
     """Whether a recognizer accepts a token during catch-all sampling (section 13.3). A predicate
-    that raises on a sample string counts as not accepting it — the same tolerance classification
-    applies at runtime (section 9.6) — so a non-total predicate is sampled, not propagated."""
+    that raises on a sample string counts as not accepting it. A recognition Fault returns unchanged."""
     try:  # honest: ignore HC-P002: a sampled predicate throw is tolerated as a non-accept at the sampling boundary, not propagated (section 9.6)
-        return bool(recognize(token, recognizer))
+        result = recognize(token, recognizer)
+        return _pick(is_fault(result), lambda: result, lambda: bool(result))
     except Exception:
         return False
 
 
 def _accept_count(recognizer):
     """How many of the fixed catch-all sample a predicate recognizer accepts (section 13.3)."""
-    return sum(map(lambda token: _accepts(recognizer, token), _CATCH_ALL_SAMPLE))
+    accepted = 0
+    for token in _CATCH_ALL_SAMPLE:
+        result = _accepts(recognizer, token)
+        match is_fault(result):
+            case True:
+                return result
+            case _:
+                accepted += result
+    return accepted
 
 
 def _catch_all_fault(type_name, accepted):
@@ -124,9 +132,17 @@ def _check_catch_all(base_types: dict) -> list:
     above 95% fails construction. Bounded Set recognizers are finite and exempt. Returns the faults it
     found, empty when clean."""
     predicates = filter(lambda item: not is_bounded(item[1]), base_types.items())
-    counted = ((type_name, _accept_count(recognizer)) for type_name, recognizer in predicates)
-    over = filter(lambda type_count: type_count[1] / len(_CATCH_ALL_SAMPLE) > 0.95, counted)
-    return [_catch_all_fault(type_name, accepted) for type_name, accepted in over]
+    faults = []
+    for type_name, recognizer in predicates:
+        accepted = _accept_count(recognizer)
+        match is_fault(accepted):
+            case True:
+                faults.append(accepted)
+            case _:
+                match accepted / len(_CATCH_ALL_SAMPLE) > 0.95:
+                    case True:
+                        faults.append(_catch_all_fault(type_name, accepted))
+    return faults
 
 
 def _requires_faults(comp, base_names):

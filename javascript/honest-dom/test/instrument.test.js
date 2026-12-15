@@ -159,13 +159,13 @@ test("stateDiff reports the keys whose value changed, with their new values", ()
 // An injected change source and an in-memory store, plus emit deps and a query for collect.
 const changeDeps = (over = {}) => {
   const store = {};
-  let onChange = null;
+  const handlers = new Map();
   const beacons = [];
   return {
     beacons,
     store,
-    fireChange: () => onChange(),
-    bus: { onMutation: (cb) => { onChange = cb; return () => { onChange = null; }; }, schedule: (fn) => fn() },
+    fireChange: (type, target) => handlers.get(type)?.({ target }),
+    bus: { onEvent: (type, cb) => { handlers.set(type, cb); return () => { handlers.delete(type); }; }, schedule: (fn) => fn() },
     query: (sel) => over.matches?.[sel] ?? [],
     getItem: (key) => (key in store ? store[key] : null),
     setItem: (key, obj) => (store[key] = obj),
@@ -180,21 +180,29 @@ const changeDeps = (over = {}) => {
 };
 
 test("instrumentChanges beacons dom.changed and caches the new state on a change", () => {
-  const deps = changeDeps({ matches: { "#q": [{ value: "hi" }] }, now: 5000 });
-  const manifest = { q: { selector: "#q", read: "value" } };
-  instrumentChanges(manifest, deps);
-  deps.fireChange();
+  const input = { value: "hi", contains: (target) => target === input };
+  const checkbox = { checked: true, contains: (target) => target === checkbox };
+  const deps = changeDeps({ matches: { "#q": [input], "#c": [checkbox] }, now: 5000 });
+  deps.getItem = assert.fail;
+  const manifest = { q: { selector: "#q", read: "value" }, c: { selector: "#c", read: "checked" } };
+  const stop = instrumentChanges(manifest, deps);
+  deps.fireChange("input", input);
   const sent = JSON.parse(deps.beacons[0].body);
   assert.equal(sent.event_type, "hf.dom.changed");
   assert.deepEqual(sent.payload, { changed_keys: ["q"], to: { q: "hi" } });
-  assert.deepEqual(deps.store["domx:state"], { state: { q: "hi" }, timestamp: 5000 }); // cached for reload recovery
+  assert.deepEqual(deps.store["domx:state"], { state: { q: "hi", c: true }, timestamp: 5000 });
+  deps.fireChange("change", checkbox);
+  assert.deepEqual(JSON.parse(deps.beacons[1].body).payload, { changed_keys: ["c"], to: { c: true } });
+  stop();
+  deps.fireChange("input", input);
+  assert.equal(deps.beacons.length, 2);
 });
 
 test("instrumentChanges emits nothing and caches nothing when the state is unchanged", () => {
-  const deps = changeDeps({ matches: { "#q": [{ value: "hi" }] } });
+  const deps = changeDeps({ matches: { "#q": [{ value: "hi", contains: () => false }] } });
   deps.store["domx:state"] = { state: { q: "hi" }, timestamp: 1 };
   instrumentChanges({ q: { selector: "#q", read: "value" } }, deps);
-  deps.fireChange();
+  deps.fireChange("input", {});
   assert.equal(deps.beacons.length, 0);
   assert.equal(deps.store["domx:state"].timestamp, 1); // unchanged, cache untouched
 });

@@ -13,9 +13,9 @@ def probe__whole_program() -> list[str]:
     """Exercise both TypeScript suffixes, raw assets, and excluded PHP evidence."""
     check = orchestrate._whole_program
     parameters = tuple(signature(check).parameters)
-    match parameters != ("sources", "contexts", "format_vocabulary"):
+    match parameters != ("sources", "contexts", "format_vocabulary", "seam_evidence"):
         case True:
-            return [f"_whole_program: expected (sources, contexts, format_vocabulary), got {signature(check)}"]
+            return [f"_whole_program: expected (sources, contexts, format_vocabulary, seam_evidence), got {signature(check)}"]
 
     routes = (
         b'def route_table():\n    return [{"method": "GET", "path": "/items/{id}"}]\nbroken =\n'

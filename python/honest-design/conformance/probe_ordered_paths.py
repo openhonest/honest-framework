@@ -9,16 +9,16 @@ _SOURCE = """module paths
   layer other
   version "first"
   version "last"
-  inputs = { "HTTP" }
+  inputs = { "HTTP:given" }
   type Page = { title: any
     html: str
     optional: str | NOTHING
     absent: str | Absent }
   type Query = { term: str }
-  boundary_in fn receive : () -> Page side_effect reads "HTTP" invokes render note "Receive a complete page"
-  reader fn read_faultable : () -> Page | Fault side_effect reads "HTTP" note "Read a page or fail"
-  reader fn read_choice : () -> Page | Query side_effect reads "HTTP" note "Read one of two record types"
-  reader fn read_full : () -> Page side_effect reads "HTTP" note "Read a complete page"
+  boundary_in fn receive : () -> Page side_effect reads "HTTP:given" invokes render note "Receive a complete page"
+  reader fn read_faultable : () -> Page | Fault side_effect reads "HTTP:given" note "Read a page or fail"
+  reader fn read_choice : () -> Page | Query side_effect reads "HTTP:given" note "Read one of two record types"
+  reader fn read_full : () -> Page side_effect reads "HTTP:given" note "Read a complete page"
   type Marker = { flag: bool }
   fn flag : () -> Marker note "Produce a single-field record"
   fn only_flag : (marker: Marker) -> bool note "Consume the flag"

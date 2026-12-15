@@ -393,6 +393,12 @@ Feature: honest-design — reading, checking, drawing and tracing .hd itself
     When _unawaited_caller follows the awaited word up through the returns
     Then it faults a caller whose callee is awaited but which is not itself awaited
 
+  Scenario: _column_direction refuses calls that cross forbidden columns
+    Given direct invocations, invoked dispatches, and ordered chain steps
+    When _column_direction checks the declared functions
+    Then it faults a pure function invoking an orchestrator or boundary and an output boundary invoking a reader, input boundary, orchestrator, or chain
+    And consecutive ordered chain steps do not count as invocations
+
   Scenario: _door_called faults a function that invokes an input boundary
     Given a module's functions
     When _door_called checks each one's invokes and chain
@@ -873,3 +879,13 @@ Feature: honest-design — reading, checking, drawing and tracing .hd itself
     And every one of those references has the module's declaration_id as referrer_id and the module's name as referrer
     And the name Card appears in the result with the site "Cards, alias" although the module declares Card itself
     And the alias contributes no reference with a site other than "Cards, alias"
+
+  Scenario: _required_side_names requires names on HTTP and database sides
+    Given bare, empty, and named world sides
+    When _required_side_names checks the side effects
+    Then every HTTP or database side with no resource name is reported
+
+  Scenario: _raises_outside_boundary refuses non-boundary raises clauses
+    Given input and output boundaries and interior functions with raises clauses
+    When _raises_outside_boundary checks the roles
+    Then only clauses outside input and output boundaries are reported

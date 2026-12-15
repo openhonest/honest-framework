@@ -3,7 +3,7 @@
 """Exercise the per-file catch rule with an exact definition-role map."""
 
 from honest_check import check_source
-from honest_check.context import assemble_context, read_parsed_tree, root_of
+from honest_check.context import assemble_context, build_context, read_parsed_tree, root_of
 
 
 def probe_check_source_definition_roles() -> list[str]:
@@ -42,4 +42,32 @@ def probe_check_source_definition_roles() -> list[str]:
         match observed == expected:
             case False:
                 failures.append(f"check_source ({label}): expected {expected!r}, got {observed!r}")
-    return failures
+    return failures + _orchestrator_role_calls()
+
+
+def _orchestrator_role_calls() -> list[str]:
+    source = (
+        b"def helper(): return 1\n"
+        b"def inner(): return helper()\n"
+        b"def outer(): return inner(), helper()\n"
+        b"def container():\n"
+        b"    def shadow(): return 2\n"
+        b"    return shadow()\n"
+        b"def unrelated(): return shadow()\n"
+    )
+    path = "roles.py"
+    roles = {
+        source.index(b"def " + name): "orchestrator"
+        for name in (b"inner", b"outer", b"shadow", b"unrelated")
+    }
+    findings = check_source(build_context(source, path, {}), roles)
+    observed = [
+        (finding["source_location"], finding["message"])
+        for finding in findings
+        if finding["rule_id"] == "HC-OR001"
+    ]
+    expected = [(
+        "roles.py:3:21",
+        "Orchestrator 'outer' calls orchestrator 'inner'. Extract shared behavior into a pure helper or a chain.",
+    )]
+    return [] if observed == expected else [f"Declared orchestrator calls: expected {expected!r}, got {observed!r}"]

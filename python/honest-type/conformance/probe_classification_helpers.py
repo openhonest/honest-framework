@@ -55,9 +55,12 @@ def probe_classification_helpers():
     assert ticket == {"type": "left", "value": "sample"}, ticket
     unknown = classification._pass_one_outcome(None, "sample")
     assert unknown["reason"] == "unrecognized" and unknown["token"] == "sample", unknown
-    assert classification._requirement_met(("left", "sample"), {"left": 0}, [ticket])
-    assert not classification._requirement_met(("left", "different"), {"left": 0}, [ticket])
+    assert classification._requirement_met(("left", "sample"), {"left": [0]}, [ticket])
+    assert not classification._requirement_met(("left", "different"), {"left": [0]}, [ticket])
     assert not classification._requirement_met(("left", "sample"), {}, [])
+    assert classification._requirement_met(
+        ("left", "sample"), {"left": [0, 1]}, [{"type": "left", "value": "other"}, ticket]
+    )
 
     invalid = classification._non_string_fault(2)
     assert invalid == {

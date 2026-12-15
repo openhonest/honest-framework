@@ -564,7 +564,7 @@ Feature: honest-test — generated, one scenario per function (61 total)
     Given machine: StateMachine and run_transition: Callable
     When test_adversarial_state_machine is called
     Then for each state it feeds each adversarial neighbor of that state the first valid event and returns an invalid_state failure when the neighbor is accepted; for each event it feeds the first valid state each adversarial neighbor and returns an invalid_event failure when the neighbor is accepted
-    And the neighbors come from adversarial_neighbors, the same five classes used for Set members
+    And the neighbors come from adversarial_neighbors, the same five classes used for Set members, excluding all declared members of the corresponding set
     And it returns one failure per accepted neighbor, empty when every neighbor is rejected; it performs no I/O of its own
 
   Scenario: adversarial_neighbors generates the deduplicated union of the five neighbor classes
@@ -939,7 +939,11 @@ Feature: honest-test — generated, one scenario per function (61 total)
     Then recognizes a vocabulary record by its base types.
 
   Scenario: _mutation_tally runs the baseline and candidate in order, tracking catches and memory-limited observations
-    Then runs the baseline and candidate in order, tracking catches and memory-limited observations.
+    Given sources with applicable candidates
+    When the runner preflights their unchanged sources
+    Then it starts candidates only after the required baselines are observed
+    And a completed nonzero baseline is undecided with harness_fault, leaves the candidate inventory not_run and receives zero catches
+    And sampling faults and bounded observations retain their existing evidence.
 
   Scenario: _vocab_coverage computes coverage for each live vocabulary
     Given accepted vocabularies with an empty Set, a two-member Set, and a mixed product with an empty Set
@@ -1212,6 +1216,7 @@ Feature: honest-test — generated, one scenario per function (61 total)
     When the host runs honest-test on that directory
     Then the process exits unsuccessfully
     And its diagnostic stream contains the Fault problem and remedy
+    And a missing or non-directory source path fails before the report is written
 
   Scenario: run_cli exits successfully after a completed run
     Given a source directory whose run completes without diagnostics
@@ -1556,3 +1561,23 @@ Feature: honest-test — generated, one scenario per function (61 total)
     When mutation generation reads the numeric inventory through the interpreter boundary
     Then the generator returns the whole-source fault with the exact token and byte span
     And the CLI reports its problem and remedy before producing a coverage report
+
+  Scenario: _check_declared_transition checks one declared transition and reports a wrong next state
+    Given the declared machine and injected transition used by test_valid_transitions
+    When _check_declared_transition is called
+    Then Checks one declared transition and reports a wrong next state.
+
+  Scenario: _check_undeclared_transition checks one undeclared pair and reports a result other than no_transition
+    Given the declared machine and injected transition used by test_invalid_transitions
+    When _check_undeclared_transition is called
+    Then Checks one undeclared pair and reports a result other than no_transition.
+
+  Scenario: _state_failures tests generated states outside the declared state set against the first event
+    Given the declared machine and injected transition used by test_adversarial_state_machine
+    When _state_failures is called
+    Then Tests generated states outside the declared state set against the first event.
+
+  Scenario: _event_failures tests generated events outside the declared event set against the first state
+    Given the declared machine and injected transition used by test_adversarial_state_machine
+    When _event_failures is called
+    Then Tests generated events outside the declared event set against the first state.

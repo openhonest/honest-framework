@@ -13,6 +13,7 @@ members = [
     "honest-check",
     "honest-check-cli",
     "honest-design",
+    "honest-dispatch",
     "honest-errors",
     "honest-estimate",
     "honest-features",
@@ -137,11 +138,15 @@ name = "honest-alerts"
 version = "0.1.0"
 source = { editable = "honest-alerts" }
 dependencies = [
+    { name = "honest-dispatch" },
     { name = "honest-observe" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "honest-observe", editable = "honest-observe" }]
+requires-dist = [
+    { name = "honest-dispatch", editable = "honest-dispatch" },
+    { name = "honest-observe", editable = "honest-observe" },
+]
 
 [[package]]
 name = "honest-auth"
@@ -194,6 +199,17 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "honest-parse", editable = "honest-parse" }]
+
+[[package]]
+name = "honest-dispatch"
+version = "0.1.0"
+source = { editable = "honest-dispatch" }
+dependencies = [
+    { name = "honest-type" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "honest-type", editable = "honest-type" }]
 
 [[package]]
 name = "honest-errors"
@@ -271,12 +287,14 @@ version = "0.1.0"
 source = { editable = "honest-page" }
 dependencies = [
     { name = "fastapi" },
+    { name = "honest-type" },
     { name = "jinja2" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.110" },
+    { name = "honest-type", editable = "honest-type" },
     { name = "jinja2", specifier = ">=3" },
 ]
 
@@ -368,12 +386,6 @@ requires-dist = [
 name = "honest-state"
 version = "0.1.0"
 source = { editable = "honest-state" }
-dependencies = [
-    { name = "honest-type" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "honest-type", editable = "honest-type" }]
 
 [[package]]
 name = "honest-test"

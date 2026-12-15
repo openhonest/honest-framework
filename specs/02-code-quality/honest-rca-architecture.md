@@ -54,8 +54,8 @@ Every value honest-rca handles is a plain record — data, no behaviour. The rec
 - **`CausalEdge`** — a directed cause→effect link: `{cause, effect, signal, marked}`. `signal` is a signal kind (§2.1). `marked` is `true` exactly when `signal` is `judgment` — the "pseudo" in a pseudo-proof, reproducible only up to the judge's version. A grounded edge (`marked = false`) is a recorded fact; a marked edge is a reserved judgment.
 - **`Method`** (`M`) — `{version, signals, traversal}`. `version` makes the method reproducible. `signals` is the set of enabled signal kinds (which grounds `M` will accept). `traversal` is the upstream-traversal rule (§6). More enabled deterministic signals means fewer marked edges means closer to a proof.
 - **`CausalGraph`** — `{nodes, edges}` over `E`: the edges `M` produced from `E`'s recorded relations.
-- **`Bound`** — the stated limit: `{outside_evidence, invisible_to_method}`. `outside_evidence` lists item ids referenced by the evidence but absent from `E` (a cause may lie there). `invisible_to_method` lists edges present by reference that no enabled signal could ground (a cause may hide in a signal `M` did not run). A `Bound` is always present, even when both lists are empty — an empty bound is a *stated* empty bound, not an omitted one.
-- **`Attestation`** — the output, the negative claim: `{symptom, evidence_hash, method_version, terminus, chain, marked_edges, bound, category, poka_yoke}`. `terminus` is the node past which the bounded search finds nothing. `chain` is the traced path from symptom to terminus. `marked_edges` are the judgment edges the chain relied on. `bound` is the `Bound`. `category` and `poka_yoke` are present exactly when the terminus is a design root (§8). The record has no field that asserts "X is the root"; its semantics are fixed as the negative — *terminates at `terminus`; no upstream factor identified under `evidence_hash` and `method_version`.*
+- **`Bound`** — the stated limit: `{outside_evidence, invisible_to_method}`. `outside_evidence` lists item ids referenced by the evidence but absent from `E` (a cause may lie there). `invisible_to_method` lists endpoints of referenced deterministic edges whose own signal did not ground them (a cause may hide in a signal `M` did not run). A `Bound` is always present, even when both lists are empty — an empty bound is a *stated* empty bound, not an omitted one.
+- **`Attestation`** — the output, the negative claim: `{symptom, evidence_hash, method_version, terminus, chain, marked_edges, bound, category, poka_yoke}`. `terminus` is the node past which the bounded search finds nothing. `chain` is the traced path from symptom to terminus. `marked_edges` are the judgment edges the chain relied on. `bound` is the `Bound`. In a valid attestation, `category` and `poka_yoke` are both non-empty strings exactly when the terminus is a design root (§8). Both fields are the empty string for an ordinary terminus. The record has no field that asserts "X is the root"; its semantics are fixed as the negative — *terminates at `terminus`; no upstream factor identified under `evidence_hash` and `method_version`.*
 
 ### 2.1 Bounded vocabularies
 
@@ -93,7 +93,7 @@ Each detector emits only edges its signal can ground from the recorded relations
 
 ## 6. Fixpoint Traversal
 
-`trace(graph, symptom) -> [id]` follows the graph upstream from the symptom's site, cause by cause, until it reaches a **fixpoint**: a node with no upstream cause. Because `causal_graph` already scoped the graph to the edges `M` grounds or enables, "no upstream cause" is exactly "no upstream cause that satisfies `M`". That node is the terminus `X` — not "the root," but the node past which this bounded search finds nothing. The traversal is deterministic and terminating: it never revisits a node (a cycle terminates at its entry, recorded as such), so it always reaches a fixpoint. The returned chain is the ordered path from the symptom to the terminus.
+`trace(graph, symptom) -> [id]` follows the graph upstream from the symptom's site, cause by cause, until it reaches a **fixpoint**: a node with no unvisited upstream cause in the graph scoped by `M`. At each step, select the lexicographically smallest unvisited cause id. Other causes remain in the graph. The returned chain is a duplicate-free path from the symptom to the terminus. On a cycle the traversal stops before revisiting a node, and the last unique node in the chain is the terminus. The result is independent of edge order. The terminus identifies where this bounded path stopped.
 
 `terminus(chain) -> id` is the last node of a non-empty chain. When the symptom's site has no upstream edge at all, the chain is the symptom's site alone and the terminus is the symptom's site — a bounded search that found nothing upstream is itself an honest, if shallow, result.
 
@@ -101,27 +101,28 @@ Each detector emits only edges its signal can ground from the recorded relations
 
 ## 7. The Attestation and Its Validation
 
-`attest(symptom, evidence, method, graph, chain, poka_yoke) -> Attestation` assembles the negative claim: the terminus, the chain, the marked edges the chain relied on (read from `graph`), and the bound (§7.1). It reads `evidence_hash` and `method_version` into the record so the claim carries its own reproducibility keys, and it copies the terminus item's `category` (empty for an ordinary terminus) and the supplied `poka_yoke` reference.
+`attest(symptom, evidence, method, graph, chain, poka_yoke) -> Attestation` assembles a draft of the negative claim: the terminus, the chain, the marked edges the chain relied on (read from `graph`), and the bound (§7.1). For each adjacent effect and cause in chain order, prefer a grounded edge over a parallel judgment. Include a judgment only when it supplies that selected step, with at most one judgment per step. It reads `evidence_hash` and `method_version` into the record so the claim carries its own reproducibility keys, and it copies the terminus item's `category` (empty for an ordinary terminus) and the supplied `poka_yoke` reference as given. The draft may contain a mismatched pair so `validate_attestation` can report the fault alongside other validation failures.
 
-`validate_attestation(attestation) -> [fault]` is the poka-yoke guard. It returns a fault for each missing element of a well-formed bounded-completeness statement:
+`validate_attestation(attestation) -> [fault]` is the poka-yoke guard. It returns a fault for each missing element or category/poka-yoke mismatch:
 
 - a `missing_evidence_hash` fault when the evidence hash is empty,
 - a `missing_method_version` fault when the method version is empty,
 - a `missing_terminus` fault when there is no terminus,
 - a `missing_bound` fault when the bound is absent (an *empty* bound is present and valid; an *absent* bound is not),
-- a `missing_poka_yoke` fault when the terminus is a design root — the attestation carries a `category` — but no poka-yoke is named (§8).
+- a `missing_poka_yoke` fault when the terminus is a design root — the attestation carries a `category` — but no poka-yoke is named (§8);
+- an `unexpected_poka_yoke` fault when the terminus is ordinary — the attestation carries an empty `category` — but a poka-yoke is named. Both poka-yoke faults identify `detail.field` as `poka_yoke`.
 
 An attestation for which `validate_attestation` returns no faults is a real RCA. One that omits its bound, its evidence, or its method is fake RCA, and it cannot pass. There is no positive-claim shape to validate — the fake claim is simply unrepresentable as a valid `Attestation`.
 
 ### 7.1 The bound is computed, not asserted
 
-`bound(evidence, graph) -> Bound` derives the limit from fact. `outside_evidence` is the set of item ids that the evidence's relations reference but that are not themselves items in `E` — a cause may lie in one of them. `invisible_to_method` is the set of edges present by reference that no enabled signal grounded — a cause may hide in a signal `M` did not run. The bound is stated on the attestation's face; it is what makes the claim honest and checkable, exactly the discipline that a positive "X is the root" hides.
+`bound(evidence, graph) -> Bound` derives the limit from fact. `outside_evidence` is the set of item ids that the evidence's relations reference but that are not themselves items in `E` — a cause may lie in one of them. `invisible_to_method` is the set of referenced deterministic edges that the graph did not ground with the same cause, effect, and signal. A judgment or a different deterministic signal on the same endpoints does not ground the missing signal. Report a cause and effect as one `cause->effect` string whether one or several missing signals connect them. The bound is stated on the attestation's face; it is what makes the claim honest and checkable, exactly the discipline that a positive "X is the root" hides.
 
 ---
 
 ## 8. The Design Root and the Poka-Yoke
 
-`terminus_is_design_root(item) -> bool` holds when the terminus item carries a non-empty `category` — that is, when it is a design decision rather than an instance: a missing invariant, an unowned mutation, an unbounded input, a bug *category*. When it holds, the honest fix is the poka-yoke that makes the category unrepresentable, and the attestation must name both the category it eliminates and the poka-yoke that closes it. The `category` is carried on the attestation, copied from the terminus item; `validate_attestation` enforces the other half: a design-root attestation — one carrying a `category` — with no `poka_yoke` fails. This is the methodology's rule made structural — a fix that cannot name the category it eliminates has not reached a design root, and honest-rca will not attest that it has.
+`terminus_is_design_root(item) -> bool` holds when the terminus item carries a non-empty `category` — that is, when it is a design decision rather than an instance: a missing invariant, an unowned mutation, an unbounded input, a bug *category*. When it holds, the honest fix is the poka-yoke that makes the category unrepresentable, and the attestation must name both the category it eliminates and the poka-yoke that closes it. The `category` is carried on the attestation, copied from the terminus item; `validate_attestation` enforces the other half: a design-root attestation — one carrying a `category` — with no `poka_yoke` fails, as does an ordinary attestation carrying a `poka_yoke`. This is the methodology's rule made structural — a fix that cannot name the category it eliminates has not reached a design root, and honest-rca will not attest that it has.
 
 ---
 

@@ -1,0 +1,14 @@
+# Ownership: this declaration owns python/honest-persist/src/honest_persist/checks.py.
+module honest-persist-checks
+
+  layer data
+  note "compiles the supported CHECK vocabulary before SQL spelling"
+  inputs = { }
+  outputs = { }
+
+  type Fault = foreign "honest-persist.Fault"
+  type CheckPredicate = any note "a pure Python callable from a row to a CHECK verdict"
+
+  fn compile_check : (expression: str) -> CheckPredicate | Fault pure_call "honest-persist-pure.refused" note "compiles a finite column-and-literal comparison or returns an unsupported CHECK fault"
+
+  entry "export honest_persist" -> compile_check

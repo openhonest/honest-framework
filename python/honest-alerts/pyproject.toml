@@ -3,9 +3,10 @@ name = "honest-alerts"
 version = "0.1.0"
 description = "Actor-model message passing: messages between actors, mailboxes as projections over the event log."
 requires-python = ">=3.11"
-dependencies = ["honest-observe"]
+dependencies = ["honest-dispatch", "honest-observe"]
 
 [tool.uv.sources]
+honest-dispatch = { workspace = true }
 honest-observe = { workspace = true }
 
 [build-system]
@@ -60,3 +61,273 @@ owner = "honest-alerts-pure.hd::mailbox"
 source = "src/honest_alerts/faults.py"
 definition = "alert_tables_schema"
 owner = "honest-alerts-pure.hd::alert_tables_schema"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_acknowledged"
+owner = "honest-alerts-pure.hd::_acknowledged"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_assemble"
+owner = "honest-alerts-pure.hd::_assemble"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_decide"
+owner = "honest-alerts-pure.hd::_decide"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_event"
+owner = "honest-alerts-pure.hd::_event"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_fault"
+owner = "honest-alerts-pure.hd::_fault"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_fold"
+owner = "honest-alerts-pure.hd::_fold"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_is_dotted"
+owner = "honest-alerts-pure.hd::_is_dotted"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_never"
+owner = "honest-alerts-pure.hd::_never"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_refuse"
+owner = "honest-alerts-pure.hd::_refuse"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_shape_fault"
+owner = "honest-alerts-pure.hd::_shape_fault"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "_ttl"
+owner = "honest-alerts-pure.hd::_ttl"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "build_ack_event"
+owner = "honest-alerts-pure.hd::build_ack_event"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "build_message"
+owner = "honest-alerts-pure.hd::build_message"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "build_registered_type"
+owner = "honest-alerts-pure.hd::build_registered_type"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "is_failed_arm"
+owner = "honest-alerts-pure.hd::is_failed_arm"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "supervise"
+owner = "honest-alerts-pure.hd::supervise"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "uuid7_from_parts"
+owner = "honest-alerts-pure.hd::uuid7_from_parts"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/pure.py"
+definition = "with_rollback_outcome"
+owner = "honest-alerts-pure.hd::with_rollback_outcome"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/delivery.py"
+definition = "deliver_pending"
+owner = "honest-alerts-delivery.hd::deliver_pending"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/delivery.py"
+definition = "run_handoff"
+owner = "honest-alerts-delivery.hd::run_handoff"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/delivery.py"
+definition = "build_packets"
+owner = "honest-alerts-delivery.hd::build_packets"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/delivery.py"
+definition = "handoff_plan"
+owner = "honest-alerts-delivery.hd::handoff_plan"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/delivery.py"
+definition = "delivery_event"
+owner = "honest-alerts-delivery.hd::delivery_event"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "sample_message_id"
+owner = "honest-alerts-store.hd::sample_message_id"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "read_clock_ns"
+owner = "honest-alerts-store.hd::read_clock_ns"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "read_entropy"
+owner = "honest-alerts-store.hd::read_entropy"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "message_id_parts"
+owner = "honest-alerts-store.hd::message_id_parts"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "query_one"
+owner = "honest-alerts-store.hd::query_one"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "query_all"
+owner = "honest-alerts-store.hd::query_all"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "select_columns"
+owner = "honest-alerts-store.hd::select_columns"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "load_registered_type"
+owner = "honest-alerts-store.hd::load_registered_type"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "registered_type_query"
+owner = "honest-alerts-store.hd::registered_type_query"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "_read"
+owner = "honest-alerts-store.hd::_read"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "load_routes"
+owner = "honest-alerts-store.hd::load_routes"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "decode_routes"
+owner = "honest-alerts-store.hd::decode_routes"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "prepare_insert"
+owner = "honest-alerts-store.hd::prepare_insert"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "read_delivery_uuid"
+owner = "honest-alerts-store.hd::read_delivery_uuid"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "insert_delivery"
+owner = "honest-alerts-store.hd::insert_delivery"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "insert_registration"
+owner = "honest-alerts-store.hd::insert_registration"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "registration_refusal"
+owner = "honest-alerts-store.hd::registration_refusal"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "execute_insert"
+owner = "honest-alerts-store.hd::execute_insert"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "commit_registration"
+owner = "honest-alerts-store.hd::commit_registration"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "refused_insert"
+owner = "honest-alerts-store.hd::refused_insert"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "acquire_send"
+owner = "honest-alerts-store.hd::acquire_send"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "begin_owned"
+owner = "honest-alerts-store.hd::begin_owned"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "begin_outcome"
+owner = "honest-alerts-store.hd::begin_outcome"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "commit_owned"
+owner = "honest-alerts-store.hd::commit_owned"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "rollback_owned"
+owner = "honest-alerts-store.hd::rollback_owned"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "finish_send"
+owner = "honest-alerts-store.hd::finish_send"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "finish_outcome"
+owner = "honest-alerts-store.hd::finish_outcome"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "append_with_rollback"
+owner = "honest-alerts-store.hd::append_with_rollback"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "append_attempt"
+owner = "honest-alerts-store.hd::append_attempt"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "rollback_failure_note"
+owner = "honest-alerts-store.hd::rollback_failure_note"
+
+[[tool.honest-check.role-owners]]
+source = "src/honest_alerts/store.py"
+definition = "note_rollback_failure"
+owner = "honest-alerts-store.hd::note_rollback_failure"

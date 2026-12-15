@@ -132,6 +132,18 @@ Feature: honest-auth — one or more scenarios per declared function
     When _expect_recognizer_reject is called
     Then it is true only when not accepted, the code is malformed_token and the status is 401
 
+  # hd: python/honest-auth/honest-auth.hd::validate_provider
+  Scenario: validate_provider rejects malformed field values without invoking them
+    Given candidates with malformed record, name, callable and status table values
+    When validate_provider checks each candidate
+    Then it returns invalid_provider with the malformed fields and never invokes provider callables
+
+  # hd: python/honest-auth/honest-auth.hd::authenticate
+  Scenario: authenticate applies a finite Set recognizer
+    Given a finite Set of accepted wire tokens
+    When authenticate runs the recognizer
+    Then only a member token reaches the resolver
+
   # --- the honesty verifier and the determinism check -----------------------
 
   # hd: python/honest-auth/honest-auth.hd::authentication_honesty
@@ -151,7 +163,7 @@ Feature: honest-auth — one or more scenarios per declared function
   Scenario: resolve_actor_deterministic reports whether the same token resolves twice alike
     Given provider: AuthProvider and token: Token
     When resolve_actor_deterministic is called
-    Then it calls the provider's injected resolve_actor twice on token under the same backing state and compares the two returns — two Actors that match, or two faults of the same auth_category
+    Then it calls the provider's injected resolve_actor twice on token under the same backing state and compares the two returns — two Actors or two AuthFaults with equal full values, taking the first observation before resolving again
     And it returns true when they agree and false when they differ, propagating no honest-auth fault and reading no world of its own
 
   # hd: python/honest-auth/honest-auth.hd::_is_member
@@ -167,8 +179,8 @@ Feature: honest-auth — one or more scenarios per declared function
     Then processes one class of the verifier using its captured provider and context, and answers whether its checker rejects the observation.
 
   # hd: python/honest-auth/honest-auth.hd::_determinism_key
-  Scenario: _determinism_key compares equal fault categories and distinct actors
-    Then separates an Actor key from a Fault key and compares Faults by auth category.
+  Scenario: _determinism_key distinguishes full Fault values and Actors
+    Then it distinguishes Actors and Faults and compares their full returned values.
 
   # hd: python/honest-auth/honest-auth.hd::_mapping_problems
   Scenario: _mapping_problems reports missing reserved and incorrect mapping keys
@@ -181,3 +193,23 @@ Feature: honest-auth — one or more scenarios per declared function
   # hd: python/honest-auth/honest-auth.hd::_register_validated
   Scenario: _register_validated admits only a validated provider to an empty registry
     Then validates the captured provider for an empty registry and propagates its fault or constructs the new registry.
+
+
+  # hd: python/honest-auth/honest-auth.hd::_recognizes_token
+  Scenario: _recognizes_token dispatches to a predicate or finite Set
+    Given a predicate or a finite Set and a wire token
+    When _recognizes_token is called
+    Then it uses the predicate result or Set membership for string and absent tokens
+
+
+  # hd: python/honest-auth/honest-auth.hd::_status_table
+  Scenario: _status_table validates status keys and range
+    Given a candidate mapping from string keys to HTTP failure statuses
+    When _status_table is called
+    Then it accepts integer values from 400 through 599 and refuses non-mappings, non-string keys and all other values
+
+  # hd: python/honest-auth/honest-auth.hd::_provider_problems
+  Scenario: _provider_problems reports invalid provider fields
+    Given a provider mapping with missing or ill-shaped fields
+    When _provider_problems is called
+    Then it names the offending fields before applying semantic checks to structurally valid tables

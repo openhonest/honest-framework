@@ -8,6 +8,16 @@ Feature: honest-render — Rendering contracts
     And render_file resolves to a callable attribute of honest_render
     And existing package bindings outside __all__ remain available through explicit named imports
 
+  Scenario: _open_render_destination compares file identity before truncating a destination
+    Given an existing input and an alias
+    When the output writer opens the alias
+    Then it closes the output descriptor without changing the input
+
+  Scenario: render_file preserves the declaration when its destination refers to the input file
+    Given a readable declaration and a destination naming the same file directly or by a link
+    When render_file renders the declaration to that destination
+    Then it returns the write_failed Fault and leaves the declaration bytes intact
+
   Scenario: render_file
     Given request: RenderRequest
     When render_file is called
@@ -167,10 +177,10 @@ Feature: honest-render — Rendering contracts
     Then it returns one chains item named dispatch carrying the directed pairs start to check and send to finish in that order, without implying a check to send edge, and rows is empty
 
   # hd: python/honest-render/honest-render.hd::_chains_section
-  Scenario: _chains_section shows a standalone link and does not infer missing edges
+  Scenario: _chains_section shows declared link labels and does not infer missing edges
     Given module: Module declares chains named single, many and empty with one, multiple and zero links respectively, and diagram: Diagram supplies no edges for them
     When _chains_section is called
-    Then it returns one chains item for each in declaration order, shows the one link for single, shows only the names for many and empty, and rows is empty
+    Then it returns one chains item for each in declaration order, shows the labels for single and many in their declared order without arrows, shows only the name for empty, and rows is empty
 
   # hd: python/honest-render/honest-render.hd::_routes_section
   Scenario: _routes_section keeps headerless route rows in declaration order
@@ -245,3 +255,8 @@ Feature: honest-render — Rendering contracts
   # hd: python/honest-render/honest-render.hd::_after_read_source
   Scenario: _after_read_source reports a failed source read without rendering
     Then turns a failed file read into file_unreadable or continues into the IR reader with the returned source.
+
+  Scenario: render_markdown keeps literal pipes inside their table cells
+    Given table cells containing a union pipe and a pipe preceded by a literal backslash
+    When render_markdown renders the view
+    Then the pipes are escaped and each value remains in one cell

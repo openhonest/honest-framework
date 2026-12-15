@@ -48,3 +48,7 @@ test("detect returns the highest-confidence match when several patterns match", 
   // "50" matches both phone (40) and number (50); the higher score wins (pins the sort direction).
   assert.deepEqual(detect("50"), { type: "number", confidence: 50 });
 });
+
+test("non-string inputs fall back to text without coercion", () => {
+  assert.deepEqual(detect(123), { type: "text", confidence: 100 });
+});

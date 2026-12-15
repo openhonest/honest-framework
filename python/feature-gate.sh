@@ -16,7 +16,7 @@
 set -uo pipefail
 root=$(git rev-parse --show-toplevel)
 
-staged=$(git diff --cached --name-only --diff-filter=ACM)
+staged=$("$root/python/staged-files.sh") || exit 1
 mods=$(printf '%s\n' "$staged" | sed -nE \
   -e 's#^python/honest-([a-z_]+)/src/.*#\1#p' \
   -e 's#^python/honest-([a-z_]+)/features/.*#\1#p' \

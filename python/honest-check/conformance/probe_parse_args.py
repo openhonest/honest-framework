@@ -65,6 +65,35 @@ _CASES = [
             "exports": "",
         },
     },
+    {
+        "argv": ["--config", "checker.toml", "--report", "src/", "--format", "unsupported",
+                 "--severity", "unsupported"],
+        "expect": {
+            "paths": ["src/"],
+            "format": "human",
+            "severity": "warning",
+            "include_rules": [],
+            "exclude_rules": [],
+            "config_path": "checker.toml",
+            "report_mode": True,
+            "declaration": "",
+            "exports": "",
+        },
+    },
+    {
+        "argv": ["--format", "human", "--severity", "info"],
+        "expect": {
+            "paths": [],
+            "format": "human",
+            "severity": "info",
+            "include_rules": [],
+            "exclude_rules": [],
+            "config_path": "",
+            "report_mode": False,
+            "declaration": "",
+            "exports": "",
+        },
+    },
 ]
 
 

@@ -2,6 +2,7 @@ module honest-estimate
   layer tooling
   note "Read the supplied declaration through honest-design and return size or a full estimate."
   inputs = { "honest-design": "The document or parse fault returned by the declaration reader" }
+  type DesignFault = foreign "honest-design-result.Fault"
   type Result = foreign "honest-design-result" note "The result envelope carrying a value or a fault."
   type Vfp = foreign "honest-estimate-pure" note "The breadth measurement."
   type OpenFlag = foreign "honest-estimate-pure" note "An open vocabulary encountered in the depth measurement."
@@ -16,7 +17,7 @@ module honest-estimate
 
   type SizeResult = {
     ok: SizeReport
-    err: Fault
+    err: DesignFault
   } note "A size measurement or a parse or measurement fault, never both."
 
   boundary_in fn size : (source: str) -> SizeResult invokes run_size

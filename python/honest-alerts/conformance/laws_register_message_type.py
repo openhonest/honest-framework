@@ -43,6 +43,8 @@ and is empty when every row holds.
 
 import asyncio
 import sqlite3
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 # --- the alerts-owned registry table, built from the module's own manifest -----------------------
@@ -72,10 +74,10 @@ def _registered_types_manifest():
     )
 
 
-def _conn_with_registry():
+def _conn_with_registry(path=":memory:"):
     """A real in-memory sqlite connection whose alert_registered_types table is created from the
     module's declared manifest -- the integration boundary the door writes through, not a mock."""
-    conn = sqlite3.connect(":memory:")
+    conn = sqlite3.connect(path)
     manifest = _registered_types_manifest()
     table = manifest["table"]
     columns = ", ".join(f"{col} TEXT" for col in manifest["columns"])
@@ -236,3 +238,18 @@ if __name__ == "__main__":
             print(" -", line)
         raise SystemExit(1)
     print("GREEN: register_message_type door contract holds")
+
+
+def probe_register_message_type_commits_for_another_connection():
+    with TemporaryDirectory() as work:
+        path = Path(work) / "registrations.sqlite"
+        writer = _conn_with_registry(path)
+        reader = sqlite3.connect(path)
+        try:
+            result = _register(_TYPE, ["v1"], writer)
+            if _is_fault(result) or _registry_count(reader) != 1:
+                return ["an independent connection must see the newly committed registration"]
+        finally:
+            reader.close()
+            writer.close()
+    return []

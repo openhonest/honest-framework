@@ -1,5 +1,5 @@
 # scenario: build_message
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message
 """Red test for the build_message scenario (honest-alerts.feature).
 
 build_message assembles one immutable Message from its already-computed parts and validates
@@ -176,6 +176,7 @@ def _is_fault(got):
     return isinstance(got, dict) and got.get("is_err") is True
 
 
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_assemble -> feature=specs/features/honest-alerts.feature::_assemble assembles an immutable Message from supplied parts
 def probe_build_message():
     """A message_version in the registered closed set with a well-formed termination yields a
     Message carrying that version; a missing message_version yields missing_message_version, a

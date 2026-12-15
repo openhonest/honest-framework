@@ -192,6 +192,24 @@ def _unknown_side_kind(module):
     return faults
 
 
+# hd: _required_side_names
+def _required_side_names(module):
+    """HTTP and database sides name a resource or use given."""
+    return [
+        fault(
+            "side_name_required",
+            f"Function '{function['name']}' must name the resource for '{target}' or use '{kind}:given'",
+            "client",
+            {"function": function["name"], "target": target, "kind": kind},
+        )
+        for function in module["functions"]
+        for target, (kind, _, name) in filter(
+            lambda entry: entry[1][0] in {"HTTP", "database"} and not entry[1][2].strip(),
+            ((side["target"], side["target"].partition(":")) for side in function["side_effects"]),
+        )
+    ]
+
+
 def _unknown_envs(module):
     """Every environment read names a declared `env` (the configuration dual of unknown_link).
 
@@ -298,6 +316,20 @@ BOUNDARY_ROLES = frozenset({"boundary_in", "boundary_out"})
 PURE_ROLES = frozenset({"fn", "edge"})
 
 
+# hd: _raises_outside_boundary
+def _raises_outside_boundary(module):
+    """Name each raises clause declared outside an input or output boundary."""
+    return [
+        fault(
+            "raises_outside_boundary",
+            f"Function '{f['name']}' declares raises outside an input or output boundary",
+            "client",
+            {"function": f["name"], "role": f["role"]},
+        )
+        for f in filter(lambda f: f["raises"] and f["role"] not in BOUNDARY_ROLES, module["functions"])
+    ]
+
+
 def _fault_swallowed(module):
     """A fault bubbles up through returns: as the return value of each function, back through
     its callers, out to the boundary. Never a log line, never a flag on something shared. So if a
@@ -324,10 +356,10 @@ def _fault_swallowed(module):
 def _fault_shape(module):
     """A fault is never cryptic: it tells the programmer what went wrong and what to do instead.
     The words are not checkable, but the shape is: a module whose functions can fault declares
-    Fault as a record with fields to say it in, not as an alias or a bare name."""
+    a local Fault as a record with fields to say it in. A foreign Fault uses its owner’s shape."""
     declared = {t["name"]: t for t in module["types"]}
-    # A Fault declared elsewhere has its shape checked there.
-    thin = bool(_can_fault(module)) and FAULT in declared and len(declared[FAULT]["record"]) < 2
+    # Shape is checked where the record is declared.
+    thin = bool(_can_fault(module)) and FAULT in declared and not declared[FAULT].get("foreign") and len(declared[FAULT]["record"]) < 2
     match bool(thin):
         case True:
             return [fault("fault_shape", "Fault is declared without the fields to say what went wrong and what to do instead", "server", {"type": FAULT})]
@@ -365,6 +397,36 @@ def _reserved_field(module):
         )
         for owner in (RESERVED_FIELDS[field["name"]],)
     ]
+
+
+# hd: _column_direction
+def _column_direction(module):
+    """Refuse declared invocations that cross a forbidden column boundary."""
+    forbidden = {
+        "fn": BOUNDARY_ROLES | {"reader", "orchestrator"},
+        "boundary_out": {"boundary_in", "reader", "orchestrator", "chain"},
+    }
+    roles = {f["name"]: f["role"] for f in module["functions"]}
+    roles.update({c["name"]: "chain" for c in module["chains"]})
+    targets_by_name = {name: [name] for name in roles}
+    targets_by_name.update({d["name"]: [entry["handler"] for entry in d["entries"]] for d in module["dispatches"]})
+    faults = []
+    for caller in filter(lambda f: f["role"] in forbidden, module["functions"]):
+        targets = (
+            target
+            for written in filter(lambda name: name in targets_by_name, caller["invokes"])
+            for target in targets_by_name[written]
+        )
+        for target in filter(lambda name: roles.get(name) in forbidden[caller["role"]], targets):
+            faults.append(fault(
+                "column_direction",
+                f"Function '{caller['name']}' in role '{caller['role']}' may not invoke "
+                f"'{target}' in role '{roles[target]}'",
+                "client",
+                {"caller": caller["name"], "caller_role": caller["role"],
+                 "target": target, "target_role": roles[target]},
+            ))
+    return faults
 
 
 def _door_called(module):
@@ -731,14 +793,17 @@ _CHECKS = (
     _unknown_envs,
     _unknown_layer,
     _unknown_side_kind,
+    _required_side_names,
     _duplicate_names,
     _impure_pure_functions,
     _edge_role_withdrawn,
     _held_not_read,
+    _raises_outside_boundary,
     _fault_swallowed,
     _fault_shape,
     _reserved_field,
     _unawaited_caller,
+    _column_direction,
     _door_called,
     _door_orchestrator,
     _reader_calls,
@@ -754,7 +819,7 @@ _CHECKS = (
 )
 
 
-def validate(module):
+def check_module(module):
     """Validate a module's IR; return the list of faults (empty means valid).
 
     This is a boundary and the caller supplies the IR, so the shape is checked here once. A
@@ -765,3 +830,7 @@ def validate(module):
         case True:
             return [fault("not_a_module", "validate takes one module's IR; this is a document. Pass each of its 'modules' in turn.", "client", {})]
     return [f for check in _CHECKS for f in check(module)] + ordered_path_faults(module, _record_fields(module))
+
+
+def validate(module):
+    return check_module(module)

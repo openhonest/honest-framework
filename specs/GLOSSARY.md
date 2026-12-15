@@ -66,3 +66,23 @@ Two kinds of term earn a place: words the framework coins for its own concepts (
 | **caught (change)** | A change to the source that makes at least one test fail — proof that some test would notice that mistake in the real code. (The mutation-testing literature calls this a *killed* mutant.) |
 | **set-aside change** | A change that cannot alter any result, so no test could fail on it — listed by name with the reason it is harmless, kept distinct from a change nothing caught. Allowed only when the harmlessness is demonstrated, not merely asserted. (The literature calls this an *equivalent* mutant.) |
 | **uncaught change** | A change that no test fails on and that was not set aside: a place where a mistake could slip through unnoticed. The gate stops on any. (The literature calls this a *surviving* mutant.) |
+
+## Failure & Outcome Contrast Table *(Normative Vocabulary)*
+
+> **Governing rule:** *"An unmatched input at a boundary or an unmatched key in a dispatch table reports what happened (what was expected and what arrived). A declared policy decides whether to halt."*
+
+| Term | What it means | What happens next |
+|---|---|---|
+| **rejection** | A boundary could not classify external input. | Ordinary data goes to the declared input policy (`rejection_policy`). |
+| **NoMatch** | A dispatch key matched no named row. | The final catch-all row returns `accepted` and `arrived`; the value travels as ordinary data and leaves the chain running. |
+| **Fault** | A declared policy decided to halt. | The tagged `is_err` value short-circuits the chain and travels to the boundary. |
+| **exception** | The host or runtime raised outside the declared decision logic. | The designated boundary translates it into the declared failure outcome (`@catch_at_boundary`). |
+
+## Formal-Tier Terms
+
+| Term | Plain meaning |
+|---|---|
+| **Pure Kernel** | The small, versioned, per-language allowlist of deterministic, side-effect-free host operations a pure `fn` is permitted to call at the `Formal` level — replacing an open-ended blacklist of forbidden I/O calls with a closed allowlist. |
+| **Formal (adoption level)** | The strictest `honest-check` level, above `Declared`: every `.hd` proposition (role, closed-world purity, call graph, boundary effect kinds, faults/raises/emits, structural types) is proved statically with fail-closed semantics and zero soundness suppressions. |
+| **FormalAttestation** | The reproducible, machine-generated proof record emitted when a module passes both `honest-check --adoption Formal` and `honest-test`, recording TCB digests, per-function domain class (`FINITE_EXHAUSTIVE` vs. `BOUNDED_PROBED`), totality, mutation adequacy, and the explicit `Bound`. |
+| **Trusted Computing Base (TCB)** | The small, versioned set of components whose correctness the formal attestation rests on (host runtime, `honest-parse`, `honest-check`, Pure Kernel allowlist, effect-primitive map, toolchain configuration, and any declared `foreign_effects`). |

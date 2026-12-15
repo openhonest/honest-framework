@@ -1,5 +1,5 @@
 # scenario: supervise
-# inherits: hd=python/honest-alerts/honest-alerts.hd::supervise -> feature=specs/features/honest-alerts.feature::supervise
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::supervise -> feature=specs/features/honest-alerts.feature::supervise
 """Red test fragment for the honest-alerts `supervise` scenario (one scenario only).
 
 supervise is the pure supervisor core (honest-alerts.hd, section 6/6.1): it takes a Message

@@ -1,5 +1,5 @@
 # scenario: build_registered_type
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type
 """Red test fragment for the build_registered_type scenario (honest-alerts, section 3b.1/3b.3, 6b).
 
 Honest, data-driven, pure. Cases are rows: each row an input and the output it must
@@ -145,6 +145,7 @@ _FAULT_CASES = [
 ]
 
 
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_decide -> feature=specs/features/honest-alerts.feature::_decide selects a registration decision from the existing and arriving declarations
 def probe_build_registered_type():
     """build_registered_type returns a write RegisterDecision for a first registration, a noop
     RegisterDecision for a byte-identical re-registration, and a client Fault for a refused

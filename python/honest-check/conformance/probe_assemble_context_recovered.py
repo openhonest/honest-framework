@@ -23,7 +23,7 @@ _CASES = [
             },
             "aliases": {},
             "roles": {},
-            "rule_config": {"HC-OR003": {"min_run": 3}},
+            "rule_config": {},
         },
     },
 ]
@@ -45,6 +45,9 @@ def probe_assemble_context_recovered() -> list[str]:
             ),
             (got["root"] is not root, got["nodes"] != expected_nodes),
         ))
+
+        if got["rule_config"] is given["rule_config"]:
+            bad.append("assemble_context should own a separate settings map")
 
         spans = {kind: [] for kind in expected["spans"]}
         for node in got["nodes"]:

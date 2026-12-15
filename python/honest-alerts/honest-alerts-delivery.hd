@@ -1,0 +1,65 @@
+# Ownership: this declaration owns python/honest-alerts/src/honest_alerts/delivery.py.
+module honest-alerts-delivery
+  layer application
+  note "Hand off due committed Alerts deliveries to the host's Dispatch registry."
+  inputs = { "process": "The host supplies queue rows, Messages, cutoff, registry and metadata." }
+  outputs = { "honest-dispatch": "The host's registered Dispatch adapters attempt the delivery." }
+
+  type Delivery = foreign "honest-alerts.Delivery"
+  type Message = foreign "honest-alerts.Message"
+  type Registry = foreign "honest-dispatch-registry.Registry"
+  type Packet = foreign "honest-dispatch.DeliveryPacket"
+  type Receipt = foreign "honest-dispatch.DeliveryReceipt"
+  type DispatchFault = foreign "honest-dispatch.DispatchFault"
+  type PlanOutcome = {
+    outcomes: list<Receipt | DispatchFault>
+    delivered_count: int
+    failed_count: int
+  } note "Bindings for the three fields in honest-dispatch.PlanOutcome. A list of packets, including the empty list, returns this record."
+  set fault_categories = { "client", "server" }
+  vocabulary FaultCategory = { fault_categories }
+  type Fault = {
+    is_err: bool
+    code: str
+    category: FaultCategory
+    message: str
+    detail: dict<str, any>
+    results: list<any>
+  } note "The canonical Fault from invalid queue-to-Message correlation."
+
+  set handoff_statuses = { "delivered", "accepted", "failed" }
+  vocabulary HandoffStatus = { handoff_statuses }
+  set delivery_event_types = { "alert.delivered", "alert.delivery_failed" }
+  vocabulary DeliveryEventType = { delivery_event_types }
+
+  type Handoff = {
+    event_type: DeliveryEventType
+    payload: HandoffPayload
+  } note "Event data returned for the host to publish."
+  type HandoffPayload = {
+    delivery_id: str
+    message_id: str
+    route_id: str
+    channel: str
+    status: HandoffStatus
+    delivered_at: str | NOTHING
+    external_ref: str | NOTHING
+    cause: DispatchFault | NOTHING
+  } note "A receipt retains its exact status, UTC completion stamp and external reference. A failure retains the complete Dispatch Fault."
+
+  boundary_in fn deliver_pending : (rows: list<Delivery>, messages: dict<str, Message>, cutoff: int, registry: Registry, metadata: dict<str, any>) -> list<Handoff> | Fault invokes run_handoff side_effect reads "process"
+    note "The host supplies committed queue rows in the desired attempt order and owns durable claim, publication and finalization."
+
+  orchestrator fn run_handoff : (rows: list<Delivery>, messages: dict<str, Message>, cutoff: int, registry: Registry, metadata: dict<str, any>) -> list<Handoff> | Fault invokes build_packets invokes handoff_plan invokes delivery_event
+    note "Prepare the entire due plan before attempting any transport. Return its Fault unchanged on refusal; otherwise assemble one event per outcome in plan order."
+
+  fn build_packets : (rows: list<Delivery>, messages: dict<str, Message>, cutoff: int, metadata: dict<str, any>) -> list<Packet> | Fault pure_call "honest-alerts-pure.alerts_fault"
+    note "Select pending rows due at or before cutoff, retaining input order. Use row identities and recipient, the matching Message payload and explicit metadata with the row's route_id. Refuse a missing or mismatched due Message."
+
+  boundary_out fn handoff_plan : (registry: Registry, packets: list<Packet>) -> PlanOutcome side_effect writes "honest-dispatch.deliver_plan"
+    note "Pass the ordered packets through honest-dispatch.deliver_plan."
+
+  fn delivery_event : (packet: Packet, outcome: Receipt | DispatchFault) -> Handoff
+    note "Build correlated event data with the unchanged receipt information or full Dispatch Fault."
+
+  entry "import honest_alerts.delivery" -> deliver_pending

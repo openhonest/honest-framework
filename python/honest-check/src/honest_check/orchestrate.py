@@ -5,20 +5,28 @@ doors hold no checking logic — they carry I/O only."""
 
 from pathlib import Path, PureWindowsPath
 
-from ._util import pick, read_or
+from ._util import choose, pick, read_or
 from .boundary import (
     discover_declaration,
     resolve_declaration,
-    role_source_path,
-    discover_files,
+    _read_role_paths,
+    _role_identity,
+    _read_files,
+    _eligible_files,
     load_config,
-    load_project_config,
+    _find_config,
+    _read_settings,
+    _config_result,
     pair_source,
     read_declaration,
     read_fault,
     read_format_manifest,
     read_source,
-    resolve_project_config,
+    _inventory_paths,
+    _inventory_plan,
+    _inventory_file,
+    _inventory_result,
+    resolve_command_config,
     resolve_rule_config,
     write_cli_error,
     write_report,
@@ -28,6 +36,7 @@ from .context import advance_parse, assemble_context, grammar_for_path, read_par
 from .crossing import (
     _exported_names,
     _role_entries,
+    _route_intake_vocabularies,
     check_parsed_auth,
     check_parsed_references,
     check_parsed_roles,
@@ -48,9 +57,11 @@ from .report import (
     resolve_exit_code,
     severity_rank,
 )
-from .rules import check_source
+from .rules import check_chain_intake, check_source
+from .seams import check_seams
 
 _CODE_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".rb", ".go")
+_PREVIEW_RULES = {"HC-P018"}
 
 _BY_FORMAT = {
     "human": format_human,
@@ -124,7 +135,7 @@ def _run_startup(paths, severity, on_error):
                 break
             case ready:
                 for context in ready:
-                    findings.extend(check_source(context, None))
+                    findings.extend(check_source(context, None, startup=True))
     else:
         result = {
             "all": findings,
@@ -251,12 +262,28 @@ def _file_role_cards(context, evidence):
 
 # inherits: hd=python/honest-check/honest-check-command.hd::_whole_program -> feature=specs/features/honest-check.feature::_whole_program -> test=python/honest-check/conformance/probe__whole_program.py::probe__whole_program
 # hd: _whole_program
-def _whole_program(sources, contexts, format_vocabulary):
+def _persist_writers(seam_evidence):
+    match seam_evidence:
+        case {"declarations": {"honest-persist": {"functions": functions}}}:
+            return tuple(
+                function["name"]
+                for function in filter(lambda item: any(
+                    effect["direction"] == "writes" and effect["target"].split(":", 1)[0] == "database"
+                    for effect in read_or(item, "side_effects", [])
+                ), functions)
+            )
+        case _:
+            return ()
+
+
+def _whole_program(sources, contexts, format_vocabulary, seam_evidence=None):
     code = list(filter(lambda ctx: ctx["path"].endswith(_CODE_SUFFIXES), contexts))
     return (
         check_parsed_references(sources, code, format_vocabulary)
         + check_parsed_roles(code, None)
         + check_parsed_auth(code)
+        + check_chain_intake(code, _route_intake_vocabularies(code, contexts))
+        + pick(seam_evidence is None, lambda: [], lambda: check_seams(**seam_evidence))
     )
 
 
@@ -317,21 +344,22 @@ def _discovery_fault(path, reason):
 # hd: _run_command
 def _run_command(argv, recipient):
     args = parse_args(argv)
-    project = resolve_project_config(load_project_config())
-    files = iter(discover_files(args["paths"], project["exclude"]))
-    agenda = ["ordinary"]
-    declaration = None
-    match args["declaration"]:
-        case "":
-            rule_config = resolve_rule_config(load_config())
-        case declaration_path:
-            declaration = read_declaration(declaration_path)
-            match declaration:
-                case str() as reason:
-                    result = read_fault(reason)
-                    agenda = []
-                case _:
-                    rule_config = empty_rule_config()
+    config_path = pick(bool(args["config_path"]), lambda: Path(args["config_path"]), _find_config)
+    command = resolve_command_config(args, _config_result(config_path, _read_settings(config_path)))
+    match command:
+        case {"problem": _}:
+            plan = cli_terminal_policy(command, recipient)
+            for message in plan["stderr_lines"]:
+                write_cli_error(message)
+            return plan
+    args, project = command["args"], command["project"]
+    files = iter(_eligible_files(_read_files(args["paths"]), project["exclude"]))
+    declaration = pick(args["declaration"], lambda: read_declaration(args["declaration"]), lambda: None)
+    match declaration:
+        case str() as reason:
+            result, agenda = read_fault(reason), []
+        case _:
+            agenda, rule_config = ["ordinary"], pick(declaration is None, lambda: command["rule_config"], empty_rule_config)
 
     sources = []
     contexts = []
@@ -396,17 +424,38 @@ def _run_command(argv, recipient):
                         prepared = [
                             file_check({
                                 **ctx,
-                                "role_source": role_source_path(ctx["path"]),
+                                "role_source": _role_identity(*_read_role_paths(ctx["path"])),
                                 "role_cards": _file_role_cards(ctx, choice["declaration"]),
                             }, choice["declaration"])
                             for ctx, choice in zip(contexts, chosen)
                         ]
                         manifest_path = project["format_manifest"]
                         manifest = pick(bool(manifest_path), lambda: read_format_manifest(manifest_path), lambda: None)
-                        diagnostics = _check_each_file(prepared) + _whole_program(sources, [item["context"] for item in prepared], manifest)
+                        seam_rules = {"HC-REF006", "HC-REF007", "HC-REF008", "HC-REF012", "HC-ST001"}
+                        selected = set(rule_ids) or seam_rules
+                        seam_evidence = None
+                        match bool(seam_rules & (selected - set(args["exclude_rules"]))):
+                            case True:
+                                code_paths = [ctx["path"] for ctx in filter(lambda ctx: ctx["path"].endswith(_CODE_SUFFIXES), contexts)]
+                                inventory = _inventory_plan(_inventory_paths(code_paths))
+                                seam_evidence = _inventory_result(inventory, map(_inventory_file, inventory["files"]))
+                        match seam_evidence:
+                            case {"problem": _, "remedy": _}:
+                                result = seam_evidence
+                                break
+                        writers = _persist_writers(seam_evidence)
+                        diagnostics = _check_each_file([
+                            {**item, "context": {**item["context"], "persist_writers": writers}}
+                            for item in prepared
+                        ]) + _whole_program(
+                            sources, [item["context"] for item in prepared], manifest, seam_evidence
+                        )
                     case _:
                         initializer = export_inputs(original, normalized, invalid_list_location)
                         diagnostics = cross_parsed_declaration(contexts, declaration, initializer, rule_ids)
+                visible_preview = choose(args["report_mode"], _PREVIEW_RULES, set(rule_ids))
+                hidden = _PREVIEW_RULES - visible_preview
+                diagnostics = list(filter(lambda finding: finding["rule_id"] not in hidden, diagnostics))
                 report = prepare_report(diagnostics, args, project["adoption"])
                 write_report(read_or(_BY_FORMAT, args["format"], format_human)(report))
                 result = resolve_exit_code(report)
@@ -457,6 +506,7 @@ def _run_command(argv, recipient):
 # inherits: hd=python/honest-check/honest-check-command.hd::run_check -> feature=specs/features/honest-check.feature::run_check applies declared split roles only to their owned Python definitions in base mode -> test=python/honest-check/conformance/probe_run_check_split_roles.py::probe_run_check_split_roles
 # inherits: hd=python/honest-check/honest-check-command.hd::run_check -> feature=specs/features/honest-check.feature::run_check completes configured declaration crossing -> test=python/honest-check/conformance/probe_run_check_configured_crossing.py::probe_run_check_configured_crossing
 # inherits: hd=python/honest-check/honest-check-command.hd::run_check -> feature=specs/features/honest-check.feature::run_check returns a fault when the configured declaration cannot be read -> test=python/honest-check/conformance/probe_run_check_configured_declaration_unreadable.py::probe_run_check_configured_declaration_unreadable
+# inherits: hd=python/honest-check/honest-check-command.hd::run_check -> feature=specs/features/honest-check.feature::run_check admits only one conventional seam inventory -> test=python/honest-check/conformance/probe_cli_seam_inventory.py::probe_cli_seam_inventory
 # hd: run_check
 def run_check(argv):
     return _run_command(argv, "direct")["value"]

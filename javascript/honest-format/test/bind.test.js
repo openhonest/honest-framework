@@ -4,7 +4,7 @@
 // relative format is deterministic. The formatted strings trace to the format() conformance (genX).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatElement, readOptions, readSource, scan, unformatElement, writeDisplay } from "../src/index.js";
+import { formatElement, readOptions, readSource, scan, subscribeFormat, unformatElement, writeDisplay } from "../src/index.js";
 
 // A DOM-like element mock: attributes over a store, plus mutable text/value and a tagName.
 const el = (attrs = {}, { text = "", value = "", tag = "SPAN" } = {}) => {
@@ -128,4 +128,48 @@ test("scan formats every unprocessed element and skips a processed one", () => {
   assert.equal(fresh.textContent, "$1,299.99");
   assert.equal(fresh.getAttribute("hf-raw"), "1299.99");
   assert.equal(done.textContent, "stale"); // already processed -> skipped, not re-formatted to $50.00
+});
+
+test("the DOM entry uses the public smart path and rejects malformed precision", () => {
+  const smart = el({ "hf-format": "smart" }, { text: "50 euros" });
+  formatElement(smart, 0);
+  assert.equal(smart.textContent, "€50.00");
+  assert.equal(smart.getAttribute("hf-raw"), "50 euros");
+  for (const precision of ["2oops", " ", "101", "1.5"]) {
+    const invalid = el({ "hf-format": "number", "hf-decimals": precision }, { text: "1250" });
+    formatElement(invalid, 0);
+    assert.equal(invalid.textContent, "1250", precision);
+  }
+});
+
+test("subscribeFormat scans once and formats added elements and changed hf-* options", () => {
+  const initial = el({ "hf-format": "number", "hf-decimals": "2" }, { text: "12.5" });
+  const added = el({ "hf-format": "number", "hf-decimals": "1" }, { text: "34.5" });
+  const nested = el({ "hf-format": "number", "hf-decimals": "1" }, { text: "56.5" });
+  const processed = el({ "hf-format": "number", "hf-raw": "78" }, { text: "already rendered" });
+  const ignored = el({ "hf-format": "number" }, { text: "90" });
+  const node = Object.assign(added, { nodeType: 1, querySelectorAll: () => [nested, processed] });
+  Object.assign(processed, { nodeType: 1, querySelectorAll: () => [] });
+  let notify;
+  let scans = 0;
+  const stop = () => {};
+  const root = { querySelectorAll: () => { scans += 1; return [initial]; } };
+  const bus = { onMutation: (callback) => { notify = callback; return stop; } };
+
+  assert.equal(subscribeFormat(root, bus, () => NOW), stop);
+  assert.equal(initial.textContent, "12.50");
+  initial.setAttribute("hf-decimals", "0");
+  notify([
+    { type: "attributes", attributeName: "hf-decimals", target: initial, addedNodes: [] },
+    { type: "attributes", attributeName: "class", target: ignored, addedNodes: [] },
+    { type: "childList", addedNodes: [{ nodeType: 3 }, node, processed], target: root },
+    { type: "characterData", addedNodes: [], target: ignored },
+  ]);
+  assert.equal(initial.textContent, "13");
+  assert.equal(added.textContent, "34.5");
+  assert.equal(added.getAttribute("hf-raw"), "34.5");
+  assert.equal(nested.getAttribute("hf-raw"), "56.5");
+  assert.equal(processed.textContent, "already rendered");
+  assert.equal(ignored.getAttribute("hf-raw"), null);
+  assert.equal(scans, 1);
 });

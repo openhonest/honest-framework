@@ -1,5 +1,5 @@
 # scenario: with_rollback_outcome
-# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome
 """with_rollback_outcome is a pure join that mutates neither input."""
 
 import copy

@@ -6,46 +6,10 @@ database and loader arrive as injected callables, so a one-way dependency is nev
 created.
 """
 
-import re
-
 from honest_test._util import _choose, _read_or
-
-_finding = lambda kind, code, message, location: {"kind": kind, "code": code, "message": message, "location": location}
-
-_CLASS_RE = re.compile(r'class\s*=\s*"([^"]*)"')
-_DEFAULTS = {"INTEGER": 1, "TEXT": "value", "REAL": 1.0, "BLOB": b"x"}
-
-
-def extract_css_classes(template):
-    """Pull the CSS class names a component's rendered HTML references out of its template
-    (section 7.1), so test_css_isolation can intersect one component's classes against
-    another's."""
-    out = set()
-    for attribute in _CLASS_RE.findall(template):
-        out.update(attribute.split())
-    return out
-
-
-def test_css_isolation(component_a, component_b):
-    """Fault css_namespace_collision when two components share a CSS class name (section
-    7.1): each component must namespace under its own BEM block."""
-    shared = extract_css_classes(component_a["template"]) & extract_css_classes(component_b["template"])
-    return _choose(
-        len(shared) > 0,
-        [_finding("failure", "css_namespace_collision", f"components {component_a['name']!r} and {component_b['name']!r} share CSS classes {sorted(shared)}", "")],
-        [],
-    )
-
-
-def test_route_isolation(components):
-    """Fault route_collision when two components define the same route path (section 7.2),
-    one failure per collided path."""
-    owners = {}
-    for component in components:
-        for route in component["routes"]:
-            owners.setdefault(route["path"], []).append(component["name"])
-    collided = filter(lambda item: len(item[1]) > 1, owners.items())
-    return [_finding("failure", "route_collision", f"route path {path!r} is defined by components {names}", "") for path, names in collided]
+from honest_test.component_checks import (
+    _DEFAULTS, _finding, enumerate_check_constraints, extract_css_classes, test_css_isolation, test_route_isolation,
+)
 
 
 # inherits: hd=python/honest-test/honest-test.hd::read_component_startup -> feature=specs/features/honest-test.feature::read_component_startup propagates a non-Exception BaseException -> test=python/honest-test/conformance/probe_read_component_startup_base_exception.py::probe_read_component_startup_base_exception
@@ -53,13 +17,23 @@ def test_route_isolation(components):
 # hd: read_component_startup
 def read_component_startup(load_component, component):
     """Record whether the supplied loader returned for the named component."""
-    name = component["name"]
+    return _startup_observation(component["name"], _load_component(load_component, component))
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_startup_observation -> feature=python/honest-test/features/honest-test.feature::_startup_observation pairs the original name with loader completion -> test=python/honest-test/conformance/probe_read_component_startup_observed.py::probe_read_component_startup_observed
+# hd: _startup_observation
+def _startup_observation(name, loaded):
+    return {"name": name, "loaded": loaded}
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_load_component -> feature=python/honest-test/features/honest-test.feature::_load_component reports loader completion -> test=python/honest-test/conformance/probe_read_component_startup_observed.py::probe_read_component_startup_observed
+# hd: _load_component
+def _load_component(load_component, component):
     try:
         load_component(component)
-        loaded = True
+        return True
     except Exception:
-        loaded = False
-    return {"name": name, "loaded": loaded}
+        return False
 
 
 # inherits: hd=python/honest-test/honest-test.hd::startup_cascade_findings -> feature=specs/features/honest-test.feature::startup_cascade_findings reports forward failures that passed in reverse -> test=python/honest-test/conformance/probe_startup_cascade_findings.py::probe_startup_cascade_findings
@@ -90,9 +64,9 @@ def run_startup_isolation_check(components, load_component):
     names = [component["name"] for component in components]
     reverse = {
         observation["name"]: observation["loaded"]
-        for observation in (read_component_startup(load_component, component) for component in reversed(components))
+        for observation in (_startup_observation(component["name"], _load_component(load_component, component)) for component in reversed(components))
     }
-    forward = [read_component_startup(load_component, component) for component in components]
+    forward = [_startup_observation(component["name"], _load_component(load_component, component)) for component in components]
     return startup_cascade_findings(names, reverse, forward)
 
 
@@ -101,40 +75,6 @@ def run_startup_isolation_check(components, load_component):
 def test_startup_isolation(components, load_component):
     """Return the startup isolation findings for the supplied components."""
     return run_startup_isolation_check(components, load_component)
-
-
-def enumerate_check_constraints(schema):
-    """Enumerate the CHECK-constraint contract cases for a schema (section 6.2): for each
-    CHECK declared on a table, one CheckCase carrying a conforming row the real database
-    must accept and a violating row it must reject, both full rows."""
-    def _check_values(expression):
-        tokens = expression.split()
-        operator = tokens[1]
-        bound = int(tokens[2])
-        table = {
-            ">=": (bound, bound - 1),
-            ">": (bound + 1, bound),
-            "<=": (bound, bound + 1),
-            "<": (bound - 1, bound),
-            "==": (bound, bound + 1),
-            "!=": (bound + 1, bound),
-        }
-        return _read_or(table, operator, (bound, bound))
-
-    def _base_row(columns):
-        return {name: _read_or(_DEFAULTS, column["type"], "value") for name, column in columns.items()}
-
-    def _table_cases(table):
-        columns = table["columns"]
-        checked = filter(lambda item: "check" in item[1], columns.items())
-        base = _base_row(columns)
-        out = []
-        for column_name, column in checked:
-            conforming, violating = _check_values(column["check"])
-            out.append({"conforming_row": {**base, column_name: conforming}, "violating_row": {**base, column_name: violating}})
-        return out
-
-    return [case for table in schema.values() for case in _table_cases(table)]
 
 
 # inherits: hd=python/honest-test/honest-test.hd::schema_probe_findings -> feature=specs/features/honest-test.feature::schema_probe_findings interprets empty_rows -> test=python/honest-test/conformance/probe_schema_probe_findings_empty_rows.py::probe_schema_probe_findings_empty_rows
@@ -165,13 +105,44 @@ def schema_probe_findings(table, outcome):
 # hd: read_schema_probe
 def read_schema_probe(table_name, table, connect):
     """Open and probe a fresh real database, returning its ordered observations."""
+    return _execute_schema(connect, _schema_steps(table_name, table))
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_execute_schema -> feature=python/honest-test/features/honest-test.feature::_execute_schema propagates fixture errors -> test=python/honest-test/conformance/probe_read_schema_probe_setup_failure.py::probe_read_schema_probe_setup_failure
+# hd: _execute_schema
+def _execute_schema(connect, steps):
+    connection = connect()
+    connection.execute(next(steps))
+    result = None
+    while (request := steps.send(result))[0] is not None:
+        arguments, decode = request
+        try:
+            result = connection.execute(*arguments)
+            match arguments:
+                case (_,):  # Only queries have no bound parameters.
+                    result = result.fetchall()
+            result = decode(result)
+        except Exception:
+            result = None
+    return request[1]
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_schema_steps -> feature=python/honest-test/features/honest-test.feature::_schema_steps prepares schema SQL in contract order -> test=python/honest-test/conformance/probe_read_schema_probe_ordered.py::probe_read_schema_probe_ordered
+# hd: _schema_steps
+def _schema_steps(table_name, table):
+    # inherits: hd=python/honest-test/honest-test.hd::_row_value -> feature=python/honest-test/features/honest-test.feature::_row_value selects native sample values -> test=python/honest-test/conformance/probe_read_schema_probe_ordered.py::probe_read_schema_probe_ordered
+    # hd: _row_value
     def _row_value(column):
         return _read_or(_DEFAULTS, column["type"], "value")
 
+    # inherits: hd=python/honest-test/honest-test.hd::_column_def -> feature=python/honest-test/features/honest-test.feature::_column_def retains nullability -> test=python/honest-test/conformance/probe_read_schema_probe_ordered.py::probe_read_schema_probe_ordered
+    # hd: _column_def
     def _column_def(name, column):
         null_clause = _choose(_read_or(column, "nullable", True), "", " NOT NULL")
         return f"{name} {column['type']}{null_clause}"
 
+    # inherits: hd=python/honest-test/honest-test.hd::_create_sql -> feature=python/honest-test/features/honest-test.feature::_create_sql includes the primary key -> test=python/honest-test/conformance/probe_read_schema_probe_ordered.py::probe_read_schema_probe_ordered
+    # hd: _create_sql
     def _create_sql(table_name, table):
         column_defs = [_column_def(name, column) for name, column in table["columns"].items()]
         pk = table["primary_key"]
@@ -179,19 +150,19 @@ def read_schema_probe(table_name, table, connect):
         return f"CREATE TABLE {table_name} ({', '.join(column_defs + pk_clause)})"
 
     outcomes = []
-    connection = connect()
-    connection.execute(_create_sql(table_name, table))
+    yield _create_sql(table_name, table)
     columns = list(table["columns"].items())
     names = [name for name, _ in columns]
     values = [_row_value(column) for _, column in columns]
     placeholders = ", ".join(["?"] * len(values))
 
-    try:
-        connection.execute(f"INSERT INTO {table_name} ({', '.join(names)}) VALUES ({placeholders})", values)
-        read = connection.execute(f"SELECT {', '.join(names)} FROM {table_name}").fetchall()
-        equal = len(read) == 1 and list(read[0]) == values
-    except Exception:
-        equal = False
+    inserted = yield (f"INSERT INTO {table_name} ({', '.join(names)}) VALUES ({placeholders})", values), lambda cursor: True
+    equal = False
+    match inserted:
+        case True:
+            equal = yield (f"SELECT {', '.join(names)} FROM {table_name}",), lambda rows: (
+                len(rows) == 1 and list(next(iter(rows))) == values
+            )
     outcome = _choose(equal, "round_trip_equal", "round_trip_mismatch")
     outcomes.append(outcome)
 
@@ -202,10 +173,7 @@ def read_schema_probe(table_name, table, connect):
         *(f"no_such_column_{index}" for index in range(len(declared_columns))),
     )
     undeclared_column = next(filter(lambda name: name not in declared_columns, candidates))
-    try:
-        column_rows = connection.execute(f"SELECT {undeclared_column} FROM {table_name}").fetchall()
-    except Exception:
-        column_rows = None
+    column_rows = yield (f"SELECT {undeclared_column} FROM {table_name}",), lambda rows: rows
     outcome = _choose(column_rows is None, "undeclared_column_rejected", "undeclared_column_accepted")
     outcomes.append(outcome)
 
@@ -221,23 +189,17 @@ def read_schema_probe(table_name, table, connect):
         remaining_names = [name for name, _ in present]
         remaining_values = [_row_value(column) for _, column in present]
         remaining_placeholders = ", ".join(["?"] * len(remaining_values))
-        try:
-            inserted = connection.execute(
-                f"INSERT INTO {table_name} ({', '.join(remaining_names)}) VALUES ({remaining_placeholders})",
-                remaining_values,
-            )
-        except Exception:
-            inserted = None
+        inserted = yield (
+            f"INSERT INTO {table_name} ({', '.join(remaining_names)}) VALUES ({remaining_placeholders})",
+            remaining_values,
+        ), lambda cursor: cursor
         outcome = _choose(inserted is None, "missing_required_field_rejected", "missing_required_field_accepted")
         outcomes.append(outcome)
 
-    try:
-        rows = list(connection.execute(f"SELECT * FROM {table_name} WHERE 1 = 0").fetchall())
-    except Exception:
-        rows = None
+    rows = yield (f"SELECT * FROM {table_name} WHERE 1 = 0",), list
     outcome = _choose(rows == [], "empty_rows", "empty_set_faulted")
     outcomes.append(outcome)
-    return outcomes
+    yield None, outcomes
 
 
 # inherits: hd=python/honest-test/honest-test.hd::run_persist_schema_check -> feature=specs/features/honest-test.feature::run_persist_schema_check collects ordered findings from fresh databases -> test=python/honest-test/conformance/probe_run_persist_schema_check.py::probe_run_persist_schema_check
@@ -247,7 +209,7 @@ def run_persist_schema_check(schema, connect):
     return [
         finding
         for table_name, table in schema.items()
-        for outcome in read_schema_probe(table_name, table, connect)
+        for outcome in _execute_schema(connect, _schema_steps(table_name, table))
         for finding in schema_probe_findings(table_name, outcome)
     ]
 

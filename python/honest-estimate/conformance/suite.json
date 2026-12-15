@@ -8,7 +8,7 @@
         "expected": {
           "ok": {
             "cosmic_cfp": 4,
-            "vfp": { "total": 2, "ifpug_countable": 0, "beyond_ifpug_internal": 2, "internal_share_ratio": 1.0, "under_declared": false },
+            "vfp": { "total": 2, "ifpug_countable": 0, "beyond_ifpug_internal": 2, "internal_share_ratio": 1.0, "under_declared": false, "ilf_eif_modelled": false },
             "bits_of_case_distinction": 3.0,
             "case_count": 6,
             "open_vocab_flags": [],
@@ -27,7 +27,7 @@
         "expected": {
           "ok": {
             "cosmic_cfp": 2,
-            "vfp": { "total": 1, "ifpug_countable": 0, "beyond_ifpug_internal": 1, "internal_share_ratio": 1.0, "under_declared": false },
+            "vfp": { "total": 1, "ifpug_countable": 0, "beyond_ifpug_internal": 1, "internal_share_ratio": 1.0, "under_declared": false, "ilf_eif_modelled": false },
             "bits_of_case_distinction": 1.0,
             "case_count": 2,
             "open_vocab_flags": [ { "process": "act", "param": "note", "type": "str" } ],
@@ -51,7 +51,7 @@
       "id": "vc-cost-calibrated",
       "value_case": {
         "function": "cost",
-        "expected": { "total": 80, "compute": 20, "oversight": 30, "tooling": 10, "cases": 20, "priced_at_date": "2026-07-27", "price_basis": "provider X", "work_class": "specified", "uncalibrated": false },
+        "expected": { "total": 80, "projected_band": { "low": 80, "high": 80 }, "compute": 20, "oversight": 30, "tooling": 10, "cases": 20, "priced_at_date": "2026-07-27", "price_basis": "provider X", "work_class": "specified", "uncalibrated": false },
         "args": [10, 4, "specified", { "rates": { "specified": { "compute_per_cfp": 2, "oversight_per_cfp": 3, "tooling_per_cfp": 1, "per_case": 5 } }, "price_date": "2026-07-27", "price_basis": "provider X" }]
       }
     },
@@ -59,7 +59,7 @@
       "id": "vc-cost-uncalibrated",
       "value_case": {
         "function": "cost",
-        "expected": { "total": null, "compute": null, "oversight": null, "tooling": null, "cases": null, "priced_at_date": null, "price_basis": "uncalibrated — verify", "work_class": "specified", "uncalibrated": true },
+        "expected": { "total": null, "projected_band": null, "compute": null, "oversight": null, "tooling": null, "cases": null, "priced_at_date": null, "price_basis": "uncalibrated — verify", "work_class": "specified", "uncalibrated": true },
         "args": [10, 4, "specified", null]
       }
     },
@@ -83,7 +83,7 @@
       "id": "vc-jones-calibrated",
       "value_case": {
         "function": "jones",
-        "expected": { "backfiring_ratio": 0.5, "cost_per_fp_vs_jones": 0.5, "defect_potential_vs_jones": 1.25, "schedule_vs_jones": 1.25, "uncalibrated": false },
+        "expected": { "backfiring_ratio": 0.5, "cost_per_fp_vs_jones": 0.5, "defect_potential_vs_jones": 1.25, "schedule_vs_jones": 1.25, "uncalibrated": false, "native": { "loc_per_fp": 50, "cost_per_fp": 1000, "defect_potential": 5, "schedule": 10 }, "benchmark": { "loc_per_fp": 100, "cost_per_fp": 2000, "defect_potential": 4, "schedule": 8 }, "benchmark_source": "unlabelled_caller_benchmark", "invalid_benchmarks": [] },
         "args": [
           { "loc_per_fp": 50, "cost_per_fp": 1000, "defect_potential": 5, "schedule": 10 },
           { "loc_per_fp": 100, "cost_per_fp": 2000, "defect_potential": 4, "schedule": 8 }
@@ -94,7 +94,7 @@
       "id": "vc-jones-uncalibrated",
       "value_case": {
         "function": "jones",
-        "expected": { "backfiring_ratio": null, "cost_per_fp_vs_jones": null, "defect_potential_vs_jones": null, "schedule_vs_jones": null, "uncalibrated": true },
+        "expected": { "backfiring_ratio": null, "cost_per_fp_vs_jones": null, "defect_potential_vs_jones": null, "schedule_vs_jones": null, "uncalibrated": true, "native": null, "benchmark": { "loc_per_fp": 100, "cost_per_fp": 2000, "defect_potential": 4, "schedule": 8 }, "benchmark_source": null, "invalid_benchmarks": [] },
         "args": [null, { "loc_per_fp": 100, "cost_per_fp": 2000, "defect_potential": 4, "schedule": 8 }]
       }
     }

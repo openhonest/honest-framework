@@ -1,7 +1,7 @@
 """The value-oracle engine (spec section 8.6): a sibling module's conformance runner
 enters evaluate_case to run one portable suite case and compare the function's output
 against the known-good value. resolve_call is pure (reads the map, runs nothing);
-run_resolved_call is the one boundary that runs the injected function under test;
+_execute_calls runs each prepared application at the boundary;
 compare_output is the pure verdict.
 """
 
@@ -15,6 +15,8 @@ _MISSING = object()
 _value_kind = lambda value: _choose(hasattr(value, "get") and "$ref" in value, "ref", _choose(hasattr(value, "get") and "$call" in value, "call", _choose(hasattr(value, "get"), "mapping", _choose(hasattr(value, "append"), "list", "scalar"))))
 
 
+# inherits: hd=python/honest-test/honest-test.hd::resolve_call -> feature=specs/features/honest-test.feature::resolve_call resolves one suite case into a runnable ResolvedCall -> test=python/honest-test/conformance/probe_resolve_call.py::probe_resolve_call
+# hd: resolve_call
 def resolve_call(case, function_map):
     """Resolve one suite case against the function map into a runnable ResolvedCall (section
     8.6): a literal is itself, a $ref is looked up to its callable, and a $call becomes a
@@ -23,6 +25,8 @@ def resolve_call(case, function_map):
     code: resolution only reads the map."""
     faults = []
 
+    # inherits: hd=python/honest-test/honest-test.hd::_lookup -> feature=python/honest-test/features/honest-test.feature::_lookup looks up a named function -> test=python/honest-test/conformance/probe_resolve_call.py::probe_resolve_call
+    # hd: _lookup
     def _lookup(name):
         found = _read_or(function_map, name, _MISSING)
         return _pick(
@@ -31,6 +35,8 @@ def resolve_call(case, function_map):
             lambda: found,
         )
 
+    # inherits: hd=python/honest-test/honest-test.hd::_record_fault -> feature=python/honest-test/features/honest-test.feature::_record_fault records the missing function name -> test=python/honest-test/conformance/probe_resolve_call.py::probe_resolve_call
+    # hd: _record_fault
     def _record_fault(name):
         trouble = {
             "problem": f"the value-oracle case named {name!r}, which the function map does not hold",
@@ -39,6 +45,8 @@ def resolve_call(case, function_map):
         faults.append(trouble)
         return trouble
 
+    # inherits: hd=python/honest-test/honest-test.hd::_resolve -> feature=python/honest-test/features/honest-test.feature::_resolve resolves nested references -> test=python/honest-test/conformance/probe_resolve_call.py::probe_resolve_call
+    # hd: _resolve
     def _resolve(value):
         handlers = {
             "scalar": lambda v: v,
@@ -49,6 +57,8 @@ def resolve_call(case, function_map):
         }
         return handlers[_value_kind(value)](value)
 
+    # inherits: hd=python/honest-test/honest-test.hd::_resolve_args -> feature=python/honest-test/features/honest-test.feature::_resolve_args preserves positional argument order -> test=python/honest-test/conformance/probe_resolve_call.py::probe_resolve_call
+    # hd: _resolve_args
     def _resolve_args():
         return _pick(
             "args" in case,
@@ -67,23 +77,56 @@ def resolve_call(case, function_map):
     )
 
 
+# inherits: hd=python/honest-test/honest-test.hd::run_resolved_call -> feature=specs/features/honest-test.feature::run_resolved_call runs one resolved call at the engine's boundary -> test=python/honest-test/conformance/probe_run_resolved_call.py::probe_run_resolved_call
+# hd: run_resolved_call
 def run_resolved_call(resolved):
     """Run one resolved value-oracle call at the engine's boundary (section 8.6): apply each
     $call application bottom-up, invoke the function under test by positional or keyword
     arguments, and drive an awaitable result to completion so an async function is
     checkable, returning the finished value."""
-    def _drive(result):
-        return _pick(asyncio.iscoroutine(result), lambda: asyncio.run(result), lambda: result)
-
-    def _apply(value):
-        is_call = hasattr(value, "get") and "$call" in value
-        return _pick(is_call, lambda: _drive(value["$call"](*[_apply(argument) for argument in value["args"]])), lambda: value)
-
-    args = [_apply(argument) for argument in resolved["args"]]
-    kwargs = {name: _apply(value) for name, value in resolved["kwargs"].items()}
-    return _drive(resolved["function"](*args, **kwargs))
+    return _execute_calls(_call_steps(resolved))
 
 
+# inherits: hd=python/honest-test/honest-test.hd::_apply -> feature=python/honest-test/features/honest-test.feature::_apply requests nested applications before their parents -> test=python/honest-test/conformance/probe_run_resolved_call.py::probe_run_resolved_call
+# hd: _apply
+def _apply(value):
+    match hasattr(value, "get") and "$call" in value:
+        case True:
+            arguments = []
+            for argument in value["args"]:
+                arguments.append((yield from _apply(argument)))
+            return (yield value["$call"], arguments, {})
+    return value
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_call_steps -> feature=python/honest-test/features/honest-test.feature::_call_steps prepares positional applications before keyword applications -> test=python/honest-test/conformance/probe_run_resolved_call.py::probe_run_resolved_call
+# hd: _call_steps
+def _call_steps(resolved):
+    args = []
+    kwargs = {}
+    for argument in resolved["args"]:
+        args.append((yield from _apply(argument)))
+    for name, value in resolved["kwargs"].items():
+        kwargs[name] = yield from _apply(value)
+    yield resolved["function"], args, kwargs
+    yield None
+
+
+# inherits: hd=python/honest-test/honest-test.hd::_execute_calls -> feature=python/honest-test/features/honest-test.feature::_execute_calls drives each requested coroutine to completion -> test=python/honest-test/conformance/probe_run_resolved_call.py::probe_run_resolved_call
+# hd: _execute_calls
+def _execute_calls(steps):
+    result = None
+    while (request := steps.send(result)) is not None:
+        function, args, kwargs = request
+        result = function(*args, **kwargs)
+        match asyncio.iscoroutine(result):
+            case True:
+                result = asyncio.run(result)
+    return result
+
+
+# inherits: hd=python/honest-test/honest-test.hd::compare_output -> feature=specs/features/honest-test.feature::compare_output judges one value-oracle output against the known-good value -> test=python/honest-test/conformance/probe_compare_output.py::probe_compare_output
+# hd: compare_output
 def compare_output(output, expected):
     """Judge one value-oracle output against the known-good value (section 8.6): ok carrying
     the output when it equals the expected value, err carrying an expected-vs-got fault when
@@ -95,6 +138,8 @@ def compare_output(output, expected):
     )
 
 
+# inherits: hd=python/honest-test/honest-test.hd::run_case -> feature=specs/features/honest-test.feature::run_case drives the value-oracle sequence for one case -> test=python/honest-test/conformance/probe_run_case.py::probe_run_case
+# hd: run_case
 def run_case(case, function_map):
     """Drive the value-oracle sequence for one case (section 8.6): resolve it, pass a
     resolution Fault outward and run nothing, otherwise run the resolved call at the
@@ -104,10 +149,12 @@ def run_case(case, function_map):
     return _pick(
         is_fault,
         lambda: resolved,
-        lambda: compare_output(run_resolved_call(resolved), resolved["expected"]),
+        lambda: compare_output(_execute_calls(_call_steps(resolved)), resolved["expected"]),
     )
 
 
+# inherits: hd=python/honest-test/honest-test.hd::evaluate_case -> feature=specs/features/honest-test.feature::evaluate_case opens the value-oracle door to run one portable suite case -> test=python/honest-test/conformance/probe_evaluate_case.py::probe_evaluate_case
+# hd: evaluate_case
 def evaluate_case(case, function_map):
     """The value-oracle door (section 8.6): hand the case and the function map to run_case
     and return what it returned — an ok Result, an err Result, or a honest-test Fault."""

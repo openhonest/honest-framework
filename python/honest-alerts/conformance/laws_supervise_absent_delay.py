@@ -1,5 +1,5 @@
 # scenario: supervise delivers immediately for an absent channel delay
-# inherits: hd=python/honest-alerts/honest-alerts.hd::supervise -> feature=specs/features/honest-alerts.feature::supervise delivers immediately for an absent channel delay
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::supervise -> feature=specs/features/honest-alerts.feature::supervise delivers immediately for an absent channel delay
 """A matching channel with an explicit absent delay is delivered immediately."""
 
 from honest_alerts import supervise

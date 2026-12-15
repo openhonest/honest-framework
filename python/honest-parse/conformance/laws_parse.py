@@ -414,7 +414,8 @@ def _law_fault_details_and_surface():
 
     bad = []
 
-    expected_all = ["first_error_node", "language_of", "line_col", "parse", "parse_root_node", "parse_source", "place_source", "walk"]
+    expected_all = ["first_error_node", "language_of", "line_col", "parse",
+                    "parse_root_node", "parse_source", "place_source", "walk", "node_text"]
     if honest_parse.__all__ != expected_all:
         bad.append(f"__all__ drifted from the declared surface: {honest_parse.__all__}")
 

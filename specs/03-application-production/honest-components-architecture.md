@@ -148,7 +148,7 @@ This is visible in rendered HTML:
 
 honest-observe sees two independent instrumentation events: one for `data-component="data-table"` and one for `data-component="button"`. Each component is observable independently, regardless of nesting.
 
-Behavioural enhancement is sovereign in the same way. An `h*-` attribute — a declaration handled by a lazy-loaded client module (framework spec, the `h*-` skill registry) — acts only on the element it sits on, within that element's component; it never reaches across a `data-component` boundary into a nested component. A module enhancing an organism does not enhance an atom composed inside it, and vice versa. Composition does not create confusion about ownership for behaviour any more than it does for CSS.
+Behavioural enhancement is sovereign in the same way. An `h*-` attribute — a declaration handled by a lazy-loaded client module (framework spec, the `h*-` skill registry) — acts only on the element it sits on, within that element's component; it never reaches across a `data-component` boundary into a nested component. A module enhancing an organism does not enhance an atom composed inside it, and vice versa. A scan handles the matching root and descendants whose nearest `data-component` ancestor is the same element as the scan root’s nearest `data-component` ancestor, including the root itself when finding its owner. A scan outside any component handles unowned descendants. Nested components, even with the same name, get their own scan.
 
 ### 2.4 The Client Behaviour Contract
 
@@ -306,18 +306,18 @@ When a molecule's template includes a button atom, the button's classes remain `
 
 **Atoms and molecules:** namespace is declared by convention, not enforced. The CSS file is a static asset. A well-named component author writes only namespaced classes. The convention is simple enough to follow without tooling.
 
-**Organisms:** namespace is enforced at mount time by the component runtime. The algorithm:
+**Organisms.** The component runtime enforces namespace ownership when it mounts the organism's stylesheet. Selector list separators are top-level, unescaped commas. Commas inside strings, attributes, functions, or escapes are part of the selector.
 
-```
-scan_css(css_text, block_name):
-    for each selector in css_text:
-        if selector starts with "." + block_name:
-            leave it alone                    ← already namespaced
-        if selector is a global element (html, body, :root, *, @media):
-            leave it alone                    ← intentionally global
-        else:
-            prepend "." + block_name + " "    ← scope to this organism
-```
+| Selector or rule | Scope result |
+| --- | --- |
+| Bare `html`, `body`, `:root`, or `*` | Global. |
+| Leading exact BEM block, element (`.<block>__name`), or modifier (`.<block>--name`) class | Unchanged when the selector cannot escape that owned element. |
+| Leading owned class followed by a sibling combinator that can escape the owned element | Scoped beneath the block with a descendant combinator. |
+| Other selectors | Scoped beneath the block with a descendant combinator. |
+| At-rule statement or prelude | Preserved. |
+| Style rule within a conditional group or layer | The same selector rules apply inside the group. |
+
+Escaped selector punctuation does not act as a separator or combinator. Custom property declarations and references remain intact (§6.3).
 
 The rewriting is automatic. An organism author who writes `.row` inside `data-table.css` gets `.data-table .row` after the scan. An atom author who writes `.button` inside their own `button.css` is never scanned by the organism — the atom's CSS file is separate and mounted globally before any organism mounts.
 
@@ -337,7 +337,7 @@ A component carries its own default styling, and every token it owns it reads wi
 
 ### 6.5 style.json: The CSS Token Contract
 
-Every organism ships a `style.json` file declaring every CSS custom property its CSS file references. It is the organism's public CSS API: every key is a supported customization point, nothing more and nothing less.
+Every organism ships a `style.json` file accounting for every CSS custom property its CSS references through `var()`. Its `tokens` are the public customization points it owns. Its `uses` lists shared Page dependencies.
 
 ```json
 {
@@ -348,13 +348,14 @@ Every organism ships a `style.json` file declaring every CSS custom property its
     "--data-table-header-bg":   "Header row background",
     "--data-table-row-hover":   "Row hover highlight",
     "--data-table-accent":      "Sort indicator and selection highlight"
-  }
+  },
+  "uses": ["--ht-space-md"]
 }
 ```
 
 `block` must match `data-component` on the organism's root element and the BEM block prefix used in its CSS file. All three are the same value.
 
-`tokens` maps every CSS custom property the organism uses to a human-readable description. Every property declared here must appear in the CSS file via `var(--...)`. Every property used in the CSS file must be declared here. No exceptions in either direction.
+`tokens` maps strictly block-owned names under `--<block>-` to human-readable descriptions. `uses` lists only names in the canonical honest-page §7 token set, without duplicates. An absent `uses` declares no shared dependencies. Every name in either field must appear in a CSS `var()` reference, including references inside fallbacks, and every such reference must appear in exactly one field. A foreign, misspelled or undeclared reference fails the contract. The startup merge includes only owned `tokens`, rejects duplicate ownership and allows several organisms to use the same Page name.
 
 `style.json` lists keys and descriptions, not values: it is the override contract, not where a token's default lives. The default is the component's own `var(--...)` fallback in its CSS (§6.4); `style.json` names each token so the host knows what it may override and the gate can check the bijection. The component declares only what it needs.
 
@@ -373,16 +374,7 @@ Atoms and molecules have no `style.json`. Their CSS uses tokens from the applica
 
 At the organism boundary, every input arriving from an HTTP request must pass through `classify()` before the organism renders. The organism receives a typed manifest. Atoms and molecules receive only what the organism passes down to them as parameters. No raw string from an HTTP request may reach an atom or molecule.
 
-```python
-# Python example — same logic in all target languages
-manifest = classify(
-    tokens = [*path_params.values(), *query_params.values()],
-    vocab  = table_vocab,
-    bind   = table_binding,
-)
-# manifest: {"page": "2", "sort": "name", "order": "asc", "filter": "active"}
-# The organism template receives manifest, not raw query strings.
-```
+The organism's intake classifies the declared request values with the organism vocabulary and binding, including path and query parameters and domx state when present. Page intake owns the `_state` transport and the merge precedence (honest-page §10.3). The template receives the classified slots, such as page, sort, order, and filter, through the manifest contract.
 
 Atoms and molecules never call `classify()`. They receive only typed values passed down from the organism that composes them.
 

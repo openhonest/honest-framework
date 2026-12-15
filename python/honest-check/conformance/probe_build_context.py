@@ -6,17 +6,14 @@ build_context is the one pure builder of the per-file CheckContext (section 3.4)
 Given real source bytes, a path and the project's declared rule_config, it parses
 the source under the grammar honest-parse selects from the path, resolves the
 import aliases by calling resolve_aliases, walks the syntax-tree nodes into the
-node list, reads the declared function-to-role map, merges honest-check's one
-configurable rule's documented value (HC-OR003 min_run = 3) over the project's
+node list, reads the declared function-to-role map, preserves the project's
 declared rule_config, and returns one CheckContext record carrying the parsed
 root, the node list, the alias map, the role map, the source bytes, the path and
 the resolved per-rule settings.
 
 Each case feeds concrete bytes + path + rule_config and pins the fields the
 scenario fixes. The returned source and path are those handed in verbatim. The
-resolved rule_config always carries {"HC-OR003": {"min_run": N}}: N = 3 when the
-project declared nothing (the documented value merged in), the project's override
-otherwise. The alias map is the resolve_aliases result — {"v": "vocabulary"} for a
+rule_config equals the explicit settings supplied by the caller. The alias map is the resolve_aliases result — {"v": "vocabulary"} for a
 direct framework import, the empty map when nothing framework is imported (the
 explicit absence case). The root is a clean Python module over the supplied
 source, and the node list is the full honest-parse walk from that root.
@@ -28,18 +25,18 @@ import honest_parse
 
 # Each case: the bytes, path and project-declared rule_config handed to
 # build_context, and the context fields the scenario fixes. expect_aliases pins
-# the resolve_aliases result; expect_rule_config pins the documented-value merge.
+# the resolve_aliases result; expect_rule_config pins the explicit settings.
 _CASES = [
     {
         "source": b"from honest_type import vocabulary as v\n",
         "path": "mod.py",
         "rule_config": {},
-        "expect_rule_config": {"HC-OR003": {"min_run": 3}},
+        "expect_rule_config": {},
         "expect_aliases": {"v": "vocabulary"},
     },
     {
         # No framework import: resolve_aliases answers the empty map (the explicit
-        # absence case). A project override of min_run survives the merge unchanged.
+        # absence case). An explicit min_run survives context assembly unchanged.
         "source": b"x = 1\n",
         "path": "other.py",
         "rule_config": {"HC-OR003": {"min_run": 5}},

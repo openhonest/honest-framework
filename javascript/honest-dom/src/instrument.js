@@ -9,7 +9,7 @@
 // and wiring the observer's old-values for dom.changed and the bootloader's classify events, is the
 // real-browser binding verified by the browser conformance suite (§8.2), not this mock-level gate.
 import { emitBrowserEvent, browserRequest, browserResponse, domChanged, readRequestId } from "./browser.js";
-import { collect } from "./collect.js";
+import { observe } from "./observe.js";
 import { apply } from "./apply.js";
 
 export const REQUEST_ID_ATTR = "data-request-id";
@@ -105,8 +105,7 @@ export function registerInstrumentation(htmx, deps) {
   });
 }
 
-// The manifest keys whose value changed against a previous snapshot, with their new values. Pure: a deep
-// compare through canonical JSON, so a key absent from the previous snapshot reads as changed.
+// Compatibility helper for callers comparing snapshots they already own.
 export function stateDiff(previous, current) {
   const changedKeys = [];
   const to = {};
@@ -119,23 +118,13 @@ export function stateDiff(previous, current) {
   return { changed_keys: changedKeys, to };
 }
 
-// Instrument manifest state changes (§5.3, §5.5): on every change the injected observer detects, beacon
-// hf.dom.changed with the changed slots and their new values, and cache the current state to localStorage
-// so a reload can restore it. The previous snapshot for the diff is that same cache — written from the
-// DOM on every change and read only here and on restore, never a live second source. Returns the
-// observer's unsubscribe.
+// The observation source identifies affected slots. The reload cache is write-only on this path.
 export function instrumentChanges(manifest, deps) {
-  return deps.bus.onMutation(() =>
-    deps.bus.schedule(() => {
-      const current = collect(manifest, deps.query);
-      const cached = deps.getItem(STATE_KEY);
-      const { changed_keys, to } = stateDiff(cached === null ? {} : cached.state, current);
-      for (const keys of [changed_keys].filter((names) => names.length > 0)) {
-        emitBrowserEvent(domChanged(keys, to, deps.requestId()), deps);
-        deps.setItem(STATE_KEY, { state: current, timestamp: deps.now() });
-      }
-    }),
-  );
+  return observe(manifest, (current, changedKeys) => {
+    const to = Object.fromEntries(changedKeys.map((key) => [key, current[key]]));
+    emitBrowserEvent(domChanged(changedKeys, to, deps.requestId()), deps);
+    deps.setItem(STATE_KEY, { state: current, timestamp: deps.now() });
+  }, deps.bus, deps.query);
 }
 
 // Restore manifest state from the reload-recovery cache (§5.5): a reload discards the DOM state, so apply

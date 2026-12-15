@@ -134,6 +134,15 @@ def run_probes():
 
 
 if __name__ == "__main__":
+    from p004_owner_progress import probe_p004_owner_progress
+
+    # Check bounded traversal before a conventional fixture can enter the same walk.
+    progress_failures = probe_p004_owner_progress()
+    if progress_failures:
+        for failure in progress_failures:
+            print(f"FAIL owner progress: {failure}")
+        raise SystemExit(1)
+    print("owner progress: passed")
     default = str(Path(__file__).parent / "suite.json")
     suite_status = run_suite(sys.argv[1] if len(sys.argv) > 1 else default)
     probe_status = run_probes()

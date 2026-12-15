@@ -100,7 +100,7 @@ Pin versions in production. CDN URLs in the reference implementation are for dev
 
 domx is activated by placing `hx-ext="domx"` on `<body>`. This tells the HTMX extension mechanism to invoke domx's `configRequest` handler before every outgoing HTMX request.
 
-The `dx-manifest` attribute on `<body>` declares the name of the application manifest variable. domx resolves this name from the global scope, calls `collect(manifest)`, and merges the resulting state into every HTMX request body as `_state`.
+The `dx-manifest` attribute on `<body>` declares the name of the application manifest variable. The Page bundle serves `/static/domx.js` and registers the honest-DOM HTMX extension. domx resolves the named manifest from the browser global object, calls `collect(manifest)`, and adds the resulting state as the HTMX `_state` parameter. HTMX sends that parameter in the query string for GET and in the form body for POST.
 
 ```html
 <body hx-ext="domx" dx-manifest="appManifest">
@@ -169,7 +169,7 @@ When no valid session exists, `/api/alerts/stream` returns HTTP 204 No Content. 
 
 ### 4.5 Registering a Custom Source
 
-The three notification surfaces are honest-alerts targets by default (§2.3), but the page does not reserve the SSE stream for honest-alerts alone. A module registers its own source against one declared surface through a hook honest-page exposes. The module names a surface, the event type it emits, and the source. honest-page resolves the surface against the surface registry (§2.1) and registers the source on the stream.
+The three notification surfaces are honest-alerts targets by default (§2.3), but the page does not reserve the SSE stream for honest-alerts alone. A module registers its own source against one declared surface through a hook honest-page exposes. The module names a surface, the event type it emits, and the source. honest-page resolves the surface against the surface registry (§2.1) and registers the source on the stream. An undeclared surface is rejected before registration. Each registration retains the exact surface ID as well as its markup slot, event type and source. The reference Page factory mounts the endpoint and passes the request and a snapshot of registrations to the supplied Alerts stream door. That door authenticates the session and owns SSE delivery, including keep-alives. With no stream door configured, the endpoint answers 204 and invokes no sources.
 
 The hook is a door, and the module that uses it declares the dependency, not honest-page. honest-page lists no custom module. A registering module names honest-page and the hook door in its own declaration, so the page contract stays fixed as modules are added. The surface registry carries the other half: each surface names the slot a registered source's markup lands in.
 
@@ -191,7 +191,7 @@ const appManifest = {
 }
 ```
 
-An empty manifest is valid and required: `const appManifest = {}`. A missing manifest is an error — domx cannot resolve the variable declared in `dx-manifest`.
+An empty manifest is valid and required: `const appManifest = {}`. The reference base template publishes that binding as `globalThis.appManifest` after the manifest block. Publish named subtree overrides on the same global object. A missing manifest is an error — domx cannot resolve the variable declared in `dx-manifest`.
 
 ### 5.2 Manifest Scope
 
@@ -227,7 +227,7 @@ honest-page defines a minimum token set that every conformant implementation mus
 
 ### 7.1 Required Token Namespaces
 
-All honest-page tokens use the `--ht-` prefix. Tokens are organized by category.
+The [Page token manifest](../../python/honest-page/src/honest_page/static/tokens.json) is the canonical, closed set of shared `--ht-*` names. Components validates its `uses` entries against that set. The shipped `theme.css` declares each listed name once on `:root` and provides its value. The categories below describe the published names.
 
 **Color:**
 ```
@@ -306,31 +306,9 @@ honest-page supports three theme modes, controlled by the `data-theme` attribute
 | `"light"` | Forces light mode regardless of OS preference |
 | `"dark"` | Forces dark mode regardless of OS preference |
 
-Theme switching requires two CSS rules and eight bytes of JavaScript:
+The root selectors for light and dark declare their respective CSS color schemes. Selecting auto removes `data-theme`. Rendering resolves the tokens through CSS in every mode.
 
-```css
-[data-theme="dark"]  { color-scheme: dark; }
-[data-theme="light"] { color-scheme: light; }
-```
-
-```javascript
-// Set theme
-document.documentElement.setAttribute('data-theme', 'dark')
-
-// Clear theme (return to auto)
-document.documentElement.removeAttribute('data-theme')
-```
-
-User theme preference is stored in `localStorage` under the key `honest-theme` and restored on page load. This is the only use of `localStorage` in the base page layer. Restoring preference must happen before first render to avoid a flash of incorrect theme.
-
-```javascript
-const saved = localStorage.getItem('honest-theme')
-if (saved && saved !== 'auto') {
-    document.documentElement.setAttribute('data-theme', saved)
-}
-```
-
-This snippet must run in `<head>`, before the `<body>` renders.
+The host's preference boundary retains the user's selection in local storage under `honest-theme`. It restores a saved explicit light or dark preference before first paint. An absent or auto preference leaves `data-theme` absent. Preference restoration is the host's sole base-page use of local storage. The base stylesheet and templates do not ship JavaScript to select or resolve a color scheme.
 
 ### 7.4 Page Layout
 
@@ -388,71 +366,35 @@ The route map is data, not behaviour: each entry pairs exactly one method and pa
 
 ### 10.1 Template Registration
 
-The template directory must be registered with the Jinja2 environment at application startup. The recommended pattern uses FastAPI's `Jinja2Templates`:
-
-```python
-from fastapi.templating import Jinja2Templates
-from pathlib import Path
-
-templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
-```
+The host registers its template directory with the template renderer at startup. A full-page response uses that registered environment and the base template contract.
 
 ### 10.2 Route Handler Contract
 
-The honest-py realization of the route map (§9) is a declared mapping from `(method, path)` to chain:
+The route map pairs method and path with exactly one resolvable chain. For example, an orders POST can name the create-order chain and an items GET can name the fetch-items chain. The same declaration drives runtime registration and honest-check route resolution.
 
-```python
-ROUTES = {
-    ("POST", "/api/orders"): create_order_chain,
-    ("GET",  "/api/items"):  fetch_items_chain,
-}
-```
-
-honest-py registers a handler for each entry — intake classifies the request (§10.3) and the named chain receives the manifest — and honest-check reads the same `ROUTES` declaration to map each path to its chain. Route handlers that return full pages pass the standard context variables:
-
-```python
-@app.get("/", response_class=HTMLResponse)
-async def index(request: Request):
-    return templates.TemplateResponse("page.html", {
-        "request":    request,
-        "app_name":   "My App",
-        "page_title": "Home",
-    })
-```
-
-Route handlers that return HTMX fragments do not use honest-page templates. They return minimal HTML fragments that HTMX swaps into `honest-main` or any other target. Fragment templates do not extend base.html.
+A full-page response renders a page template with the request, application name, and page title. An HTMX fragment response returns only the HTML intended for the swap target, such as `honest-main`. Fragment templates do not extend `base.html`.
 
 ### 10.3 Intake Middleware and _state
 
-The honest-py intake middleware classifies both route parameters and the `_state` body parameter submitted by domx. The merged manifest is available as `request.state.manifest`.
+Intake is installed ahead of every route and supplies the classified manifest to the request handler. The honest-py adapter exposes it as `request.state.manifest`.
 
-The intake middleware must be registered before any route handlers:
+| Input | Precedence |
+| --- | --- |
+| Route path parameters | Lowest |
+| Query parameters other than the consumed transport field | Middle |
+| JSON-encoded domx manifest in `_state` | Highest |
 
-```python
-@app.middleware("http")
-async def intake(request: Request, call_next):
-    tokens = extract_tokens(request)      # route params + query params + _state
-    manifest = classify(tokens, vocab, binding)
-    request.state.manifest = manifest
-    return await call_next(request)
-```
-
-`extract_tokens()` must handle three token sources and merge them without collision:
-1. Path parameters: `/items/{id}` where `{id}` is a token
-2. Query parameters: `?page=2&filter=active`
-3. `_state`: the JSON-encoded manifest submitted by domx
-
-Token priority on collision: `_state` wins over query parameters; query parameters win over path parameters. This ordering reflects the specificity of user intent: explicit state the user established in the DOM is more specific than URL-level parameters.
+GET takes `_state` from the query, and POST takes it from the form body. Intake consumes the transport field before merging the remaining query parameters. The explicit user state in the DOM therefore wins each collision with a URL-level parameter.
 
 ### 10.4 The Application Factory
 
 The pieces in §10.1 through §10.3 assemble into one running application. honest-py assembles them in a single factory, so the application is built from declared data in one place rather than wired piece by piece down a file. This factory is the composition root: the one point that knows every module an application mounts.
 
-The factory does five things in order. It creates the application object. It mounts the static directory, so the token stylesheet and the client scripts load. It registers the template environment (§10.1). It installs the intake middleware (§10.3) ahead of every route, so each route reads `request.state.manifest` already resolved. It registers one handler per route-map entry (§10.2): honest-page's own routes, and the routes every mounted module declares, the honest-alerts SSE stream and reply routes among them.
+The composition root supplies the application, mounted static assets, registered templates, intake, and handlers. Static assets include the token stylesheet and client scripts. Intake precedes every handler. Every route-map entry has a handler, including declared module routes and the honest-alerts SSE stream and replies.
 
 The factory returns the application object and constructs nothing at import beyond the declarations a tool reads without running it. The route map and the surface list stay module-level data, so honest-check resolves a path to its chain and a surface to its slot by parsing, never by calling the factory.
 
-The honest-py realization uses FastAPI. `create_app()` returns a `FastAPI` instance, and a host serves that instance with any ASGI server, uvicorn by default. FastAPI is the Python spoke's driver for the HTTP boundary, named here in the integration section and never in the language-agnostic contract: another spoke's factory returns that language's application object and runs on that language's server (framework spec, per-language table).
+The honest-py factory publishes `create_app()`; each spoke returns its host's application value and serves it through that spoke's HTTP boundary.
 
 ---
 
@@ -480,7 +422,7 @@ A conformant implementation passes these checks:
 - HTMX script tag precedes SSE extension script tag
 - SSE extension script tag precedes domx script tag
 - `appManifest` declaration follows domx script tag
-- Theme preference restoration script is in `<head>`, before `<body>`
+- The host restores an explicit theme preference before first paint
 
 **SSE:**
 - Each notification surface carries `sse-connect="/api/alerts/stream"`
@@ -512,6 +454,6 @@ honest-page ships the application factory (§10.4), the base templates (§8), th
 
 ### 12.2 Scaffolding a Project
 
-The framework's scaffolding command (framework spec, "the same scaffolding commands") generates a new project: a module directory, a route map with one example route, a child template that extends base.html, and an entry that calls the factory. The generated project runs under any ASGI server with no further wiring, the way `rails new` or `django-admin startproject` yields a project that runs on first command.
+The framework's scaffolding command (framework spec, "the same scaffolding commands") generates a new project: a module directory, a route map with one example route, a child template that extends base.html, and an entry that calls the factory. The generated project runs through its host HTTP boundary without further wiring.
 
 The generated code is ordinary target-language code. It carries no `.hd` and no conformance obligation: the `.hd` layer builds the framework and is never imposed on an application that adopts it.

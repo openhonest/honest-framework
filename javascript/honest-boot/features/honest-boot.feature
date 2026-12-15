@@ -74,3 +74,13 @@ Feature: honest-boot — the client bootloader's pure scan/read core
     Given a root and the injected observer subscription
     When boot starts and the shared observer later reports a change
     Then it activates once on the root and re-activates on each changed subtree
+
+  Scenario: enqueue orders the initial scan and observer rescans
+    Given a subtree event arrives while the initial scan is loading a shared module
+    When both activations finish
+    Then the shared module was imported once and initialized against each root in order
+
+  Scenario: run preserves the last loaded set across a rejected activation
+    Given a loaded module and an observer event needing another module whose import fails
+    When a later observer event retries the import
+    Then the original rejection is visible and the successful retry keeps both loaded names

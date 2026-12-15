@@ -80,6 +80,13 @@
     {"id": "detect-email", "function": "detect", "args": ["user@example.com"], "expected": {"type": "email", "confidence": 100}},
     {"id": "detect-url", "function": "detect", "args": ["https://www.site.org/path"], "expected": {"type": "url", "confidence": 100}},
     {"id": "detect-number", "function": "detect", "args": ["1,234"], "expected": {"type": "number", "confidence": 85}},
-    {"id": "detect-multi", "function": "detect", "args": ["50"], "expected": {"type": "number", "confidence": 50}}
+    {"id": "detect-multi", "function": "detect", "args": ["50"], "expected": {"type": "number", "confidence": 50}},
+    {"id": "convert-malformed-cents", "function": "convert", "args": ["n/a", "cents"], "expected": "n/a"},
+    {"id": "convert-malformed-date", "function": "convert", "args": ["not-a-date", "iso"], "expected": "not-a-date"},
+    {"id": "fmt-currency-malformed-code", "function": "format", "args": ["currency", "12.5",{"currency": "US"}], "expected": "12.5"},
+    {"id": "fmt-percent-malformed-precision", "function": "format", "args": ["percent", "0.25",{"decimals": -1}], "expected": "0.25"},
+    {"id": "fmt-time-impossible-clock", "function": "format", "args": ["time", "24:99"], "expected": "24:99"},
+    {"id": "fmt-smart-labelled-currency", "function": "format", "args": ["smart", "50 euros"], "expected": "€50.00"},
+    {"id": "fmt-smart-grouped-number", "function": "format", "args": ["smart", "1,234.567"], "expected": "1,234.57"}
   ]
 }

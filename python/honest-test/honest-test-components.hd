@@ -1,0 +1,28 @@
+# Ownership: this declaration owns python/honest-test/src/honest_test/component_checks.py.
+module honest-test-components
+
+  layer tooling
+  note "Pure component isolation verdicts and schema constraint examples."
+
+  type Finding = foreign "honest-test.Finding"
+  type Component = foreign "honest-test.Component"
+  type Schema = foreign "honest-test.Schema"
+
+  type CheckCase = {
+    conforming_row: dict<str, any>
+    violating_row: dict<str, any>
+  } note "one CHECK-constraint contract case enumerate_check_constraints derives from a declared schema (section 6.2), honest-persist's CHECK-expression vocabulary being closed and finite. conforming_row is a full row for the table that satisfies the constraint and the real database must accept; violating_row is a full row that breaks the constraint and the real database must reject. Both rows are derived from the closed constraint vocabulary, never supplied by hand. The rows are dict<str, any> because a table row is genuinely heterogeneous across columns, the same open map honest-type uses for a manifest's slots."
+
+  fn enumerate_check_constraints : (schema: Schema) -> list<CheckCase> invokes _table_cases note "enumerates the CHECK-constraint contract cases for a schema (section 6.2), honest-persist's CHECK-expression vocabulary being closed and finite. schema is the declared schema. For each CHECK declared on a table it produces one CheckCase carrying a conforming row the real database must accept and a violating row it must reject, both derived from the closed constraint vocabulary. It returns the list of cases for the contract runner to drive against the real database. It reads no world and returns pure data; the running against the database is test_persist_schema_contract's injected connect, not here."
+  fn test_css_isolation : (component_a: Component, component_b: Component) -> list<Finding> invokes extract_css_classes note "checks that two components share no CSS class name (section 7.1): it extracts each component's CSS classes from its template and returns a css_namespace_collision failure naming the shared classes when the two sets intersect, because each component must namespace under its own BEM block. component_a and component_b are the two components compared. It returns the failure when they collide, empty when their class namespaces are disjoint. It reads no world and returns pure data."
+  fn test_route_isolation : (components: list<Component>) -> list<Finding> note "checks that no two components define the same route path (section 7.2): it accumulates every component's route paths and returns a route_collision failure naming both components when a path is defined twice. components is the full set of components, each carrying its routes. It returns one failure per collided path, empty when every route path is unique. It reads no world and returns pure data."
+  fn extract_css_classes : (template: str) -> set<str> note "pulls the CSS class names out of a component's template (section 7.1). template is the component's rendered HTML. It returns the set of class names the template references, for test_css_isolation to intersect against another component's. It reads no world and returns pure data."
+  entry "export honest_test" -> enumerate_check_constraints
+  entry "export honest_test" -> test_css_isolation
+  entry "export honest_test" -> test_route_isolation
+
+  fn _check_values : (expression: str) -> any note "The conforming value satisfies it and the violating value fails it."
+
+  fn _base_row : (columns: any) -> any note "Each column receives its type example."
+
+  fn _table_cases : (table: any) -> list<CheckCase> invokes _base_row, _check_values note "One pair of full rows exercises the constraint."

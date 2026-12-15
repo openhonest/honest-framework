@@ -180,7 +180,7 @@ binding = {
 }
 ```
 
-**Override rule:** if a token's base type is captured by a composed type whose requirements are met, the composed type's binding wins. The base type's binding is suppressed for that token.
+**Capture rule.** A bound composition whose requirements are satisfied claims every ticket of its captured type. The ordinary base binding is suppressed for each claimed ticket. The composed destination still participates in the common collision rule (§6).
 
 **No-ambiguity rule:** a token can be captured by at most one composed type. If two composed types would both capture the same token (i.e., their requirements are both satisfied), that is a vocabulary design error — caught at construction time when possible, by honest-test otherwise.
 
@@ -230,9 +230,9 @@ binding = {
 }
 ```
 
-A **required** binding means: if no token in the input matches this type, that is a rejection (`missing_required`). The manifest will have an entry in `_rejections`.
+An absent required base type produces `missing_required` when its slot is unfilled and no firing Maybe capture claims its absence (§6). A present token rejected for collision is still present for this check.
 
-A **maybe** binding means: if no token matches this type, the slot is present in the manifest with value `Nothing`. No rejection. The manifest shape is fully predictable from the binding table.
+A **Maybe** binding supplies `Nothing` only if its slot has no concrete writer. A concrete value from another binding satisfies the slot. A collision leaves the slot absent and reports each competing token in `_rejections`.
 
 ### 5.4 Maybe and Composed Types
 
@@ -250,7 +250,7 @@ binding = {
 }
 ```
 
-When `format_name` is `"currency"` but no `integer` is present: `decimals: Nothing`. When `format_name` is `"currency"` and `integer` is `"2"`: `decimals: "2"`. When `format_name` is not `"currency"`: the composed type doesn't match at all.
+With a `format_name` ticket of value `"currency"` and no integer ticket, the capture proposes `Nothing` for `decimals`. With one integer ticket of value `"2"`, it proposes that concrete value. With no matching currency ticket, the composition is ineligible. The destination still follows the common collision and vacancy rules (§6).
 
 ### 5.5 Staying fully listable, with Maybe
 
@@ -274,178 +274,50 @@ Each implementation maps to its language's idiomatic nullable/optional represent
 
 ---
 
-## 6. The classify() Algorithm
+## 6. The classify() Contract
 
 ### Overview
 
 `classify()` takes a list of raw string tokens and produces a manifest: a flat dict mapping slot names to classified values. It uses a **two-pass** algorithm to guarantee order-independence.
 
 ```
-classify(tokens, vocabulary, binding) → manifest
+classify(tokens, vocabulary, binding) → Manifest | Fault
 ```
 
-**Binding is optional.** If omitted, the framework generates an automatic 1:1 binding — every type name becomes its own slot name. The programmer only provides a binding table when they want to rename types to something more meaningful in their application context.
-
-```
-classify(tokens, vocabulary)            // auto binding: type names = slot names
-classify(tokens, vocabulary, binding)   // explicit binding: programmer-defined slot names
-```
-
-Note: no `context_binding` parameter. Composed types are part of the vocabulary. The binding table is unified.
+An omitted binding uses `auto_binding(vocabulary)`. Each base and composed type name maps to the same slot name, with every base type required. Optionality is explicit for bindings and captures. An explicit binding table supplies application slot names. Base and composed types share that table.
 
 ### Why Two Passes
 
-The framework guarantees **order-independence**: the same tokens in any order produce the same manifest. Composed types depend on knowing which base types are present in the *entire* input, not just what has been seen so far. A single-pass approach would make composition dependent on token order. Two passes eliminate this.
+The same input tickets, in any order, yield the same slot values, vacancies, and collision rejections. Composition depends on the complete input. The first-stopping Fault and the order of ordinary scan rejections still follow the token scan.
 
 ### Pass 1: Base Classification
 
-For each token in the input, scan the vocabulary's base types and produce a ticket.
+Pass 1 produces tickets and rejections without binding any slots. Base recognizers are considered in vocabulary order. A Set matches by membership, and a predicate matches by its Boolean answer.
 
-```
-FUNCTION classify_token(token, vocabulary):
-    matched_type ← null
+| Token scan observation | Outcome |
+| --- | --- |
+| Predicate matches a reserved token | `reserved_word` rejection. |
+| Recognizer raises an exception | `predicate_error` Fault. |
+| Recognition returns a Fault, including `unknown_recognizer_kind` | That Fault unchanged. |
+| Second recognizer matches after an earlier match | `vocabulary_overlap` Fault with both type names in match order. |
+| Scan completes with one match | Ticket carrying the matched type and the original token. |
+| Scan completes with no match | `unrecognized` rejection. |
 
-    FOR EACH (type_name, recognizer) IN vocabulary.base_types:
-        IF recognizer is a Set:
-            match ← token ∈ recognizer
-        ELSE (recognizer is a predicate):
-            match ← recognizer(token)
-            IF match AND token ∈ RESERVED_WORDS:
-                RETURN rejection(token, "reserved_word")
-
-        IF match:
-            IF matched_type ≠ null:
-                ERROR "Vocabulary overlap: token matches both
-                       matched_type and type_name"
-                       (should not happen if vocabulary was validated)
-            matched_type ← type_name
-
-    IF matched_type = null:
-        RETURN rejection(token, "unrecognized")
-
-    RETURN ticket(type=matched_type, value=token)
-```
-
-Pass 1 produces a list of tickets and rejections. No binding happens yet.
-
-The token scan carries its first matched type until it finishes or stops with a rejection or Fault. A predicate hit on a reserved token stops with a rejection. Otherwise a second hit stops with an overlap Fault that preserves both names in match order. A recognizer exception stops with a predicate Fault. A stopped scan does not call later recognizers. A completed scan with a match returns one ticket. A completed scan without a match returns an unrecognized rejection.
-
-The input scan appends tickets and rejections in arrival order. A null or empty token is a rejection, while another nonstring token stops with a Fault carrying its runtime type and original value. A Fault stops the scan without processing later tokens. For a composed requirement, the ticket index may be zero. The indexed ticket's value must equal the required value.
+A rejection or Fault that stops a token scan prevents any later recognizer from running for that token. The input scan keeps tickets and ordinary rejections in arrival order. Null and empty tokens yield rejections. Another nonstring token yields a Fault carrying its runtime type and original value. A Fault ends the input scan before any later token is processed.
 
 ### Pass 2: Composition and Binding Resolution
 
-With all tickets classified, resolve composed types, then bind all slots.
+Pass 2 uses the complete set of tickets and the unified binding table. A composition is eligible when it has a binding and each requirement has at least one ticket with the exact required type and value. Every matching ticket is considered, including repeated instances of the same type. An eligible composition with a present capture proposes every captured ticket as a concrete writer and excludes those tickets from base binding. An eligible composition with an explicitly Maybe capture and no captured ticket proposes a vacancy and claims the absent captured base type. An absent required capture does neither.
 
-```
-FUNCTION resolve_bindings(tickets, vocabulary, binding):
-    manifest ← {}
-    rejections ← []
-    captured ← {}    // tracks which tickets are captured by composed types
+The remaining tickets propose their base values for their declared destination slots. A ticket with no binding produces `unbound_type`. Concrete writers from base and composed bindings share one group per destination.
 
-    // Collect all classified tickets (for composition lookup)
-    ticket_by_type ← GROUP tickets BY type (excluding rejections)
+| Concrete writers to a destination | Outcome |
+| --- | --- |
+| None | An explicit Maybe slot or eligible empty Maybe capture yields `Nothing`. Other slots are unfilled. |
+| Exactly one | The destination carries that writer's original value. |
+| More than one | The destination stays absent, including for Maybe. Every writer receives a `duplicate_slot` rejection with the destination in `detail`, including repeated equal tokens. There is no winner by token order or by binding kind. |
 
-    // --- Phase 2a: Resolve composed types ---
-    FOR EACH comp IN vocabulary.composed_types:
-
-        // Check if all requirements are met
-        requirements_met ← true
-        FOR EACH (req_type, req_value) IN comp.requires:
-            IF req_type NOT IN ticket_by_type:
-                requirements_met ← false
-                BREAK
-            IF ticket_by_type[req_type].value ≠ req_value:
-                requirements_met ← false
-                BREAK
-
-        IF NOT requirements_met:
-            // If captures is maybe, slot gets Nothing
-            IF comp.captures is maybe:
-                // Only emit Nothing if requirements COULD match
-                // (i.e., if the capture is missing, not the requires)
-                SKIP — see detailed rule below
-            CONTINUE
-
-        // Check if captured type is present
-        capture_type ← comp.captures.type   // unwrap maybe if present
-        IF capture_type IN ticket_by_type:
-            captured_ticket ← ticket_by_type[capture_type]
-            captured[captured_ticket] ← comp.name
-            // Bind composed type's slot
-            slot ← binding[comp.name]
-            manifest[slot] ← captured_ticket.value
-        ELSE IF comp.captures is maybe:
-            slot ← binding[comp.name]
-            manifest[slot] ← Nothing
-        ELSE:
-            // Required capture not present — no match
-            CONTINUE
-
-    // --- Phase 2b: Bind remaining tickets (not captured) ---
-    FOR EACH item IN tickets:
-        IF item is a rejection:
-            APPEND item TO rejections
-            CONTINUE
-
-        IF item IN captured:
-            CONTINUE    // already bound by composed type
-
-        IF item.type IN binding:
-            slot_or_maybe ← binding[item.type]
-            slot ← unwrap_maybe(slot_or_maybe)
-
-            IF slot ∈ manifest:
-                APPEND rejection(item.value, "duplicate_slot", slot) TO rejections
-                CONTINUE
-
-            manifest[slot] ← item.value
-        ELSE:
-            APPEND rejection(item.value, "unbound_type", item.type) TO rejections
-
-    // --- Phase 2c: Fill in Nothing for unmatched maybe bindings ---
-    FOR EACH (type_name, slot_or_maybe) IN binding:
-        IF slot_or_maybe is maybe:
-            slot ← unwrap_maybe(slot_or_maybe)
-            IF slot NOT IN manifest:
-                manifest[slot] ← Nothing
-
-    // --- Phase 2d: Check required bindings ---
-    FOR EACH (type_name, slot_or_maybe) IN binding:
-        IF slot_or_maybe is NOT maybe:
-            slot ← slot_or_maybe
-            IF slot NOT IN manifest AND type_name NOT IN vocabulary.composed_types:
-                APPEND rejection(null, "missing_required", type_name) TO rejections
-
-    manifest["_rejections"] ← rejections IF rejections is not empty ELSE absent
-    RETURN manifest
-```
-
-### Full Algorithm
-
-```
-FUNCTION classify(tokens, vocabulary, binding=null):
-    // If no binding provided, generate automatic 1:1 binding
-    IF binding = null:
-        binding ← auto_binding(vocabulary)
-
-    // Pass 1: Classify each token against base types
-    tickets ← []
-    FOR EACH token IN tokens:
-        result ← classify_token(token, vocabulary)
-        APPEND result TO tickets
-
-    // Pass 2: Resolve compositions and bind
-    RETURN resolve_bindings(tickets, vocabulary, binding)
-
-FUNCTION auto_binding(vocabulary):
-    // Identity mapping: every type name becomes its own slot name
-    result ← {}
-    FOR EACH type_name IN vocabulary.base_types:
-        result[type_name] ← type_name
-    FOR EACH comp IN vocabulary.composed_types:
-        result[comp.name] ← comp.name
-    RETURN result
-```
+Collision rejections are ordered by slot and then lexically by token value within the slot. An absent required base type produces `missing_required` only when its slot remains unfilled. Composed names and base types claimed by a firing composition are exempt, and a rejected concrete writer is not a missing token. Add `_rejections` when there are rejections. The destination results and collision rejections are invariant under permutation of the tokens. The input scan still reports ordinary token rejections in arrival order.
 
 ### Worked Example
 
@@ -548,7 +420,7 @@ binding = {
 }
 ```
 
-Every declared slot is present. No guessing. No "check if key exists."
+In this example each declared slot has a single writer or an explicit vacancy.
 
 ---
 
@@ -581,7 +453,7 @@ rejection = {
 
 ### manifest
 
-The fully resolved output of `classify()`. A flat dict of slot→value pairs. Slots declared as `maybe()` are always present (as value or Nothing). Required slots are present only if a matching token was classified.
+The successful output of `classify()` is a flat record of resolved slots. A slot with one concrete writer carries its value. An explicit Maybe with no writer carries Nothing. Colliding destinations are absent even when they are Maybe (§6).
 
 ```
 manifest = {
@@ -662,51 +534,30 @@ Validate declared transitions in the supplied table order. A single transition c
 
 ### The transition() Function
 
-```
-FUNCTION transition(machine, current_state, event):
-    // Validate inputs against vocabularies
-    IF current_state NOT IN machine.states:
-        RETURN fault("invalid_state", category="server")
-    IF event NOT IN machine.events:
-        RETURN fault("invalid_event", category="client")
+`transition(machine, current_state, event)` is pure. The first applicable row determines the result.
 
-    key ← (current_state, event)
+| State and event | Result | Category | Fault detail |
+| --- | --- | --- | --- |
+| Current state is undeclared | `invalid_state` Fault | server | Supplied `state` |
+| Current state is declared but event is undeclared | `invalid_event` Fault | client | Supplied `event` |
+| Both names are declared but the pair has no transition | `no_transition` Fault | client | Both supplied names |
+| Pair has a declared transition | Bare record containing the target in `state` | | |
 
-    IF key NOT IN machine.transitions:
-        RETURN fault("no_transition",
-            category = "client",
-            detail   = { state: current_state, event: event }
-        )
-
-    next ← machine.transitions[key]
-    RETURN ok({ state: next })
-```
-
-The state machine executor is a pure function. It takes the current state and an event, returns the next state wrapped in a Result. The caller is responsible for storing state — the machine itself is stateless.
+The machine is immutable and stateless. The caller stores the returned state.
 
 ### Example
 
-```
-order_machine = state_machine(
-    states  = vocabulary({ "order_state": {"pending", "paid", "shipped", "cancelled"} }),
-    events  = vocabulary({ "order_event": {"pay", "ship", "cancel", "refund"} }),
-    initial = "pending",
-    terminal = ["cancelled"],
-    transitions = {
-        ("pending",  "pay"):    "paid",
-        ("pending",  "cancel"): "cancelled",
-        ("paid",     "ship"):   "shipped",
-        ("paid",     "cancel"): "cancelled",
-        ("shipped",  "refund"): "cancelled",
-    }
-)
+An order machine has states `pending`, `paid`, `shipped`, and `cancelled`, and events `pay`, `ship`, `cancel`, and `refund`. The initial state is `pending` and the terminal state is `cancelled`.
 
-result = transition(order_machine, current_state="pending", event="pay")
-// ok({ state: "shipped" })
+| Current state | Event | Target state |
+| --- | --- | --- |
+| pending | pay | paid |
+| pending | cancel | cancelled |
+| paid | ship | shipped |
+| paid | cancel | cancelled |
+| shipped | refund | cancelled |
 
-result = transition(order_machine, current_state="pending", event="ship")
-// fault({ code: "no_transition", category: "client", ... })
-```
+A `pay` event in `pending` yields `{state: "paid"}`. A `ship` event in `pending` yields the client Fault `no_transition`.
 
 ### honest-check Integration
 
@@ -727,71 +578,20 @@ Because states and events are vocabularies, honest-check can verify state machin
 ### 10.1 The Two-Pass classify() Flow
 
 ```mermaid
-flowchart TD
-    input["Raw Tokens\n&lbrack;&quot;currency&quot;, &quot;EUR&quot;, &quot;2&quot;&rbrack;"]
-
-    subgraph pass1["Pass 1: Base Classification"]
-        direction TB
-        scan["For each token,\nscan base types"]
-        set_check{"Set\nmember?"}
-        pred_check{"Predicate\nmatch?"}
-        reserved{"Reserved\nword?"}
-        make_ticket["ticket\n{type, value}"]
-        make_reject["rejection\n{token, reason}"]
-
-        scan --> set_check
-        set_check -->|yes| make_ticket
-        set_check -->|no| pred_check
-        pred_check -->|yes| reserved
-        reserved -->|no| make_ticket
-        reserved -->|yes| make_reject
-        pred_check -->|no| make_reject
-    end
-
-    tickets["All Tickets\nformat_name/currency\ncurrency_code/EUR\ninteger/2"]
-
-    subgraph pass2["Pass 2: Composition + Binding"]
-        direction TB
-
-        subgraph phase_a["2a: Composed Types"]
-            comp_check{"Requirements\nmet?"}
-            capture["Capture token\noverride base binding"]
-            no_comp["Skip or\nNothing if maybe"]
-
-            comp_check -->|yes| capture
-            comp_check -->|no| no_comp
-        end
-
-        subgraph phase_b["2b: Base Bindings"]
-            captured_check{"Already\ncaptured?"}
-            bind_base["Bind\nslot → value"]
-            skip["Skip"]
-
-            captured_check -->|no| bind_base
-            captured_check -->|yes| skip
-        end
-
-        subgraph phase_c["2c: Maybe Fill"]
-            fill["Set unmatched\nmaybe slots\nto Nothing"]
-        end
-    end
-
-    manifest["Manifest\n{format: &quot;currency&quot;,\ncurrency: &quot;EUR&quot;,\ndecimals: &quot;2&quot;}"]
-
-    input --> pass1
-    pass1 --> tickets
-    tickets --> pass2
-    phase_a --> phase_b
-    phase_b --> phase_c
-    pass2 --> manifest
-
-    style pass1 fill:#1a2a1a,stroke:#4a9,stroke-width:2px
-    style pass2 fill:#1a1a2a,stroke:#49a,stroke-width:2px
-    style phase_a fill:#1a1a3a,stroke:#66a,stroke-width:1px
-    style phase_b fill:#1a1a3a,stroke:#66a,stroke-width:1px
-    style phase_c fill:#1a1a3a,stroke:#66a,stroke-width:1px
-    style manifest fill:#2a1a1a,stroke:#a94,stroke-width:2px
+flowchart LR
+    tokens["Raw tokens"] --> base["Base classification"]
+    base --> tickets["Complete tickets and token rejections"]
+    tickets --> compositions["Eligible compositions and uncaptured base tickets"]
+    compositions --> groups["Concrete writers grouped by destination"]
+    groups --> one["One writer: its value"]
+    groups --> many["Multiple: no slot, one rejection per writer"]
+    groups --> vacant["Zero: Nothing only for explicit Maybe"]
+    one --> manifest["Manifest and rejections"]
+    many --> manifest
+    vacant --> manifest
 ```
+
+A stopping Fault ends classification before binding. Missing required base types are reported after destinations resolve (§6).
 
 ### 10.2 Compositional Types: How Composed Types Override Base Bindings
 
@@ -857,7 +657,7 @@ flowchart TD
     token_bad --> rejected --> slot_reject
 
     note_required["If binding is required:\nabsence → rejection\n(missing_required)"]
-    note_maybe["If binding is maybe:\nabsence → Nothing\n(valid, explicit)"]
+    note_maybe["Explicit Maybe and zero writers:\nabsence → Nothing"]
 
     token_absent -.-> note_required
     token_absent -.-> note_maybe
@@ -1064,24 +864,11 @@ honest-check (the checker) should warn about predicates that can throw for commo
 
 ### 11.7 Duplicate Tokens
 
-**Duplicate tokens are handled by the existing `duplicate_slot` rejection.**
-
-If two tokens classify to the same type and bind to the same slot, the second token produces a `"duplicate_slot"` rejection. No special-case logic is needed — the algorithm catches this naturally in Phase 2b.
-
-This applies equally to required and maybe slots. A maybe slot filled by one token cannot be filled again by a second token of the same type.
+When two or more concrete writers target the same slot, report a `duplicate_slot` rejection for every writer's token and leave the slot absent. This applies to required and Maybe slots, and to base and composed bindings.
 
 ### 11.8 Empty Token List
 
-**`classify([], vocabulary, binding)` returns a manifest with rejections.**
-
-An empty token list is valid input. classify() runs both passes normally:
-
-- Pass 1 produces no tickets.
-- Pass 2 finds no tickets to bind.
-- Phase 2c fills all maybe slots with `Nothing`.
-- Phase 2d appends `missing_required` rejections for all required bindings.
-
-The result is a manifest with `Nothing` for every maybe slot and `_rejections` listing every unsatisfied required binding. This is honest — the caller asked for a classification and received an accurate account of what was and wasn't provided.
+An empty token list is valid input and supplies no tickets. Pass 2 applies ordinary binding rules (§6). Explicit Maybe vacancies carry Nothing. Unsatisfied required base bindings yield `missing_required`, subject to the same slot and composition rules as nonempty input. The manifest contains `_rejections` only when at least one rejection exists.
 
 ### Rule Summary
 
@@ -1093,7 +880,7 @@ The result is a manifest with `Nothing` for every maybe slot and `_rejections` l
 | Null/None | Rejected: `null_token` | Boundary code filters or passes through |
 | Non-string | Fault: `non_string_token` | Boundary code coerces or classify() faults |
 | Predicate throws | Fault: `predicate_error` | Not recoverable — server bug |
-| Duplicate tokens | Rejected: `duplicate_slot` | Vocabulary design should prevent |
+| Multiple concrete writers to one slot | Each writer is rejected with `duplicate_slot` | Boundary rejection policy |
 | Empty token list | `missing_required` rejections + `Nothing` for maybe | Normal operation |
 
 ---
@@ -1133,101 +920,30 @@ If a nested sub-function needs a slot, the parent link should declare that slot 
 
 The default chain executor runs links in sequence and short-circuits on the first fault, recognizing it by the Fault recognizer rather than by an envelope key.
 
-```
-FUNCTION execute_chain(links, initial_manifest):
-    current ← initial_manifest
-
-    FOR EACH link IN links:
-        result ← link(current)
-        WHEN is_fault(result): RETURN result     // short-circuit, propagate the Fault as-is
-        current ← result                          // carry the value forward
-
-    RETURN current
-```
-
-The chain itself returns a value or a `Fault` — the final manifest, or the first fault that occurred, returned as-is with its own `code`, `message` and `detail`. The chain is a link, with the same `value | Fault` return. It composes.
+A successful link's bare manifest is the next link's input. The first Fault is the chain result, unchanged, and no subsequent link runs. A chain with no Fault returns the final manifest. An empty chain returns the initial manifest. The chain itself therefore has the same `Manifest | Fault` contract as a link.
 
 ### 12.4 validate_all() — Accumulating Combinator
 
-For cases where all links must run regardless of individual failures (form validation, multi-field checks), `validate_all()` wraps a group of links and runs them all against the same input manifest.
+`validate_all()` composes a group of links into one link. Every link receives the same original manifest. No link receives another link's output, and an earlier Fault does not suppress a later link.
 
-```
-FUNCTION validate_all(links, manifest):
-    results ← []
-    FOR EACH link IN links:
-        APPEND link(manifest) TO results    // same manifest every time — no chained transforms
+| Link outcomes | Composed link result |
+| --- | --- |
+| All links succeed | The original input manifest. |
+| At least one link returns a Fault | Client Fault `validation_failed` with message `one or more validation checks failed` and the bare result of every link in `results`, in link order. |
 
-    faults ← [ r FOR r IN results WHERE is_fault(r) ]
-    WHEN faults non-empty:
-        RETURN fault(
-            code    = "validation_failed",
-            message = "one or more validation checks failed",
-            detail  = { "results": results },   // EVERY result, values and faults both
-        )
-
-    RETURN manifest
-```
-
-**The `results` list contains every link's result — each a value or a `Fault`.** The caller sees the complete picture: what passed, what failed, and in what order. No information is discarded.
-
-`validate_all()` has the same signature as a link — it returns its value or a `Fault`. It composes cleanly into a larger chain:
-
-```
-pipeline = chain(
-    validate_all(validate_email, validate_phone, validate_role),
-    hash_password,
-    insert_user,
-)
-```
-
-The outer chain does not know or care that the first link is a `validate_all`. It just sees a value or a `Fault`.
+The `results` list includes values as well as Faults. Each nested Fault retains its own detail, including its failing link when declared (§13.6). The accumulated Fault participates in ordinary outer-chain short-circuiting.
 
 ### 12.5 Link Declaration
 
-A link declares its vocabulary for static verification by honest-check. The declaration does not restrict runtime access — it annotates intent.
+A link declares its accepted vocabulary and binding metadata for static verification by honest-check. The declaration preserves runtime behavior and passes the full manifest unchanged to the link. It does not scope or filter the link's inputs at runtime.
 
-```
-// Python
-@link(accepts=user_vocab, binds=user_binding)
-def validate_email(manifest):
-    return dispatch(has_at_sign(manifest["email"]), {
-        True:  manifest,
-        False: Fault(code="invalid_email", message=f"Bad email: {manifest['email']}", category="client"),
-    })
-
-// JavaScript
-const validateEmail = link(
-    { accepts: userVocab, binds: userBinding },
-    (manifest) => dispatch(hasAtSign(manifest.email), {
-        true:  manifest,
-        false: Fault({ code: 'invalid_email', message: `Bad email: ${manifest.email}`, category: 'client' }),
-    })
-)
-```
-
-The `@link` decorator / `link()` wrapper:
-1. Attaches vocabulary metadata for honest-check introspection
-2. Does not modify the function's runtime behavior
-3. Does not scope or filter the manifest passed to the function
-
-The fold keeps either a running manifest or the first stopping Fault. A running step passes the current manifest to one link and records its bare result. A stopped step preserves the state and never calls the next link. The final result is the stored manifest or Fault itself.
+For example, a link that validates a declared email slot returns the original manifest when the value contains an at sign. Its invalid outcome is a client Fault named `invalid_email`, with a message describing the rejected value.
 
 ### 12.6 Async Links
 
-Links may be synchronous or asynchronous. The chain executor must support both. An async link is identical in contract — it returns a Result — but its return is a promise/coroutine/future that resolves to a Result.
+Synchronous and asynchronous links have the same bare value-or-Fault outcome. An asynchronous link resolves to that outcome. A chain made entirely of synchronous links is synchronous. A chain with any asynchronous link is asynchronous and awaits each asynchronous result in link order, preserving the chain's stop rule.
 
-```
-// Python async link
-@link(accepts=user_vocab, binds=user_binding)
-async def insert_user(manifest):
-    async with pool.acquire() as conn:
-        user = await query(conn, "INSERT INTO users ...", manifest)
-    return ok(user)
-```
-
-The chain executor awaits async links automatically. A chain containing any async link is itself async. A chain of all sync links is sync. Implementors must handle both cases.
-
-**I/O in links:** async links are the designated I/O boundary. honest-test flags them as boundary functions (not a purity violation — an expected and explicit boundary). The `@link` decorator accepts an optional `boundary=True` annotation for links that intentionally perform I/O, suppressing the honest-test purity warning.
+I/O is permitted only at a declared boundary. An async link that intentionally performs I/O declares its boundary role for honest-test. That declaration identifies expected boundary behavior in purity checks. Persist operations use the declared persistence boundary; the link does not acquire a connection or pool itself.
 
 ### 12.7 Chain Composition
 
@@ -1306,7 +1022,7 @@ All framework-defined fault codes, their category, and their HTTP mapping:
 | `unbound_type` | server | 500 | Token classified but no binding exists for its type |
 | `reserved_word` | server | 500 | Predicate matched a reserved word at runtime |
 | `vocabulary_overlap` | server | 500 | Token matched two recognizers at classification (a predicate overlap not caught at construction) |
-| `unknown_recognizer_kind` | server | 500 | `recognize()` got a recognizer whose kind is outside the vocabulary, hitting the terminal entry of its kind dispatch (section 13.7) |
+| `unknown_recognizer_kind` | server | 500 | The declared recognition policy converts a kind dispatch miss to this fault (§13.7) |
 
 Application code may define additional fault codes. Application fault codes must specify their category. The HTTP mapping for unknown codes defaults to 422 (client) or 500 (server) based on category.
 
@@ -1324,33 +1040,13 @@ The boundary is wherever your application meets the outside world. It is the onl
 | ETL pipeline | `@catch_at_reader` | Skip row + log warning | Halt pipeline + log error |
 | Library | Caller receives the value or a `Fault` | Caller recognizes the `Fault` | Caller recognizes the `Fault` |
 
-**The pattern is identical in every context:**
-
-```
-FUNCTION catch_at_boundary(handler, fault_to_output):
-    RETURN FUNCTION(input):
-        TRY:
-            result ← handler(input)
-
-            WHEN is_fault(result):
-                // code and category are checked before the code table. Phase 1 tests each for absence only.
-                IF result has no code OR result has no category:
-                    RETURN server_default(result)    // malformed fault: the record goes out as it came in
-
-                output ← fault_to_output.get(result.code,
-                    server_default IF result.category = "server"
-                    ELSE client_default)
-                RETURN output(result)
-
-            RETURN success_output(result)
-
-        CATCH exception:
-            RETURN server_default(fault(
-                code     = "unhandled_exception",
-                message  = str(exception),
-                category = "server",
-            ))
-```
+| Handler outcome | Boundary output |
+| --- | --- |
+| Bare success value | The caller's success renderer receives the value. |
+| Well-formed Fault for the active migration phase, with a listed code | The listed renderer receives the Fault unchanged. |
+| Well-formed Fault for the active phase, with an unlisted code | The category fallback receives the Fault unchanged. The client fallback applies to `client`; the server fallback applies otherwise. |
+| Malformed Fault for the active phase | The server fallback receives the same record, before any code lookup. |
+| Unhandled exception | The server fallback receives an `unhandled_exception` server Fault whose message is the exception text. |
 
 **A malformed fault.** A fault with no `code` has broken the schema of 13.2, in both phases below and whatever its `category`. The boundary renders it with `server_default`, and invents no `code` for it. The final contract is also that a fault whose `category` is absent, or is a value other than `"client"` or `"server"`, has broken the schema of 13.2. The boundary renders it with `server_default` without consulting `fault_to_output`. `server_default` receives the record the handler returned, and the boundary adds no field to it. This is a rendering rule. It gives no producer a default `category`.
 
@@ -1403,7 +1099,7 @@ rejection_policy = {
 }
 ```
 
-Inside the chain, there are no rejections — only the clean manifest or a fault.
+These are the named rows. The final catch-all (§13.7) returns `NoMatch` with the listed rejection codes in `accepted` and the unlisted code in `arrived`. The boundary must handle that result explicitly before treating the decision as `warn` or `fault`.
 
 ### 13.6 validate_all() Fault Structure
 
@@ -1412,7 +1108,7 @@ The `validation_failed` fault carries the complete picture — every result, eac
 ```
 Fault {
     code:     "validation_failed",
-    message:  "One or more validation checks failed",
+    message:  "one or more validation checks failed",
     category: "client",
     results: [
         {"email": "valid@example.com"},
@@ -1425,29 +1121,26 @@ Fault {
 
 Every link's result is present, in order. The caller sees exactly what passed and what failed. No information is discarded.
 
-### 13.7 Every Dispatch Table Faults on an Unknown Key
+### 13.7 Every Dispatch Table Reports an Unmatched Key
 
-Every table that selects what runs by a key ends with one entry for the key that matched nothing. That entry returns a fault. Its `message` states, in a sentence, every key the table accepts, the key that actually arrived, and that no branch ran. Its `detail` carries the same facts as structured data, `{"accepted": [...], "arrived": ...}`, so a test asserts them without substring-matching English. Its category is `server`, because a vocabulary bounds the key at construction, so a key that reaches the table unmatched can only come from a program bug, never from client input.
+Every decision or dispatch table ends with a catch-all row, even when the declared key type covers exactly the named rows. If no named row matches, no named handler runs. The catch-all returns a non-halting `NoMatch` record. Its `accepted` field lists the keys of the named rows and `arrived` preserves the actual key. For example, a channel table with two handlers can return `{"accepted": ["email", "sms"], "arrived": "fax"}`.
 
-The terminal entry need not be a row in the table. It may be an explicit default the caller passes, which is how `catch_at_boundary()` handles a fault code its output table does not list: its `server_default` and `client_default` parameters are the terminal entries, passed as arguments instead of written as rows. Either form satisfies this rule; a table with neither a terminal row nor a terminal default does not.
+For named results of type `B`, the dispatch result is `B | NoMatch`. A `NoMatch` has no `is_err` field and the chain keeps running. A caller may pass the union to a consumer that accepts both arms. Before using a bare `B`, it must handle the miss explicitly. Only a declared policy can turn the miss into a `Fault` and thereby halt the chain (§12). A bare lookup exception or a fallback disguised as a hit loses the record of the miss.
 
-This is not the defensive interior check that section 17.2 bans. That check re-validates client input the vocabulary already typed. The terminal entry does the opposite: it catches the impossible key a construction bug produced and turns a silent lookup miss into a loud, self-describing fault. It makes one bug category structurally impossible: a dispatch that falls through in silence, leaving the caller a bare lookup error with no record of what was expected.
+The following policies govern honest-type's dispatches:
 
-Every caller of a dispatched function treats that fault as a possible return, the same as any other fault.
+- `recognize()` converts a kind miss into the server `Fault` `unknown_recognizer_kind`, preserving `accepted` and `arrived` in its detail. `classify()` propagates that fault unchanged.
+- `transition()` applies the state and event policy in §9 to distinguish an invalid name from a missing transition.
+- `check_rejections()` applies the declared rejection policy to boundary rejections. A rejection and a miss in the policy table are distinct outcomes.
+- `catch_at_boundary()` handles a fault-code miss by selecting the supplied `server_default` or `client_default` according to the original fault's category. These outputs belong to boundary policy after the catch-all reports the miss.
 
-The dispatch tables in honest-type are: `recognize()` on the recognizer kind, `transition()` on the state and event, `check_rejections()` on the rejection policy, and `catch_at_boundary()` on the fault code. `classify()` is not among them; it is two passes over the vocabulary, and its only table is the kind dispatch it reaches through `recognize()`.
-
-#### Internal branch and lookup selection
-
-The internal branch selector turns its flag into a Boolean. Value selection returns the selected argument as supplied, including falsey data or a callable treated as data. Deferred selection takes two zero-argument functions and calls only the one selected by the Boolean, returning its answer unchanged.
-
-An open-key read tests membership before indexing. A present key returns the stored value even when falsey. An absent key returns the caller's explicit no-match value without indexing the table. The caller owns the meaning of that value. A lookup that dispatches a handler still needs the faulting terminal case required above.
+**Selection invariants.** A Boolean decision selects exactly one outcome. A value stays unchanged, including a falsey value or a callable supplied as data. A deferred decision evaluates only the selected zero-argument alternative and returns its answer unchanged. An open-key read distinguishes membership from truthiness. An absent key returns the caller's explicit no-match value. A handler dispatch always requires the `NoMatch` catch-all above.
 
 ---
 
 ## 14. honest-check
 
-The complete honest-check rule set, with the algorithm for every rule, the language guidance, the output formats, and the conformance requirements, is defined in `honest-check-architecture.md`. That document is the canonical reference. This section is a pointer only.
+The complete honest-check rule set, with the predicate for every rule, the language guidance, the output formats, and the conformance requirements, is defined in `honest-check-architecture.md`. That document is the canonical reference. This section is a pointer only.
 
 For reference, the rules that originate from honest-type concerns:
 
@@ -1484,15 +1177,7 @@ python/honest-type/
 
 A runner for another language reads the same `suite.json`. The JSON schema for the case format, a version history, and runners for Ruby and Go are not yet written; a second-language implementation today reads the case shape from `suite.json` itself and from the Python runner.
 
-Spoke repos reference the suite version in CI:
-
-```yaml
-# .github/workflows/ci.yml (any spoke repo)
-- name: Run conformance suite
-  uses: honest-framework/conformance-suite@v1.0
-  with:
-    runner: python    # or javascript, ruby, go, etc.
-```
+Implementations outside this repository reference a specific suite version in CI and declare the language runner that consumes it.
 
 ### 16.3 Test Case Format
 
@@ -1675,7 +1360,12 @@ Exactly one of `manifest`, `fault`, or `rejected_tokens` appears in `expected` �
             "format_name": "currency",
             "_rejections": [{
                 "token":  "XYZ",
-                "reason": "unrecognized"
+                "reason": "unrecognized",
+                "detail": null
+            }, {
+                "token":  null,
+                "reason": "missing_required",
+                "detail": "currency_code"
             }]
         }
     }
@@ -1732,32 +1422,7 @@ Exactly one of `manifest`, `fault`, or `rejected_tokens` appears in `expected` �
 
 ### 16.6 Runner Contract
 
-Each language runner is a thin adapter. It reads `suite.json`, calls the implementation's `classify()` (or `vocabulary()`, `chain()`, etc.), and compares results.
-
-```
-FUNCTION run_suite(suite_path, implementation):
-    cases   ← load_json(suite_path)
-    results ← { passed: 0, failed: 0, skipped: 0, failures: [] }
-
-    FOR EACH test_case IN cases:
-        TRY:
-            actual ← implementation.run(test_case.input)
-            IF actual = test_case.expected:
-                results.passed += 1
-            ELSE:
-                results.failed += 1
-                results.failures.APPEND({
-                    id:       test_case.id,
-                    expected: test_case.expected,
-                    actual:   actual,
-                })
-        CATCH not_implemented:
-            results.skipped += 1
-
-    RETURN results
-```
-
-A runner may skip test cases for features not yet implemented — partial conformance is valid during development. Full conformance requires zero failures and zero skips.
+A language runner reads the shared suite, sends each case's input to the specified implementation entry point, and compares the result to the expected output. Its report contains `passed`, `failed`, and `skipped` counts and a `failures` list. Each mismatch records the case ID, expected output, and actual output. An explicitly unimplemented capability produces a skip rather than a pass during development. Full conformance requires zero failures and zero skips.
 
 ### 16.7 Conformance Levels
 
@@ -1793,7 +1458,7 @@ This is not surprising once you understand why. A class-based object graph does 
 
 A pure function over a flat dict does one thing: it looks up values by key and returns a new dict. No allocation beyond the return value. No hierarchy. No hidden state. No side effects. The CPU does what it is good at, uninterrupted.
 
-Honest-type adds safety on top of that: every value in the manifest was classified at the boundary before the chain started. A function that receives `manifest["currency"]` knows it is one of `{"USD", "EUR", "GBP"}` because the vocabulary said so and `classify()` enforced it. No defensive checks inside the function. No runtime surprises. A dispatch table's terminal entry (section 13.7) is not a defensive check: it does not re-test a typed value, it catches a key that only a construction bug could produce and reports it loudly.
+Honest-type adds safety on top of that: every value in the manifest was classified at the boundary before the chain started. A function that receives `manifest["currency"]` knows it is one of `{"USD", "EUR", "GBP"}` because the vocabulary said so and `classify()` enforced it. No defensive checks inside the function. No runtime surprises. The catch-all in §13.7 records the outcome of dispatch without re-validating the input.
 
 Faster and safer is not a tradeoff here. It is the same thing.
 
@@ -1805,7 +1470,7 @@ Do not do any of those things in honest-type implementations. Specifically:
 
 **Rule 1: No classes with mutable state.**
 
-There are exactly two legitimate uses of a class in an honest-type implementation: a sentinel value (like `Nothing`) and a data container that only sets immutable values from constructor parameters (like `_Vocabulary` or `_Composed`). Neither of these mutates fields after construction. Neither of these has methods that modify `self`. If you find yourself writing a class with a method that assigns to `self.anything`, stop. That is a function disguised as a method. Extract it.
+Host classes may represent an absence sentinel such as `Nothing` or an immutable data record. Their fields do not change after construction. Behavior belongs to functions over those values.
 
 **Rule 2: No imperative conditionals doing dispatch.**
 
@@ -1813,7 +1478,7 @@ A chain of `if/elif/else` that dispatches on a type, category, or string value i
 
 **Rule 3: No unnecessary complexity.**
 
-Honest-type is a two-pass algorithm over lists and dicts. The entire Python implementation is under 250 lines. If your implementation is growing beyond that, you have added something that was not asked for. The spec is complete. Read it, implement exactly what it says, and stop.
+Honest-type classifies values in two passes over declared data. The conformance contract requires no additional execution layer.
 
 The conformance suite in section 16 is the arbiter. If your implementation passes every test case, it is correct. Add nothing that the test cases do not require.
 
@@ -1821,6 +1486,6 @@ The conformance suite in section 16 is the arbiter. If your implementation passe
 
 Read the spec in order. Section 2 (reserved words) and section 3 (vocabulary overlap) are construction-time rules; implement them first because every other section depends on a valid vocabulary. Section 6 (the classify algorithm) is the core; get that right before touching chains or faults. Section 11 (edge case rules) is mandatory and non-negotiable; do not skip it.
 
-The Python implementation at `honest/python/honest_type.py` is the reference. When the spec and the implementation disagree, the spec is correct and the implementation has a bug. File it.
+The reference implementation lives in `python/honest-type`. When the spec and the implementation disagree, the spec is correct and the implementation has a bug. File it.
 
 When you have an implementation, run the conformance suite from section 16 against it. Core conformance first, then Full, then Verified. Do not declare conformance until the suite says so.

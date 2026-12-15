@@ -156,16 +156,24 @@ def receive_job(tasks):
     return tasks.recv()
 
 
-# inherits: hd=python/honest-mutation/honest-mutation.hd::expire_suite -> feature=specs/features/honest-mutation.feature::expire_suite raises the worker alarm when SIGALRM arrives -> test=python/honest-mutation/conformance/probe_run_suite_alarm.py::probe_run_suite_alarm
+# inherits: hd=python/honest-mutation/honest-mutation.hd::expire_suite -> feature=specs/features/honest-mutation.feature::expire_suite raises the worker alarm when SIGALRM arrives -> test=python/honest-mutation/conformance/probe_expire_suite_boundary.py::probe_expire_suite_boundary
 # hd: expire_suite
 def expire_suite(number, frame):
-    return raise_suite_alarm()
+    match suite_alarm_requested(number):
+        case True:
+            raise SuiteAlarm
 
 
-# inherits: hd=python/honest-mutation/honest-mutation.hd::raise_suite_alarm -> feature=specs/features/honest-mutation.feature::raise_suite_alarm interrupts the suite with its own alarm -> test=python/honest-mutation/conformance/probe_run_suite_alarm.py::probe_run_suite_alarm
-# hd: raise_suite_alarm
-def raise_suite_alarm():
-    raise SuiteAlarm
+# inherits: hd=python/honest-mutation/honest-mutation.hd::suite_alarm_requested -> feature=specs/features/honest-mutation.feature::suite_alarm_requested classifies the delivered signal -> test=python/honest-mutation/conformance/probe_expire_suite_boundary.py::probe_expire_suite_boundary
+# hd: suite_alarm_requested
+def suite_alarm_requested(number):
+    return matches_suite_signal(number, signal.SIGALRM)
+
+
+# inherits: hd=python/honest-mutation/honest-mutation.hd::matches_suite_signal -> feature=specs/features/honest-mutation.feature::matches_suite_signal identifies the configured alarm -> test=python/honest-mutation/conformance/probe_expire_suite_boundary.py::probe_expire_suite_boundary
+# hd: matches_suite_signal
+def matches_suite_signal(number, configured):
+    return number == configured
 
 
 # inherits: hd=python/honest-mutation/honest-mutation.hd::run_suite -> feature=specs/features/honest-mutation.feature::run_suite answers alarm only for its own alarm and restores the process -> test=python/honest-mutation/conformance/probe_run_suite_alarm.py::probe_run_suite_alarm

@@ -2,7 +2,7 @@
 // is formatted — cents to dollars, a Unix timestamp to a Date, kilobytes to bytes. The conversion is
 // selected from a table by name; an unknown or absent name is the identity, so convert is total over
 // every input. Pure: the same value and name give the same result, with no DOM and no clock.
-import { toNumber } from "./coerce.js";
+import { toDate, toNumber } from "./coerce.js";
 
 // The words a boolean conversion reads as false. Only the false-words need naming: they are truthy
 // strings ("false", "no", "off", "0" are all non-empty), so without this set they would wrongly read as
@@ -14,18 +14,20 @@ const _FALSE = new Set(["false", "0", "no", "off"]);
 // The distinct conversion behaviours, keyed by a canonical name. Each is a pure arrow of
 // (str, value) — the value's string form, and the original value for the fallbacks that need it. Arrows
 // are anonymous table values, so they are not function points.
+const _NUMERIC_CONVERTERS = {
+  number: (num) => num,
+  cents: (num) => num / 100,
+  minutes: (num) => num * 60,
+  hours: (num) => num * 3600,
+  kilobytes: (num) => num * 1000,
+  megabytes: (num) => num * 1e6,
+  gigabytes: (num) => num * 1e9,
+  integer: Math.floor,
+  unix: (num) => toDate(num * 1000),
+  milliseconds: toDate,
+};
 const _CONVERTERS = {
-  number: (str) => toNumber(str),
-  cents: (str) => toNumber(str) / 100,
-  minutes: (str) => toNumber(str) * 60,
-  hours: (str) => toNumber(str) * 3600,
-  kilobytes: (str) => toNumber(str) * 1000,
-  megabytes: (str) => toNumber(str) * 1e6,
-  gigabytes: (str) => toNumber(str) * 1e9,
-  integer: (str) => Math.floor(toNumber(str)),
-  date: (str) => new Date(str),
-  unix: (str) => new Date(toNumber(str) * 1000),
-  milliseconds: (str) => new Date(toNumber(str)),
+  date: (str, value) => toDate(str) ?? value,
   string: (str) => str,
   boolean: (str, value) => {
     const lower = str.toLowerCase().trim();
@@ -55,20 +57,18 @@ const _ALIAS = {
 };
 
 export function convert(value, inputType) {
-  // No type is the identity. The guard is load-bearing (not redundant with the fallthrough below): the
-  // converter table carries "null" and "undefined" keys, so an absent inputType would otherwise collide
-  // with the "undefined" converter. "auto" and any unknown name need no guard — they miss the table and
-  // fall through to the identity return.
-  const byInput = {
-    false: () => value,
-    true: () => {
-      const converter = _CONVERTERS[_ALIAS[inputType] ?? inputType];
-      return converter === undefined ? value : converter(String(value), value);
-    },
-  };
-  return byInput[Boolean(inputType)]();
+  const name = Object.hasOwn(_ALIAS, inputType) ? _ALIAS[inputType] : inputType;
+  for (const numeric of [name].filter((key) => Object.hasOwn(_NUMERIC_CONVERTERS, key))) {
+    const number = toNumber(value);
+    for (const finite of [number].filter((parsed) => parsed !== null)) {
+      const result = _NUMERIC_CONVERTERS[numeric](finite);
+      return Number.isFinite(result) || result instanceof Date ? result : value;
+    }
+  }
+  // Keep absent input distinct from the explicit "undefined" converter.
+  return inputType && Object.hasOwn(_CONVERTERS, name) ? _CONVERTERS[name](String(value), value) : value;
 }
 
 // The hf-type names convert recognizes, exposed as data for the manifest (spec §5.4). Derived from the
 // converter and alias tables so it cannot drift; `auto` (like an absent type) is the identity conversion.
-export const INPUT_TYPE_NAMES = [...Object.keys(_CONVERTERS), ...Object.keys(_ALIAS), "auto"];
+export const INPUT_TYPE_NAMES = [...Object.keys(_NUMERIC_CONVERTERS), ...Object.keys(_CONVERTERS), ...Object.keys(_ALIAS), "auto"];

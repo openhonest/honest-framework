@@ -108,6 +108,28 @@ def probe_result_pair():
 
 
 def probe_clause_deletion():
+    first = "emit('é')"
+    middle = "relay(\r\n\t\tvalue,\r\n\t)"
+    last = "return value"
+    statements = f"\r\n\r\ndef f(value):\r\n\t{first}  # keep\r\n\t{middle}\r\n\t{last}\r\n"
+    elif_arm = "elif y:\r\n    second()\r\n    third()"
+    else_arm = "else:\r\n    final()"
+    arms = f"\n# café\r\nif x: first()\r\n{elif_arm}\r\nelif z: fourth()\r\n{else_arm}\r\n"
+    examples = [
+        (statements, [(first, ""), (middle, ""), (last, "")]),
+        (arms, [("first()", "pass"), (elif_arm, ""), ("second()", ""), ("third()", ""),
+                ("elif z: fourth()", ""), ("fourth()", "pass"), (else_arm, ""), ("final()", "pass")]),
+        ("def f():\n    return 1\n    \\\n    # keep\n", [("return 1", "pass")]),
+        ("match x:\n    case 1: a()\n    case _: b()\n", [("a()", "pass"), ("b()", "pass")]),
+    ]
+    for sample, sites in examples:
+        expected = [(old, new, sample.replace(old, new, 1)) for old, new in sites]
+        edits = _edits(sample, "line_removal")
+        if edits != expected:
+            return [f"expected exact removal spans {expected!r}, got {edits!r}"]
+        for _, _, edited in edits:
+            compile(edited, "<synthetic removal>", "exec")
+
     source = "if False:\n    print('old')\nelse:\n    print('real')\n"
     full = _edits(source, "line_removal")
     target = "if False:\n    print('old')\n\n"

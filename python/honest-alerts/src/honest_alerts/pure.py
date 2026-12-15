@@ -20,7 +20,7 @@ NOTHING = None
 
 # --- build_registered_type -------------------------------------------------------------------------
 
-# inherits: hd=python/honest-alerts/honest-alerts.hd::_is_dotted -> feature=specs/features/honest-alerts.feature::_is_dotted accepts only dotted names with nonempty components -> test=python/honest-alerts/conformance/laws_is_dotted.py::probe_is_dotted
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_is_dotted -> feature=specs/features/honest-alerts.feature::_is_dotted accepts only dotted names with nonempty components -> test=python/honest-alerts/conformance/laws_is_dotted.py::probe_is_dotted
 # hd: _is_dotted
 def _is_dotted(message_type):
     """Recognize two or more nonempty components separated by literal dots."""
@@ -40,9 +40,9 @@ _REGISTER_DECISION = {
 }
 
 
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type -> test=python/honest-alerts/conformance/laws_build_registered_type.py::probe_build_registered_type
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type rejects malformed registration with a corrective message -> test=python/honest-alerts/conformance/laws_build_registered_type_malformed_reason.py::probe_build_registered_type_malformed_reason
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type explains a conflicting registration and its remedies -> test=python/honest-alerts/conformance/laws_build_registered_type_conflict_reason.py::probe_build_registered_type_conflict_reason
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type -> test=python/honest-alerts/conformance/laws_build_registered_type.py::probe_build_registered_type
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type rejects malformed registration with a corrective message -> test=python/honest-alerts/conformance/laws_build_registered_type_malformed_reason.py::probe_build_registered_type_malformed_reason
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type explains a conflicting registration and its remedies -> test=python/honest-alerts/conformance/laws_build_registered_type_conflict_reason.py::probe_build_registered_type_conflict_reason
 # hd: build_registered_type
 def build_registered_type(message_type, message_versions, existing):
     """Assemble and validate one registration, apply the re-registration rule against what is stored,
@@ -55,18 +55,19 @@ def build_registered_type(message_type, message_versions, existing):
     refused_registration whose detail names the existing declaration against the arriving one. Pure:
     parts and the existing record in, a decision or a fault out, no world."""
     bad_shape = (not message_versions) or (not _is_dotted(message_type))
-
+    # inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_shape_fault -> feature=specs/features/honest-alerts.feature::_shape_fault rejects the malformed registration with a corrective message -> test=python/honest-alerts/conformance/laws_build_registered_type_malformed_reason.py::probe_build_registered_type_malformed_reason
+    # hd: _shape_fault
     def _shape_fault():
         return alerts_fault(
             code="invalid_registration",
             message=(
                 "a registration needs a message_type with at least two nonempty namespace components and a non-empty version set; "
-                "pass a message_type like 'approval.requested' and at least one version string"
-            ),
+                "pass a message_type like 'approval.requested' and at least one version string"),
             category="client",
             detail={"message_type": message_type, "message_versions": message_versions},
         )
-
+    # inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_refuse -> feature=specs/features/honest-alerts.feature::_refuse returns both conflicting registration declarations -> test=python/honest-alerts/conformance/laws_build_registered_type_conflict_reason.py::probe_build_registered_type_conflict_reason
+    # hd: _refuse
     def _refuse(arriving):
         return alerts_fault(
             code="refused_registration",
@@ -77,14 +78,13 @@ def build_registered_type(message_type, message_versions, existing):
             category="client",
             detail={"existing": existing, "arriving": arriving},
         )
-
+    # inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_decide -> feature=specs/features/honest-alerts.feature::_decide selects a registration decision from the existing and arriving declarations -> test=python/honest-alerts/conformance/laws_build_registered_type.py::probe_build_registered_type
+    # hd: _decide
     def _decide():
         arriving = {"message_type": message_type, "message_versions": message_versions}
         first = existing is NOTHING
         identical = (not first) and existing == arriving
         key = _pick(first, lambda: "first", lambda: "identical")
-        # The decision table is read by _get with the refuse-thunk as the no-match value, so a
-        # differing re-registration (neither first nor identical) lands on the refusal, never a miss.
         decide = _get(_REGISTER_DECISION, _pick(first or identical, lambda: key, lambda: "_refused"),
                       lambda arriving, stored: _refuse(arriving))
         return decide(arriving, existing)
@@ -146,10 +146,10 @@ _TERMINATION_CORRECTIONS = {
     ),
 }
 
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message -> test=python/honest-alerts/conformance/laws_build_message.py::probe_build_message
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message rejects an irrelevant ttl for never termination -> test=python/honest-alerts/conformance/laws_build_message_irrelevant_ttl.py::probe_build_message_irrelevant_ttl
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message rejects fields outside the chosen termination condition -> test=python/honest-alerts/conformance/laws_build_message_termination_invalid_fields.py::probe_build_message_termination_invalid_fields
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message accepts each well-formed termination condition -> test=python/honest-alerts/conformance/laws_build_message_termination_valid.py::probe_build_message_termination_valid
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message -> test=python/honest-alerts/conformance/laws_build_message.py::probe_build_message
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message rejects an irrelevant ttl for never termination -> test=python/honest-alerts/conformance/laws_build_message_irrelevant_ttl.py::probe_build_message_irrelevant_ttl
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message rejects fields outside the chosen termination condition -> test=python/honest-alerts/conformance/laws_build_message_termination_invalid_fields.py::probe_build_message_termination_invalid_fields
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_message -> feature=specs/features/honest-alerts.feature::build_message accepts each well-formed termination condition -> test=python/honest-alerts/conformance/laws_build_message_termination_valid.py::probe_build_message_termination_valid
 # hd: build_message
 def build_message(message_type, recipient, payload, opts, sender, message_id, sent_at, reply_required, registered):
     """Assemble one immutable Message from its already-computed parts and validate it, returning the
@@ -171,15 +171,14 @@ def build_message(message_type, recipient, payload, opts, sender, message_id, se
     out_of_set = (not unregistered) and (not missing_version) and (
         message_version not in _get(registered, "message_versions", [])
     )
-    # A termination is bad when it is absent or when its condition's well-formedness predicate fails;
-    # an unknown condition reads out of _TERMINATION_OK as a never-well-formed predicate via _get.
     termination_ok = _get(_TERMINATION_OK, condition, lambda spec: False)
     bad_termination = (
         (not unregistered) and (not missing_version) and (not out_of_set) and (
             (termination is NOTHING) or (not termination_ok(termination))
         )
     )
-
+    # inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_fault -> feature=specs/features/honest-alerts.feature::_fault returns the message type and version with the validation Fault -> test=python/honest-alerts/conformance/laws_build_message_version_fault_reasons.py::probe_build_message_version_fault_reasons
+    # hd: _fault
     def _fault(code, message):
         return alerts_fault(
             code=code,
@@ -187,7 +186,8 @@ def build_message(message_type, recipient, payload, opts, sender, message_id, se
             category="client",
             detail={"message_type": message_type, "message_version": message_version},
         )
-
+    # inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_assemble -> feature=specs/features/honest-alerts.feature::_assemble assembles an immutable Message from supplied parts -> test=python/honest-alerts/conformance/laws_build_message.py::probe_build_message
+    # hd: _assemble
     def _assemble():
         message = {"message_id": message_id, "message_type": message_type, "sender": sender,
                    "recipient": recipient, "payload": payload, "reply_required": reply_required,
@@ -261,8 +261,8 @@ _delivery_of = lambda message, route, config: {
 _route_deliveries = lambda message, route: [_delivery_of(message, route, config) for config in route["channels"]]
 
 
-# inherits: hd=python/honest-alerts/honest-alerts.hd::supervise -> feature=specs/features/honest-alerts.feature::supervise -> test=python/honest-alerts/conformance/laws_supervise.py::probe_supervise
-# inherits: hd=python/honest-alerts/honest-alerts.hd::supervise -> feature=specs/features/honest-alerts.feature::supervise delivers immediately for an absent channel delay -> test=python/honest-alerts/conformance/laws_supervise_absent_delay.py::probe_supervise_absent_delay
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::supervise -> feature=specs/features/honest-alerts.feature::supervise -> test=python/honest-alerts/conformance/laws_supervise.py::probe_supervise
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::supervise -> feature=specs/features/honest-alerts.feature::supervise delivers immediately for an absent channel delay -> test=python/honest-alerts/conformance/laws_supervise_absent_delay.py::probe_supervise_absent_delay
 # hd: supervise
 def supervise(message, routing_table):
     """The supervisor: the pure core that produces the delivery plan from a message and the routing
@@ -282,7 +282,7 @@ def supervise(message, routing_table):
 
 
 # --- the one-transaction recognizers ---------------------------------------------------------------
-
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::is_failed_arm -> feature=specs/features/honest-alerts.feature::is_failed_arm recognizes the shared {detail} failure arm of a write-outcome union -> test=python/honest-alerts/conformance/laws_is_failed_arm.py::probe_is_failed_arm
 # hd: is_failed_arm
 def is_failed_arm(value):
     """Recognize the shared `{detail}` failure arm used by both write_delivery and commit_send: the
@@ -305,7 +305,7 @@ def is_failed_arm(value):
 
 
 # --- build_ack_event -------------------------------------------------------------------------------
-
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_ack_event -> feature=specs/features/honest-alerts.feature::build_ack_event -> test=python/honest-alerts/conformance/laws_build_ack_event.py::probe_build_ack_event
 # hd: build_ack_event
 def build_ack_event(message_id, actor_ref, reply_payload, session, acknowledged_at):
     """Assemble the payload of the alert.acknowledged event from its parts (section 9.1, 10, 4.1).
@@ -348,7 +348,7 @@ _TRANSITIONS = {
     ("escalated", "expire"): "expired",
 }
 
-
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::advance -> feature=specs/features/honest-alerts.feature::advance -> test=python/honest-alerts/conformance/laws_advance.py::probe_advance
 # hd: advance
 def advance(state, event):
     """The message lifecycle state machine as a pure transition function (section 7). Given the current
@@ -379,7 +379,7 @@ def advance(state, event):
 _ack_session = lambda ack: _get(_get(ack, "payload", {}), "session", NOTHING)
 _ack_actor_id = lambda ack: _get(_get(_get(ack, "payload", {}), "actor", {}), "id", NOTHING)
 
-
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::terminated_session -> feature=specs/features/honest-alerts.feature::terminated_session -> test=python/honest-alerts/conformance/laws_terminated_session.py::probe_terminated_session
 # hd: terminated_session
 def terminated_session(acks, actor_ref, viewing_session):
     """The session-scoped row of the scope_terminated dispatch (section 4.1): terminated only when
@@ -389,7 +389,7 @@ def terminated_session(acks, actor_ref, viewing_session):
     every row shares one signature. Pure: an event slice and the viewer in, a boolean out."""
     return (viewing_session is not NOTHING) and any(_ack_session(ack) == viewing_session for ack in acks)
 
-
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::terminated_actor -> feature=specs/features/honest-alerts.feature::terminated_actor -> test=python/honest-alerts/conformance/laws_terminated_actor.py::probe_terminated_actor
 # hd: terminated_actor
 def terminated_actor(acks, actor_ref, viewing_session):
     """The actor-scoped row of the scope_terminated dispatch (section 4.1): terminated when some ack's
@@ -398,7 +398,7 @@ def terminated_actor(acks, actor_ref, viewing_session):
     waiter included. Pure: an event slice and the actor in, a boolean out."""
     return any(_ack_actor_id(ack) == actor_ref["id"] for ack in acks)
 
-
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::terminated_broadcast -> feature=specs/features/honest-alerts.feature::terminated_broadcast -> test=python/honest-alerts/conformance/laws_terminated_broadcast.py::probe_terminated_broadcast
 # hd: terminated_broadcast
 def terminated_broadcast(acks, actor_ref, viewing_session):
     """The broadcast-scoped row of the scope_terminated dispatch (section 4.1): terminated when the
@@ -469,7 +469,7 @@ def event_at_or_after(timestamp, sent_at):
     )
 
 
-# inherits: hd=python/honest-alerts/honest-alerts.hd::uuid7_from_parts -> feature=specs/features/honest-alerts.feature::uuid7_from_parts preserves the timestamp and entropy fields in canonical text -> test=python/honest-alerts/conformance/laws_uuid7_from_parts.py::probe_uuid7_from_parts
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::uuid7_from_parts -> feature=specs/features/honest-alerts.feature::uuid7_from_parts preserves the timestamp and entropy fields in canonical text -> test=python/honest-alerts/conformance/laws_uuid7_from_parts.py::probe_uuid7_from_parts
 # hd: uuid7_from_parts
 def uuid7_from_parts(unix_ms, random_a, random_b):
     """Pack the supplied timestamp and entropy into a canonical UUID v7."""
@@ -496,10 +496,12 @@ def is_terminated(msg, actor_ref, at_time, events, viewing_session):
     termination = msg["termination"]
     condition = termination["condition"]
     sent_at = msg["sent_at"]
-
+    # inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_ttl -> feature=specs/features/honest-alerts.feature::_ttl terminates after the message lifetime elapses -> test=python/honest-alerts/conformance/laws_is_terminated.py::probe_is_terminated
+    # hd: _ttl
     def _ttl():
         return at_time > sent_at + termination["ttl_seconds"]
-
+    # inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_event -> feature=specs/features/honest-alerts.feature::_event accepts a matching later Observe event after a malformed timestamp -> test=python/honest-alerts/conformance/laws_is_terminated_observe_timestamp.py::probe_is_terminated_observe_timestamp
+    # hd: _event
     def _event():
         event_type = termination["event_type"]
         event_filter = _get(termination, "event_filter", NOTHING)
@@ -511,10 +513,12 @@ def is_terminated(msg, actor_ref, at_time, events, viewing_session):
             (event_filter is NOTHING) or _filter_matches(_event_payload(event), event_filter)
             for event in matching
         )
-
+    # inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_never -> feature=specs/features/honest-alerts.feature::_never leaves a message pending under the never condition -> test=python/honest-alerts/conformance/laws_is_terminated.py::probe_is_terminated
+    # hd: _never
     def _never():
         return False
-
+    # inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_acknowledged -> feature=specs/features/honest-alerts.feature::_acknowledged applies acknowledgments using the declared message scope -> test=python/honest-alerts/conformance/laws_is_terminated.py::probe_is_terminated
+    # hd: _acknowledged
     def _acknowledged():
         acks = list(filter(
             lambda event: _event_type(event) == "alert.acknowledged"
@@ -522,8 +526,6 @@ def is_terminated(msg, actor_ref, at_time, events, viewing_session):
             events,
         ))
         ack_scope = msg["ack_scope"]
-        # The scope table is read by _get with a server-Fault no-match value; a bounded ack_scope the
-        # table does not carry is a program bug, surfaced as a Fault, never a silent False.
         handler = _get(_SCOPE_TERMINATED, ack_scope, "_no_match")
         return _pick(
             handler == "_no_match",
@@ -538,9 +540,7 @@ def is_terminated(msg, actor_ref, at_time, events, viewing_session):
             ),
             lambda: handler(acks, actor_ref, viewing_session),
         )
-
     conditions = {"ttl": _ttl, "event": _event, "never": _never, "acknowledged": _acknowledged}
-    # The condition table is read by _get with a server-Fault no-match value; a bounded
     # TerminationCondition the table does not carry is a program bug, surfaced as a Fault.
     branch = _get(conditions, condition, "_no_match")
     return _pick(
@@ -560,11 +560,11 @@ def is_terminated(msg, actor_ref, at_time, events, viewing_session):
 
 # --- mailbox ---------------------------------------------------------------------------------------
 
-# An alert.sent event's recipient matches the actor the read is for when type and id agree. A lambda
-# over the message's recipient and the reading actor.
+# A recipient can target all IDs of its actor type and can restrict delivery to one tenant.
 _recipient_matches = lambda recipient, actor_ref: (
     _get(recipient, "type", NOTHING) == _get(actor_ref, "type", NOTHING)
-    and _get(recipient, "id", NOTHING) == _get(actor_ref, "id", NOTHING)
+    and _get(recipient, "id", NOTHING) in (NOTHING, _get(actor_ref, "id", NOTHING))
+    and _get(recipient, "tenant_id", NOTHING) in (NOTHING, _get(actor_ref, "tenant_id", NOTHING))
 )
 
 # One alert.sent event is addressed to this actor and in time when its type is alert.sent, its
@@ -578,7 +578,7 @@ _addressed_in_time = lambda event, actor_ref, at_time: (
 # The is_err tag recognizer: a message's termination verdict is a Fault when it carries is_err true.
 _is_err = lambda value: isinstance(value, dict) and value.get("is_err") is True
 
-
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::mailbox -> feature=specs/features/honest-alerts.feature::mailbox -> test=python/honest-alerts/conformance/laws_mailbox.py::probe_mailbox
 # hd: mailbox
 def mailbox(actor_ref, at_time, events, viewing_session):
     """An actor's mailbox as a pure projection over the events handed to it: which messages addressed
@@ -593,11 +593,11 @@ def mailbox(actor_ref, at_time, events, viewing_session):
     given events, no world."""
     sent = list(map(_event_payload, filter(lambda event: _addressed_in_time(event, actor_ref, at_time), events)))
     ordered = sorted(sent, key=lambda message: message["sent_at"])
-    # Pair each message with its termination verdict, then fold: a Fault verdict surfaces by return,
-    # a False keeps the message, a True drops it. The fold's accumulator is either the running list of
     # pending messages or the first Fault encountered; _pick decides each step without an if.
     verdicts = [(message, is_terminated(message, actor_ref, at_time, events, viewing_session)) for message in ordered]
 
+    # inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_fold -> feature=specs/features/honest-alerts.feature::_fold carries the termination Fault through the mailbox projection -> test=python/honest-alerts/conformance/laws_mailbox.py::probe_mailbox_forwards_scope_fault
+    # hd: _fold
     def _fold(acc, pair):
         message, verdict = pair
         return _pick(
@@ -615,9 +615,9 @@ def mailbox(actor_ref, at_time, events, viewing_session):
 
 # --- with_rollback_outcome -------------------------------------------------------------------------
 
-# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome -> test=python/honest-alerts/conformance/laws_with_rollback_outcome.py::probe_with_rollback_outcome
-# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome keeps the triggering evidence and adds the rollback reason -> test=python/honest-alerts/conformance/laws_with_rollback_outcome_failed_rollback.py::probe_with_rollback_outcome_failed_rollback
-# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome returns the triggering fault unchanged after a successful rollback -> test=python/honest-alerts/conformance/laws_with_rollback_outcome_successful_rollback.py::probe_with_rollback_outcome_successful_rollback
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome -> test=python/honest-alerts/conformance/laws_with_rollback_outcome.py::probe_with_rollback_outcome
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome keeps the triggering evidence and adds the rollback reason -> test=python/honest-alerts/conformance/laws_with_rollback_outcome_failed_rollback.py::probe_with_rollback_outcome_failed_rollback
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome returns the triggering fault unchanged after a successful rollback -> test=python/honest-alerts/conformance/laws_with_rollback_outcome_successful_rollback.py::probe_with_rollback_outcome_successful_rollback
 # hd: with_rollback_outcome
 def with_rollback_outcome(fault, rolled):
     # A failed rollback keeps the triggering Fault and adds its own reason as detail.rollback.

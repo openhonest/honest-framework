@@ -62,3 +62,53 @@ test("activate does not re-init a module already loaded", async () => {
   assert.deepEqual(loaded, ["honest-format"]);
   assert.deepEqual(inits, []); // already loaded -> nothing fresh -> no init
 });
+
+test("activate includes a matching subtree root before its descendants", async () => {
+  const root = { ...el({ "hf-format": "date" }), matches: (selector) => selector.includes("[hf-format]") };
+  const child = el({ "hf-format": "currency" });
+  const initialized = [];
+  const emitted = [];
+  const loaded = await activate(root, {
+    query: () => [child],
+    vocabulary: VOCAB,
+    importer: async () => ({ autoInit: (target) => initialized.push(target) }),
+    loaded: [],
+    emit: (element, config) => emitted.push([element, config.config.format]),
+  });
+  assert.deepEqual(loaded, ["honest-format"]);
+  assert.deepEqual(initialized, [root]);
+  assert.deepEqual(emitted, [[root, "date"], [child, "currency"]]);
+
+  const unmatched = { ...root, matches: () => false };
+  assert.deepEqual(await activate(unmatched, {
+    query: () => [],
+    vocabulary: VOCAB,
+    importer: assert.fail,
+    loaded: [],
+    emit: assert.fail,
+  }), []);
+});
+
+test("activate reports each rendered component, including a nested component with the same block", async () => {
+  const component = (block) => ({ matches: (selector) => selector === "[data-component]", getAttribute: (name) => {
+    assert.equal(name, "data-component");
+    return block;
+  } });
+  const root = component("card");
+  const nested = component("card");
+  const rendered = [];
+  const deps = {
+    query: (target, selector) => {
+      assert.equal(target, root);
+      return selector === "[data-component]" ? [nested] : [];
+    },
+    vocabulary: VOCAB,
+    importer: assert.fail,
+    loaded: [],
+    emit: assert.fail,
+    emitRendered: (element, event) => rendered.push([element, event]),
+  };
+  await activate(root, deps);
+  const event = { event_type: "hf.component.rendered", payload: { component: "card" } };
+  assert.deepEqual(rendered, [[root, event], [nested, event]]);
+});

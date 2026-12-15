@@ -1,0 +1,4 @@
+{
+  "honest-dispatch/src/honest_dispatch/__init__.py:constant_replace \"\"\"Transport-independent last-mile delivery through registered adapters.\"\"\"->\"\"@Point(row=0, column=0)-Point(row=0, column=75)": "Only the module docstring changes. Removing it leaves identical executable ASTs. Exact approval msg_dc9d92e21285, temporary pending BMS.",
+  "honest-dispatch/src/honest_dispatch/registry.py:constant_replace \"\"\"Pure value registry for explicitly registered delivery channels.\"\"\"->\"\"@Point(row=0, column=0)-Point(row=0, column=70)": "Only the module docstring changes. Removing it leaves identical executable ASTs. Exact approval msg_dc9d92e21285, temporary pending BMS."
+}

@@ -10,12 +10,12 @@ def probe__unknown_grammar_sorted_names():
         return [f"cannot import _unknown_grammar: {exc}"]
 
     language = "unknown-grammar"
-    names = "css, elixir, go, hd, html, javascript, jinja, php, python, ruby"
+    names = "css elixir go hd html javascript jinja php python ruby".split()
     got = _unknown_grammar(language)
     detail = got.get("err", {}) if isinstance(got, dict) else {}
     message = detail.get("message", "")
     observed = (detail.get("code"), detail.get("category"), detail.get("detail"))
-    expected = ("unknown_grammar", "server", {"language": language})
-    if observed != expected or language not in message or names not in message:
-        return [f"expected {language!r} and the sorted supported names {names!r} in a server fault, got {got!r}"]
+    expected = ("unknown_grammar", "server", {"language": language, "supported": names})
+    if observed != expected or language not in message or ", ".join(names) not in message:
+        return [f"expected {language!r} and the sorted supported names {names!r} in the detail and message of a server fault, got {got!r}"]
     return []

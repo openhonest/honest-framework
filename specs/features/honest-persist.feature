@@ -210,6 +210,12 @@ Feature: honest-persist — Persistence contracts
     When crew_start is called
     Then it hands one drainer per writer to the runtime, each running the turn it was given, and keeps them so they can be stopped, answering Crew | Fault, awaited, writing process
 
+  Scenario: crew_start drains later deposits after an idle turn and a rejected write
+    Given one writer and a drainer that has finished an idle turn
+    When a caller deposits a write that violates a constraint and then deposits a valid write
+    Then the first ticket returns the driver Fault and the later ticket returns its actual count
+    And the same drainer stops when the crew receives its stop signal
+
   Scenario: crew_stop stops every drainer and waits for each to put its connection down
     Given crew: Crew
     When crew_stop is called
@@ -550,6 +556,43 @@ Feature: honest-persist — Persistence contracts
     Then it turns one schema change into the statements that carry it out, and a replicated database is handed a different spelling for the same change, answering list<Statement> | Fault | NoMatch, invoking how_to_spell and spell_view
     And the NoMatch spell_view answers travels out through this return as it stands, because a create_view is one of the changes this spells and spelling it means compiling the view's own declaration
     And a Fault on this card means the change itself cannot be carried out on this engine, a fact about the engine and not about anything the host wrote
+
+  Scenario: spell_operation applies a PostgreSQL column delta in place
+    Given live and target schemas differ in column type, nullability, or default
+    When difference produces the operation and spell_operation spells it for PostgreSQL
+    Then SQL alters the existing named column and performs only the changed actions
+    And a type alteration casts the existing column values
+    And a replaced default is removed before converting the existing values
+    And a target-only operation or unsupported constraint alteration yields a Fault
+    And no alteration issues DROP COLUMN
+
+  Scenario: _column_changes records old and new type, nullability and default without discarding other changed rules
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result records old and new type, nullability and default without discarding other changed rules
+
+  Scenario: _column_rule_values collects values for one declared constraint kind on one column
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result collects values for one declared constraint kind on one column
+
+  Scenario: _other_column_rules retains the constraints outside type, nullability and default inference
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result retains the constraints outside type, nullability and default inference
+
+  Scenario: _column_delta retains exact before and after values when they differ
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result retains exact before and after values when they differ
+
+  Scenario: _postgres_type_action casts the existing value to the mapped PostgreSQL storage type
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result casts the existing value to the mapped PostgreSQL storage type
+
+  Scenario: _postgres_default_action distinguishes an absent default from explicit NULL
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result distinguishes an absent default from explicit NULL
+
+  Scenario: _alter_postgresql_column emits only the supported in-place actions and refuses an incomplete delta
+    Given the PostgreSQL column alterations in the producer-to-speller probe
+    Then the spell_operation result emits only the supported in-place actions and refuses an incomplete delta
 
   Scenario: join_between works out the join from the foreign key the model already declared
     Given near: Model and far: Model and condition: Condition
@@ -972,3 +1015,391 @@ Feature: honest-persist — Persistence contracts
     Given the query inputs described by the declaration
     When the query path calls _the_key_declared
     Then it must assemble a join from the first declared key
+
+  Scenario: _the_first_fault_or propagates the first refusal before building SQL
+    Given the associated Persist conformance inputs
+    Then the function propagates the first refusal before building SQL
+
+  Scenario: type_spelled returns the known storage spelling or refuses an unknown type
+    Given the associated Persist conformance inputs
+    Then the function returns the known storage spelling or refuses an unknown type
+
+  Scenario: _default_clause writes a declared default in the engine's literal spelling
+    Given the associated Persist conformance inputs
+    Then the function writes a declared default in the engine's literal spelling
+
+  Scenario: _definition assembles the column type and declared constraints
+    Given the associated Persist conformance inputs
+    Then the function assembles the column type and declared constraints
+
+  Scenario: _reference_clause spells the foreign key and its deletion action
+    Given the associated Persist conformance inputs
+    Then the function spells the foreign key and its deletion action
+
+  Scenario: _over_its_columns builds the constraint speller for the supplied keyword
+    Given the associated Persist conformance inputs
+    Then the function builds the constraint speller for the supplied keyword
+
+  Scenario: _spell_column_constraint spells an ordered list of quoted constraint columns
+    Given the associated Persist conformance inputs
+    Then the function spells an ordered list of quoted constraint columns
+
+  Scenario: _table_body collects all column and table constraints for CREATE TABLE
+    Given the associated Persist conformance inputs
+    Then the function collects all column and table constraints for CREATE TABLE
+
+  Scenario: _constraint_clause refuses a table constraint this speller cannot express
+    Given the associated Persist conformance inputs
+    Then the function refuses a table constraint this speller cannot express
+
+  Scenario: _index_statement spells the declared index on its named table
+    Given the associated Persist conformance inputs
+    Then the function spells the declared index on its named table
+
+  Scenario: _create_table spells the table and its indexes
+    Given the associated Persist conformance inputs
+    Then the function spells the table and its indexes
+
+  Scenario: _spell_new_table assembles CREATE TABLE and its index statements using the captured operation
+    Given the associated Persist conformance inputs
+    Then the function assembles CREATE TABLE and its index statements using the captured operation
+
+  Scenario: _add_column spells the new column of an existing table
+    Given the associated Persist conformance inputs
+    Then the function spells the new column of an existing table
+
+  Scenario: _spell_added_column spells the captured column with its existing table name
+    Given the associated Persist conformance inputs
+    Then the function spells the captured column with its existing table name
+
+  Scenario: _named_column selects the named column from the operation
+    Given the associated Persist conformance inputs
+    Then the function selects the named column from the operation
+
+  Scenario: _rebuild retains unchanged non-PostgreSQL reconstruction spelling
+    Given the associated Persist conformance inputs
+    Then the function retains unchanged non-PostgreSQL reconstruction spelling
+
+  Scenario: _spell_rebuilt_table assembles reconstruction for the captured operation
+    Given the associated Persist conformance inputs
+    Then the function assembles reconstruction for the captured operation
+
+  Scenario: _copy writes the INSERT SELECT that retains the common columns
+    Given the associated Persist conformance inputs
+    Then the function writes the INSERT SELECT that retains the common columns
+
+  Scenario: _create_view turns a compiled SELECT into CREATE VIEW
+    Given the associated Persist conformance inputs
+    Then the function turns a compiled SELECT into CREATE VIEW
+
+  Scenario: _compiled_view preserves a compiled SELECT or its refusal
+    Given the associated Persist conformance inputs
+    Then the function preserves a compiled SELECT or its refusal
+
+  Scenario: _mechanism_operations records the supported mechanism and engine metadata
+    Given the associated Persist conformance inputs
+    Then the function records the supported mechanism and engine metadata
+
+  Scenario: _columns_of emits add drop and alter operations from the column comparison
+    Given the associated Persist conformance inputs
+    Then the function emits add drop and alter operations from the column comparison
+
+  Scenario: _views_of drops and recreates a changed view
+    Given the associated Persist conformance inputs
+    Then the function drops and recreates a changed view
+
+  Scenario: _no_order_works reports the cycle that prevents a complete ordering
+    Given the associated Persist conformance inputs
+    Then the function reports the cycle that prevents a complete ordering
+
+  Scenario: _must_run_before builds the predecessor sets used to identify dependency cycles
+    Given the associated Persist conformance inputs
+    Then the function builds the predecessor sets used to identify dependency cycles
+
+  Scenario: _a_column_dropped requires a declared permission to drop the column
+    Given the associated Persist conformance inputs
+    Then the function requires a declared permission to drop the column
+
+  Scenario: _a_column_narrowed names values that may no longer fit the column
+    Given the associated Persist conformance inputs
+    Then the function names values that may no longer fit the column
+
+  Scenario: _a_table_dropped checks the declared permission to drop the table
+    Given the associated Persist conformance inputs
+    Then the function checks the declared permission to drop the table
+
+  Scenario: _a_view_dropped requires the view to be named in dropping_views
+    Given the associated Persist conformance inputs
+    Then the function requires the view to be named in dropping_views
+
+  Scenario: _nothing_declares_this explains why an impossible loss has no permission
+    Given the associated Persist conformance inputs
+    Then the function explains why an impossible loss has no permission
+
+  Scenario: _refuse_owned reports the model names using reserved prefixes
+    Given the associated Persist conformance inputs
+    Then the function reports the model names using reserved prefixes
+
+  Scenario: _refuse_ambiguous reports competing rename and drop explanations
+    Given the associated Persist conformance inputs
+    Then the function reports competing rename and drop explanations
+
+  # hd: python/honest-persist/honest-persist.hd::_take_a_ticket
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _take_a_ticket records the Statement and wakes the crew with a fresh ticket
+    Given the crew inputs for _take_a_ticket
+    When the owning crew operation runs
+    Then its _take_a_ticket step records the Statement and wakes the crew with a fresh ticket
+
+  # hd: python/honest-persist/honest-persist.hd::_no_such_ticket
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _no_such_ticket reports no_such_ticket when no waiter holds the ticket
+    Given the crew inputs for _no_such_ticket
+    When the owning crew operation runs
+    Then its _no_such_ticket step reports no_such_ticket when no waiter holds the ticket
+
+  # hd: python/honest-persist/honest-persist.hd::_wait_for_the_outcome
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _wait_for_the_outcome consumes the waiter after the ticket settles
+    Given the crew inputs for _wait_for_the_outcome
+    When the owning crew operation runs
+    Then its _wait_for_the_outcome step consumes the waiter after the ticket settles
+
+  # hd: python/honest-persist/honest-persist.hd::_forget
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _forget removes the completed statement and its arrival
+    Given the crew inputs for _forget
+    When the owning crew operation runs
+    Then its _forget step removes the completed statement and its arrival
+
+  # hd: python/honest-persist/honest-persist.hd::_fill_it
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _fill_it delivers the receipt to the live waiter and forgets the write
+    Given the crew inputs for _fill_it
+    When the owning crew operation runs
+    Then its _fill_it step delivers the receipt to the live waiter and forgets the write
+
+  # hd: python/honest-persist/honest-persist.hd::_nobody_is_waiting
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _nobody_is_waiting logs an uncollected outcome and forgets the write
+    Given the crew inputs for _nobody_is_waiting
+    When the owning crew operation runs
+    Then its _nobody_is_waiting step logs an uncollected outcome and forgets the write
+
+  # hd: python/honest-persist/honest-persist.hd::_run_drainer
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _run_drainer runs successive turns until stop or a reported driver miss
+    Given the crew inputs for _run_drainer
+    When the owning crew operation runs
+    Then its _run_drainer step runs successive turns until stop or a reported driver miss
+
+  # hd: python/honest-persist/honest-persist.hd::_start_one_per_writer
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _start_one_per_writer keeps one running drainer task for each writer
+    Given the crew inputs for _start_one_per_writer
+    When the owning crew operation runs
+    Then its _start_one_per_writer step keeps one running drainer task for each writer
+
+  # hd: python/honest-persist/honest-persist.hd::_there_is_work_already
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _there_is_work_already returns immediately for an already deposited write
+    Given the crew inputs for _there_is_work_already
+    When the owning crew operation runs
+    Then its _there_is_work_already step returns immediately for an already deposited write
+
+  # hd: python/honest-persist/honest-persist.hd::_sleep_until_something_happens
+  # conformance: python/honest-persist/conformance/probe_crew_successive_turns.py
+  Scenario: _sleep_until_something_happens waits on arrival or stop up to the idle interval
+    Given the crew inputs for _sleep_until_something_happens
+    When the owning crew operation runs
+    Then its _sleep_until_something_happens step waits on arrival or stop up to the idle interval
+
+  # hd: python/honest-persist/honest-persist.hd::_run_displaced
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _run_displaced calls the displaced signal handler once
+    Given the crew inputs for _run_displaced
+    When the owning crew operation runs
+    Then its _run_displaced step calls the displaced signal handler once
+
+  # hd: python/honest-persist/honest-persist.hd::_run_the_shutdown_now
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _run_the_shutdown_now drives asynchronous shutdown to completion with no running loop
+    Given the crew inputs for _run_the_shutdown_now
+    When the owning crew operation runs
+    Then its _run_the_shutdown_now step drives asynchronous shutdown to completion with no running loop
+
+  # hd: python/honest-persist/honest-persist.hd::_hand_the_shutdown_to_the_loop
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _hand_the_shutdown_to_the_loop schedules shutdown on the running event loop
+    Given the crew inputs for _hand_the_shutdown_to_the_loop
+    When the owning crew operation runs
+    Then its _hand_the_shutdown_to_the_loop step schedules shutdown on the running event loop
+
+  # hd: python/honest-persist/honest-persist.hd::_the_door
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _the_door runs or schedules the shutdown coroutine after a signal
+    Given the crew inputs for _the_door
+    When the owning crew operation runs
+    Then its _the_door step runs or schedules the shutdown coroutine after a signal
+
+  # hd: python/honest-persist/honest-persist.hd::_detect_loop
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _detect_loop distinguishes an active loop from its absence
+    Given the crew inputs for _detect_loop
+    When the owning crew operation runs
+    Then its _detect_loop step distinguishes an active loop from its absence
+
+  # hd: python/honest-persist/honest-persist.hd::_a_handler_that_chains
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _a_handler_that_chains builds a handler that still calls the displaced handler
+    Given the crew inputs for _a_handler_that_chains
+    When the owning crew operation runs
+    Then its _a_handler_that_chains step builds a handler that still calls the displaced handler
+
+  # hd: python/honest-persist/honest-persist.hd::handler
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: handler runs the shutdown door before the displaced handler
+    Given the crew inputs for handler
+    When the owning crew operation runs
+    Then its handler step runs the shutdown door before the displaced handler
+
+  # hd: python/honest-persist/honest-persist.hd::_put_ours_in_front
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _put_ours_in_front installs the chained platform signal handler
+    Given the crew inputs for _put_ours_in_front
+    When the owning crew operation runs
+    Then its _put_ours_in_front step installs the chained platform signal handler
+
+  # hd: python/honest-persist/honest-persist.hd::_put_on_the_list
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _put_on_the_list records the handle requesting replication at shutdown
+    Given the crew inputs for _put_on_the_list
+    When the owning crew operation runs
+    Then its _put_on_the_list step records the handle requesting replication at shutdown
+
+  # hd: python/honest-persist/honest-persist.hd::read_registered
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: read_registered supplies the registered handles to the shutdown path
+    Given the crew inputs for read_registered
+    When the owning crew operation runs
+    Then its read_registered step supplies the registered handles to the shutdown path
+  # hd: python/honest-persist/honest-persist.hd::schema_inspect
+  Scenario: schema_inspect restores registered View definitions without listing the registry as a user table
+    Given a declared View created through the migration speller with named columns and refresh metadata
+    When schema_inspect reads the same SQLite store
+    Then it returns the exact persisted View and no _hp_object user table
+    And diffing the live view against the same declaration produces no operation
+    And inspecting a registry row with invalid JSON or an invalid View returns invalid_view_definition
+    And dropping the view through the migration speller removes its registry row
+
+  # hd: python/honest-persist/honest-persist.hd::_valid_cadence
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _valid_cadence rejects a cadence without both declared numeric fields
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::_valid_condition
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _valid_condition checks that a persisted condition carries its declared comparison structure
+    Given a declared view in a migration
+    When the registered view is written or read
+    Then the stored view preserves its definition and the registry stays private
+
+  # hd: python/honest-persist/honest-persist.hd::_valid_declaration
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _valid_declaration refuses a truncated or malformed query declaration
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::_valid_view
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _valid_view requires the exact View fields and matching catalogue name
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::_invalid_view
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _invalid_view identifies the registry view whose definition cannot be read
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::_unique_fields
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _unique_fields rejects ambiguous duplicate JSON object keys
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::_ask
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _ask binds the table name when reading a catalogue question
+    Given a base table in the engine catalogue
+    When schema_inspect reads its catalogue answers
+    Then the live schema retains the base table and its declared column types
+
+  # hd: python/honest-persist/honest-persist.hd::_the_rules_a_catalogue_carries
+  # conformance: python/honest-persist/conformance/laws_hp.py
+  Scenario: _the_rules_a_catalogue_carries reads the kind and name of a catalogue constraint
+    Given a base table in the engine catalogue
+    When schema_inspect reads its catalogue answers
+    Then the live schema retains the base table and its declared column types
+
+  # hd: python/honest-persist/honest-persist.hd::_a_table_out_of_the_answers
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _a_table_out_of_the_answers reconstructs columns and constraints from the catalogue answers
+    Given a base table in the engine catalogue
+    When schema_inspect reads its catalogue answers
+    Then the live schema retains the base table and its declared column types
+
+  # hd: python/honest-persist/honest-persist.hd::_a_column
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _a_column resolves the catalogue column type into its declared spelling
+    Given a base table in the engine catalogue
+    When schema_inspect reads its catalogue answers
+    Then the live schema retains the base table and its declared column types
+
+  # hd: python/honest-persist/honest-persist.hd::_one_table
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _one_table reads the columns indexes and constraints for exactly one table
+    Given a base table in the engine catalogue
+    When schema_inspect reads its catalogue answers
+    Then the live schema retains the base table and its declared column types
+
+  # hd: python/honest-persist/honest-persist.hd::_drop_view
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: _drop_view removes the view and its registry row in one migration transaction
+    Given a registered view
+    When the view is dropped
+    Then the corresponding registry row disappears
+
+  # hd: python/honest-persist/honest-persist.hd::encode_registered_view
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: encode_registered_view preserves the exact declared View JSON fields
+    Given a declared view in a migration
+    When the registered view is written or read
+    Then the stored view preserves its definition and the registry stays private
+
+  # hd: python/honest-persist/honest-persist.hd::decode_registered_view
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: decode_registered_view refuses invalid definitions and restores all valid View fields
+    Given JSON from a registered view including its defining fields
+    When the inspector reads an invalid row
+    Then inspection returns invalid_view_definition
+
+  # hd: python/honest-persist/honest-persist.hd::view_registry_store
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: view_registry_store binds the name and definition in the atomic create migration
+    Given a declared view in a migration
+    When the registered view is written or read
+    Then the stored view preserves its definition and the registry stays private
+
+  # hd: python/honest-persist/honest-persist.hd::view_registry_remove
+  # conformance: python/honest-persist/conformance/probe_view_registry.py
+  Scenario: view_registry_remove deletes only a View registry row during the drop migration
+    Given a registered view
+    When the view is dropped
+    Then the corresponding registry row disappears

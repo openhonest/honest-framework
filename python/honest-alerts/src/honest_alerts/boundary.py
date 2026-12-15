@@ -2,15 +2,12 @@
 orchestrators that compose the pure core with I/O, and the three unit-1 doors. I/O lives here; the
 pure core in pure.py takes data and returns data (P03)."""
 
-import json
-import os
-import uuid
 import time
-
 import honest_observe as HO
 
 from honest_alerts._util import _get, _pick
-from honest_alerts.faults import alert_tables_schema, alerts_fault
+from honest_alerts import store
+from honest_alerts.faults import alerts_fault
 from honest_alerts.pure import (
     build_ack_event,
     build_message,
@@ -30,24 +27,15 @@ NOTHING = None
 _ALERT_EVENT_VERSION = "1"
 
 
-# A table manifest by name out of alert_tables_schema(): the table-touching readers and writers read
-# their table name and columns from the manifest rather than hardcoding them (section 10b). A lambda,
-# not a column-0 def, so it adds no declared function.
-_table_manifest = lambda name: next(filter(lambda table: table["table"] == name, alert_tables_schema()))
-
-
 # --- readers (pull from the world) -----------------------------------------------------------------
 
 # inherits: hd=python/honest-alerts/honest-alerts.hd::new_message_id -> feature=specs/features/honest-alerts.feature::new_message_id -> test=python/honest-alerts/conformance/laws_new_message_id.py::probe_new_message_id
 # hd: new_message_id
 def new_message_id():
     """Read the clock and entropy parts from which run_send assembles the message UUID."""
-    unix_ms = time.time_ns() // 1_000_000
-    random_a = int.from_bytes(os.urandom(2), "big")
-    random_b = int.from_bytes(os.urandom(8), "big")
-    return {"unix_ms": unix_ms, "random_a": random_a, "random_b": random_b}
+    return store.sample_message_id()
 
-
+# inherits: hd=python/honest-alerts/honest-alerts.hd::now -> feature=specs/features/honest-alerts.feature::now -> test=python/honest-alerts/conformance/laws_now.py::probe_now
 # hd: now
 def now():
     """Pull the current wall-clock time as epoch seconds UTC (section 3.1, 6.1, 10). It reads the
@@ -56,14 +44,7 @@ def now():
     return int(time.time())
 
 
-# A stored registered-types row decodes message_versions from JSON text back to the version list. A
-# lambda over the raw row. A row of None (no record) is the NOTHING answer.
-_decode_registered = lambda message_type, versions_text: {
-    "message_type": message_type,
-    "message_versions": json.loads(versions_text),
-}
-
-
+# inherits: hd=python/honest-alerts/honest-alerts.hd::read_registered_type -> feature=specs/features/honest-alerts.feature::read_registered_type -> test=python/honest-alerts/conformance/laws_read_registered_type.py::probe_read_registered_type
 # hd: read_registered_type
 async def read_registered_type(message_type, conn):
     """Read the registered-types table for the RegisteredType record of one message_type (section
@@ -73,26 +54,9 @@ async def read_registered_type(message_type, conn):
     manifest rather than hardcoding them (section 10b). run_send invokes it (a NOTHING answer or a
     version outside the set is a client fault build_message returns); run_register_message_type invokes
     it to read the existing registration before deciding the re-registration rule (section 3b.3)."""
-    manifest = _table_manifest("alert_registered_types")
-    table = manifest["table"]
+    return store.load_registered_type(message_type, conn)
 
-    def _read():
-        row = conn.execute(
-            f"SELECT message_type, message_versions FROM {table} WHERE message_type = ?",
-            (message_type,),
-        ).fetchone()
-        return _pick(row is None, lambda: NOTHING, lambda: _decode_registered(row[0], row[1]))
-
-    # The registry table may not exist yet on a store with no alerts migration (the send door's
-    # unregistered case): a missing table is a declared bounded case meaning no registration, the
-    # NOTHING answer, decided by reading sqlite_master rather than by catching a query exception, so
-    # absence is a visible branch (P16), not a swallowed defect.
-    present = conn.execute(
-        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
-    ).fetchone()[0]
-    return _pick(present == 0, lambda: NOTHING, _read)
-
-
+# inherits: hd=python/honest-alerts/honest-alerts.hd::read_routes -> feature=specs/features/honest-alerts.feature::read_routes -> test=python/honest-alerts/conformance/laws_read_routes.py::probe_read_routes
 # hd: read_routes
 async def read_routes(message_type, conn):
     """Read the alert_routes routing table for the routes that could match a message type (section 5,
@@ -101,36 +65,12 @@ async def read_routes(message_type, conn):
     the injected PEP 249 connection. It reads the alert_routes table name and columns from the
     alert_tables_schema manifest rather than hardcoding them (section 10b). run_send invokes it and
     passes the routes to supervise."""
-    manifest = _table_manifest("alert_routes")
-    table = manifest["table"]
-    columns = manifest["columns"]
-    rows = conn.execute(f"SELECT {', '.join(columns)} FROM {table}").fetchall()
-    return [_decode_route(dict(zip(columns, row))) for row in rows]
-
-
-# One stored alert_routes row decodes its JSON-text columns (channels, escalation) and its integer
-# priority back to an AlertRoute; a null escalation stays NOTHING. A lambda over the raw column map.
-_decode_json = lambda text: _pick(text is None, lambda: NOTHING, lambda: json.loads(text))
-_decode_route = lambda raw: {
-    "route_id": raw["route_id"],
-    "message_type": raw["message_type"],
-    "sender_type": _pick(raw["sender_type"] is None, lambda: NOTHING, lambda: raw["sender_type"]),
-    "channels": _decode_json(raw["channels"]),
-    "escalation": _decode_json(raw["escalation"]),
-    "priority": int(raw["priority"]),
-}
+    return store.load_routes(conn)
 
 
 # --- output boundaries (write) ---------------------------------------------------------------------
 
-# A JSON-structured column is stored as JSON text, a scalar as its value: the one place the delivery
-# and registry writes serialize a column by its declared kind. Named once.
-_JSON_COLUMNS = {"channels", "escalation", "message_versions", "recipient"}
-_to_cell = lambda column, value: _pick(
-    column in _JSON_COLUMNS, lambda: json.dumps(value), lambda: _pick(value is None, lambda: None, lambda: str(value))
-)
-
-
+# inherits: hd=python/honest-alerts/honest-alerts.hd::write_delivery -> feature=specs/features/honest-alerts.feature::write_delivery -> test=python/honest-alerts/conformance/laws_write_delivery.py::probe_write_delivery
 # hd: write_delivery
 async def write_delivery(delivery, conn):
     """Write one pending delivery record into the alert_deliveries queue table through honest-persist
@@ -143,23 +83,7 @@ async def write_delivery(delivery, conn):
     run_send to roll back through rollback_send. It reads the table name and columns from the
     alert_tables_schema manifest rather than hardcoding them (section 10b). run_send invokes it once per
     delivery in the plan and branches the two arms via the pure recognizer is_failed_arm."""
-    manifest = _table_manifest("alert_deliveries")
-    table = manifest["table"]
-    columns = manifest["columns"]
-    # delivery_id is this row's key; the supervisor's Delivery carries no id, so the write mints one
-    # fresh here at the write boundary, the single place the queue row is formed.
-    row = dict(delivery)
-    row["delivery_id"] = str(uuid.uuid4())
-    values = tuple(_to_cell(column, _get(row, column, None)) for column in columns)
-    placeholders = ", ".join("?" for _ in columns)
-    # The insert is the one piece of I/O; its driver error is caught here, at the terminus boundary,
-    # and reported by value (P03, P24). The DeliveryWriteFailed arm carries the error string so run_send
-    # can carry the writer reason into its delivery_write_failed Fault.
-    try:
-        conn.execute(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders})", values)
-    except Exception as error:  # the insert's driver refusal, reported by value, never raised past here
-        return {"detail": str(error)}
-    return {"ok": True}
+    return store.insert_delivery(delivery, conn)
 
 
 # inherits: hd=python/honest-alerts/honest-alerts.hd::write_registered_type -> feature=specs/features/honest-alerts.feature::write_registered_type -> test=python/honest-alerts/conformance/laws_write_registered_type.py::probe_write_registered_type
@@ -167,21 +91,9 @@ async def write_delivery(delivery, conn):
 # hd: write_registered_type
 async def write_registered_type(registered_type, conn):
     """Write and commit one registration. A driver refusal preserves the caller's transaction."""
-    manifest = _table_manifest("alert_registered_types")
-    table = manifest["table"]
-    columns = manifest["columns"]
-    values = tuple(_to_cell(column, _get(registered_type, column, None)) for column in columns)
-    placeholders = ", ".join("?" for _ in columns)
-    # PEP 249 drivers can expose their own IntegrityError on the connection.
-    refusal = getattr(conn, "IntegrityError", ())
-    try:
-        conn.execute(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders})", values)
-    except refusal as error:
-        return {"ok": False, "reason": str(error)}
-    conn.commit()
-    return {"ok": True}
+    return store.insert_registration(registered_type, conn)
 
-
+# inherits: hd=python/honest-alerts/honest-alerts.hd::emit -> feature=specs/features/honest-alerts.feature::emit -> test=python/honest-alerts/conformance/laws_emit.py::probe_emit
 # hd: emit
 async def emit(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn):
     """The emit seam into honest-observe: honest-alerts calls honest-observe's frozen emit door to
@@ -199,7 +111,7 @@ async def emit(event_type, aggregate_type, aggregate_id, payload, context, event
     return (P24)."""
     return await HO.emit(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn)
 
-
+# inherits: hd=python/honest-alerts/honest-alerts.hd::append_in_transaction -> feature=specs/features/honest-alerts.feature::append_in_transaction -> test=python/honest-alerts/conformance/laws_append_in_transaction_seam.py::probe_seam_appends_without_committing_and_returns_observe_event
 # hd: append_in_transaction
 async def append_in_transaction(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn):
     """The append_in_transaction seam into honest-observe: honest-alerts calls honest-observe's frozen
@@ -228,19 +140,7 @@ async def append_in_transaction(event_type, aggregate_type, aggregate_id, payloa
 # inherits: hd=python/honest-alerts/honest-alerts.hd::begin_send -> feature=specs/features/honest-alerts.feature::begin_send answers unavailable when the transaction cannot be established or read -> test=python/honest-alerts/conformance/laws_begin_send_unavailable.py::probe_begin_send_unavailable
 # hd: begin_send
 async def begin_send(conn):
-    # Acquire the send's one owned transaction. autocommit=False keeps a driver transaction open at
-    # all times, so a send can never own one. This never commits and never rolls back.
-    try:
-        match getattr(conn, "autocommit", NOTHING):
-            case False:
-                return {"answer": "unavailable", "detail": "autocommit=False keeps a transaction open at all times"}
-        match conn.in_transaction:
-            case True:
-                return {"answer": "active", "detail": NOTHING}
-        conn.execute("BEGIN")
-    except Exception as error:  # reported by value, never raised past here
-        return {"answer": "unavailable", "detail": str(error)}
-    return {"answer": "acquired", "detail": NOTHING}
+    return store.acquire_send(conn)
 
 
 # inherits: hd=python/honest-alerts/honest-alerts.hd::commit_send -> feature=specs/features/honest-alerts.feature::commit_send -> test=python/honest-alerts/conformance/laws_commit_send.py::probe_commit_send
@@ -248,17 +148,7 @@ async def begin_send(conn):
 # inherits: hd=python/honest-alerts/honest-alerts.hd::commit_send -> feature=specs/features/honest-alerts.feature::commit_send reports a failed commit by value without rolling back -> test=python/honest-alerts/conformance/laws_commit_send_failed_without_rollback.py::probe_commit_send_failed_without_rollback
 # hd: commit_send
 async def commit_send(conn):
-    # conn.commit() does nothing under autocommit=True. A failed commit may leave the transaction
-    # open, and run_send ends it through rollback_send.
-    try:
-        match getattr(conn, "autocommit", NOTHING):
-            case True:
-                conn.execute("COMMIT")
-            case _:
-                conn.commit()
-    except Exception as error:  # reported by value, never raised past here
-        return {"detail": str(error)}
-    return {"ok": True}
+    return store.finish_send(conn, store.commit_owned, "ok")
 
 
 # inherits: hd=python/honest-alerts/honest-alerts.hd::rollback_send -> feature=specs/features/honest-alerts.feature::rollback_send -> test=python/honest-alerts/conformance/laws_rollback_send.py::probe_rollback_send
@@ -267,19 +157,7 @@ async def commit_send(conn):
 # inherits: hd=python/honest-alerts/honest-alerts.hd::rollback_send -> feature=specs/features/honest-alerts.feature::rollback_send succeeds under autocommit True when SQLite already ended the transaction -> test=python/honest-alerts/conformance/laws_rollback_send_transaction_already_ended.py::probe_rollback_send_transaction_already_ended
 # hd: rollback_send
 async def rollback_send(conn):
-    # conn.rollback() does nothing under autocommit=True, and ROLLBACK raises when SQLite has already
-    # ended the transaction.
-    try:
-        match getattr(conn, "autocommit", NOTHING):
-            case True:
-                match conn.in_transaction:
-                    case True:
-                        conn.execute("ROLLBACK")
-            case _:
-                conn.rollback()
-    except Exception as error:  # reported by value, never raised past here
-        return {"detail": str(error)}
-    return {"rolled_back": True}
+    return store.finish_send(conn, store.rollback_owned, "rolled_back")
 
 
 # Recognize honest-observe's Fault arm (and honest-alerts' own) by the reserved is_err tag. A lambda.
@@ -387,7 +265,7 @@ async def run_send(message_type, recipient, payload, opts, context, conn):
     # Stage 2: append alert.sent onto the SAME open transaction without committing, so the rows and the
     # event share one fate. An honest-observe Fault rolls back and carries observe's own code and detail
     # through, so a read-stage sequence_read marker is not lost at the seam.
-    appended = await append_in_transaction(
+    appended = await append_owned_send(
         "alert.sent", "alert", message_id, message, context, _ALERT_EVENT_VERSION, conn
     )
     match _is_err(appended):
@@ -422,7 +300,7 @@ async def run_send(message_type, recipient, payload, opts, context, conn):
             return with_rollback_outcome(fault, rolled)
     return {"delivered": len(plan["deliveries"])}
 
-
+# inherits: hd=python/honest-alerts/honest-alerts.hd::run_acknowledge -> feature=specs/features/honest-alerts.feature::run_acknowledge -> test=python/honest-alerts/conformance/laws_run_acknowledge.py::probe_run_acknowledge
 # hd: run_acknowledge
 async def run_acknowledge(message_id, actor_ref, reply_payload, session, acknowledged_at, context, conn):
     """Run the acknowledge path, the single mutator of the acknowledgment event (section 9.1, 10). It
@@ -450,7 +328,7 @@ async def run_acknowledge(message_id, actor_ref, reply_payload, session, acknowl
 
 
 # --- doors (the world calls in here; nothing inside the module calls them) -------------------------
-
+# inherits: hd=python/honest-alerts/honest-alerts.hd::register_message_type -> feature=specs/features/honest-alerts.feature::register_message_type -> test=python/honest-alerts/conformance/laws_register_message_type.py::probe_register_message_type
 # hd: register_message_type
 async def register_message_type(message_type, message_versions, context, conn):
     """The message-type registration door: a registering application declares the closed set of
@@ -460,7 +338,7 @@ async def register_message_type(message_type, message_versions, context, conn):
     and the versions now recorded, or a Fault, never raising. One of the three unit-1 doors."""
     return await run_register_message_type(message_type, message_versions, context, conn)
 
-
+# inherits: hd=python/honest-alerts/honest-alerts.hd::send -> feature=specs/features/honest-alerts.feature::send -> test=python/honest-alerts/conformance/laws_send.py::probe_send
 # hd: send
 async def send(message_type, recipient, payload, opts, context, conn):
     """The primary send door: fire and forget with respect to the sender (section 8.1). The world calls
@@ -469,7 +347,7 @@ async def send(message_type, recipient, payload, opts, context, conn):
     because the calling link decides whether a failed send stops its chain."""
     return await run_send(message_type, recipient, payload, opts, context, conn)
 
-
+# inherits: hd=python/honest-alerts/honest-alerts.hd::acknowledge -> feature=specs/features/honest-alerts.feature::acknowledge -> test=python/honest-alerts/conformance/laws_run_acknowledge.py::probe_run_acknowledge
 # hd: acknowledge
 async def acknowledge(message_id, actor_ref, reply_payload, session, acknowledged_at, context, conn):
     """The acknowledge door: records that a recipient acted on a message so the message can terminate
@@ -478,3 +356,11 @@ async def acknowledge(message_id, actor_ref, reply_payload, session, acknowledge
     raising, for the same reason send does. One of the three unit-1 doors; there is no read_mailbox
     door, because reading a mailbox is a pure projection reached by import (section 4.1)."""
     return await run_acknowledge(message_id, actor_ref, reply_payload, session, acknowledged_at, context, conn)
+
+# inherits: hd=python/honest-alerts/honest-alerts.hd::append_owned_send -> feature=specs/features/honest-alerts.feature::append_owned_send rolls back its transaction when the append is cancelled -> test=python/honest-alerts/conformance/laws_append_owned_send_cancellation.py::probe_append_owned_send_cancellation
+# hd: append_owned_send
+async def append_owned_send(event_type, aggregate_type, aggregate_id, payload, context, event_version, conn):
+    return await store.append_with_rollback(
+        append_in_transaction, rollback_send,
+        event_type, aggregate_type, aggregate_id, payload, context, event_version, conn,
+    )

@@ -1,0 +1,60 @@
+# Ownership: this declaration owns python/honest-alerts/src/honest_alerts/lifecycle.py.
+module honest-alerts-lifecycle
+  layer application
+  note "Evaluate message lifecycle transitions from explicit evidence and produce reply event data."
+  inputs = { }
+  outputs = { }
+
+  type AlertState = foreign "honest-alerts-pure.AlertState"
+  type ActorRef = foreign "honest-alerts.ActorRef"
+  type SessionId = foreign "honest-alerts.SessionId"
+
+  set progress = { "pending", "accepted", "delivered", "retryable_failure", "terminal_failure" }
+  vocabulary DeliveryProgress = { progress }
+  set delivery_transitions = { "deliver", "fail" }
+  vocabulary DeliveryTransition = { delivery_transitions }
+  set failure_transitions = { "fail" }
+  vocabulary FailureTransition = { failure_transitions }
+  set reply_transitions = { "acknowledge", "action" }
+  vocabulary ReplyTransition = { reply_transitions }
+  set timed_transitions = { "escalate", "expire" }
+  vocabulary TimedTransition = { timed_transitions }
+  set escalation_origins = { "sent", "delivered" }
+  vocabulary EscalationOrigin = { escalation_origins }
+  set reply_events = { "alert.replied", "alert.acknowledged", "alert.actioned" }
+  vocabulary ReplyEventType = { reply_events }
+
+  set automatic_events = { "alert.failed", "alert.expired", "alert.escalated" }
+  vocabulary AutomaticEventType = { automatic_events }
+  type AutomaticEvent = {
+    event_type: AutomaticEventType
+    payload: AutomaticEventPayload
+  } note "Event data for a terminal failure, an expiry or an escalation."
+  type AutomaticEventPayload = { message_id: str occurred_at: int }
+
+  type ReplyEvent = {
+    event_type: ReplyEventType
+    payload: dict<str, any>
+  } note "A record for the host to publish with the message as its aggregate."
+
+  fn delivery_transition : (state: AlertState, deliveries: list<DeliveryProgress>) -> DeliveryTransition | NOTHING
+    note "For a created message, confirmed delivery wins. A nonempty plan with every delivery terminally failed has failed. Acceptance, pending and retryable work keep the message open. An already advanced state does not repeat the transition."
+
+  fn escalation_deadline : (sent_at: int, delivered_at: int | NOTHING, ttl_seconds: int, origin: EscalationOrigin | NOTHING) -> int | NOTHING
+    note "The unset and sent origins use sent_at. The delivered origin waits for a confirmed timestamp. All times are epoch seconds."
+
+  fn timed_transition : (at_time: int, expires_at: int | NOTHING, escalates_at: int | NOTHING, reply: ReplyTransition | NOTHING, state: AlertState) -> ReplyTransition | TimedTransition | NOTHING
+    note "Only live states participate. Expiry is strict and takes precedence over escalation. A valid reply for this tick wins through the expiry deadline. If escalation and expiry are both due at the expiry deadline, omit escalation and let the next tick expire the message. Only delivered or read can escalate."
+
+  fn reply_events : (message_id: str, actor: ActorRef, session: SessionId | NOTHING, option_id: str, at_time: int, reply_payload: dict<str, any>, transition: ReplyTransition) -> list<ReplyEvent>
+    pure_call "honest-alerts-pure.build_ack_event"
+    note "With a host-validated reply option, emit replied first, then acknowledged for the usual mode or actioned for an explicitly non-acknowledging option."
+
+  fn lifecycle_event : (message_id: str, at_time: int, transition: TimedTransition | FailureTransition) -> AutomaticEvent
+    note "Correlate a selected failure, expiry or escalation to the message and occurrence time; leave forwarding and publication to the host."
+
+  entry "import honest_alerts.lifecycle" -> lifecycle_event
+  entry "import honest_alerts.lifecycle" -> delivery_transition
+  entry "import honest_alerts.lifecycle" -> escalation_deadline
+  entry "import honest_alerts.lifecycle" -> timed_transition
+  entry "import honest_alerts.lifecycle" -> reply_events

@@ -9,8 +9,8 @@ module honest-persist
 
   env HONEST_PERSIST_CONNECTIONS : int | Absent
 
-  inputs = { "process" : "the asyncio loop this module hands work to, and the host's live model classes", "database" : "what a database says it holds", "database:given" : "the channel from the primary, inbound; a database at an address the caller gave", "clock" : "the wall clock", "signal" : "the platform's shutdown", "random" : "where a ticket comes from; two writes in one process must never share one", "file:given" : "whether a copy of a database is already on this machine, at a path the caller gave" }
-  outputs = { "process" : "the asyncio loop: drainers started and stopped, writes deposited, outcomes posted", "database" : "statements, and the connection they run on", "database:given" : "the channel to the primary, outbound; a database at an address the caller gave", "signal" : "the process's one handler", "stderr" : "what an operator reads afterwards; handed to the host's logging, which decides where it lands", "honest-observe" : "the honest-observe event log; query_run_statement emits each hf.persist.query event through the honest-observe.emit seam from inside execute (spec 8.5), a one-way coupling, persist to observe, best-effort and a no-op when observe is off", "file:given" : "the folder a copy needs before the driver will put one in it, at a path the caller gave" }
+  inputs = { "process" : "the asyncio loop this module hands work to, and the host's live model classes", "database:given" : "what a database says it holds; the channel from the primary, inbound; a database at an address the caller gave", "clock" : "the wall clock", "signal" : "the platform's shutdown", "random" : "where a ticket comes from; two writes in one process must never share one", "file:given" : "whether a copy of a database is already on this machine, at a path the caller gave" }
+  outputs = { "process" : "the asyncio loop: drainers started and stopped, writes deposited, outcomes posted", "database:given" : "statements, and the connection they run on; the channel to the primary, outbound; a database at an address the caller gave", "signal" : "the process's one handler", "stderr" : "what an operator reads afterwards; handed to the host's logging, which decides where it lands", "honest-observe" : "the honest-observe event log; query_run_statement emits each hf.persist.query event through the honest-observe.emit seam from inside execute (spec 8.5), a one-way coupling, persist to observe, best-effort and a no-op when observe is off", "file:given" : "the folder a copy needs before the driver will put one in it, at a path the caller gave" }
 
   store registered = lifecycle_register "the databases that asked to replicate at exit"
 
@@ -95,7 +95,8 @@ module honest-persist
   type Column = { name: str
                   declared_type: DeclaredType
                   renamed_from: str | NOTHING
-                  references: Reference | NOTHING } note "one column: what it is called, what it holds, what it was called before, and where it points"
+                  references: Reference | NOTHING
+                  literal_values: list<str> | NOTHING } note "one column: what it is called, what it holds, what it was called before, and where it points"
 
 
   type Index = { name: str
@@ -149,7 +150,17 @@ module honest-persist
                     renamed_to: bool
                     view: bool } note "which fields one kind of change fills; adding a kind of change is one more line in this table"
 
-  type Operation = { kind: OperationKind
+  type TypeChange = { from: DeclaredType to: DeclaredType } note "the old and new storage type"
+  type NullableChange = { from: bool to: bool } note "the old and new nullability"
+  type DefaultChange = { from: list<Value> to: list<Value> } note "one element is an explicit default, including NULL; an empty list is absence"
+  type ColumnChanges = { type: TypeChange | NOTHING
+                         nullable: NullableChange | NOTHING
+                         default: DefaultChange | NOTHING
+                         unsupported: bool } note "the in-place delta for one column and whether another column constraint also changed"
+
+  type Operation = OrdinaryOperation | AlterColumnOperation note "one schema change with a column delta for alteration"
+
+  type OrdinaryOperation = { kind: OperationKind
                      table: str
                      column: str | NOTHING
                      columns: list<Column>
@@ -160,6 +171,19 @@ module honest-persist
                      renamed_to: str | NOTHING
                      view: View | NOTHING
                      destroys: bool } note "one schema change, every field it may fill named, and whether it destroys anything"
+
+  type AlterColumnOperation = { kind: OperationKind
+                               table: str
+                               column: str
+                               columns: list<Column>
+                               indexes: list<Index>
+                               constraints: list<Constraint>
+                               copying: list<str>
+                               values: list<Value>
+                               renamed_to: str | NOTHING
+                               view: View | NOTHING
+                               destroys: bool
+                               changes: ColumnChanges } note "the existing rebuild data plus the explicit delta required for PostgreSQL"
 
   type Plan = { operations: list<Operation>
                 destroys: list<str> } note "the operations a migration would run, in order, and what each destructive one would lose"
@@ -455,28 +479,68 @@ module honest-persist
 
   # --- column 3: output I/O, and there are the ways out -------------------
 
-  boundary_out fn session_open_connection : (target: str, engine: Engine, connections: int) -> Connection | Fault awaited side_effect reads_writes "database" note "asks the driver for a connection"
+  boundary_out fn session_open_connection : (target: str, engine: Engine, connections: int) -> Connection | Fault awaited side_effect reads_writes "database:given" note "asks the driver for a connection"
 
-  boundary_out fn query_run_statement : (connection: Connection, engine: Engine, statement: Statement) -> Rows | int | Fault awaited side_effect reads_writes "database" side_effect writes "honest-observe.emit" note "runs one statement on the connection it is handed, and on no other, and answers the rows a read returned or the count a write touched." note "this is execute, the one I/O boundary spec 8.5 instruments: after every statement it emits hf.persist.query through the honest-observe.emit seam — db_id and table, the operation, the row count, the duration in nanoseconds, a hash of the sql, and the request id that joins it to the canonical event — carrying the full sql only in development. The emission is best-effort: a failure to emit is logged to stderr and swallowed, and never fails the query, and it is a no-op when observe_queries is off" note "spec 8.5 fixes the event type hf.persist.query, aggregate type persist and aggregate id db_id plus colon plus table_name. The payload uses the query connection identity, the table extracted from SQL, the original query operation, returned row count or zero on query failure, elapsed nanoseconds, SHA-256 of the SQL, request_id from request context, and a query fault code on failure. Include full SQL only in development. When instrumentation is disabled, skip all event work. The Observe door is awaited and takes event_type, aggregate_type, aggregate_id, payload, context, event_version and conn. The payload request_id is distinct from the Observe manifest context. The declaration has no event-log connection, Observe context or event version supplied to this seam yet."
+  boundary_out fn query_run_statement : (connection: Connection, engine: Engine, statement: Statement) -> Rows | int | Fault awaited side_effect reads_writes "database:given" side_effect writes "honest-observe.emit" note "runs one statement on the connection it is handed, and on no other, and answers the rows a read returned or the count a write touched." note "this is execute, the one I/O boundary spec 8.5 instruments: after every statement it emits hf.persist.query through the honest-observe.emit seam — db_id and table, the operation, the row count, the duration in nanoseconds, a hash of the sql, and the request id that joins it to the canonical event — carrying the full sql only in development. The emission is best-effort: a failure to emit is logged to stderr and swallowed, and never fails the query, and it is a no-op when observe_queries is off" note "spec 8.5 fixes the event type hf.persist.query, aggregate type persist and aggregate id db_id plus colon plus table_name. The payload uses the query connection identity, the table extracted from SQL, the original query operation, returned row count or zero on query failure, elapsed nanoseconds, SHA-256 of the SQL, request_id from request context, and a query fault code on failure. Include full SQL only in development. When instrumentation is disabled, skip all event work. The Observe door is awaited and takes event_type, aggregate_type, aggregate_id, payload, context, event_version and conn. The payload request_id is distinct from the Observe manifest context. The declaration has no event-log connection, Observe context or event version supplied to this seam yet."
 
   reader fn channel_pull : (channel: Channel) -> NOTHING | Fault awaited side_effect reads "database:given" note "brings down what the primary has and this copy does not"
   boundary_out fn channel_push : (channel: Channel) -> NOTHING | Fault awaited side_effect writes "database:given" note "sends local commits to the primary." note "on a new channel it is the first call, so it does three things at once: it proves the driver built its sync half, it sends whatever is local, and on an empty copy it brings the primary's whole schema down"
 
-  boundary_out fn session_close_connection : (connection: Connection) -> NOTHING | Fault awaited side_effect writes "database" note "closes one connection." note "two callers: shutdown, once it has pushed; and session_connect and migration_compare, when a step refuses after connections were already opened, because a caller who never received the handle cannot have written through them, so closing loses nothing and leaving them open leaks a thread for the life of the process"
+  boundary_out fn session_close_connection : (connection: Connection) -> NOTHING | Fault awaited side_effect writes "database:given" note "closes one connection." note "two callers: shutdown, once it has pushed; and session_connect and migration_compare, when a step refuses after connections were already opened, because a caller who never received the handle cannot have written through them, so closing loses nothing and leaving them open leaks a thread for the life of the process"
 
-  boundary_out fn session_open_writer : (target: str, engine: Engine) -> Connection | Fault awaited side_effect reads_writes "database" note "opens one drainer's connection, held for its life" note "a turso writer also has MVCC turned on here, once, before it is handed back: it runs PRAGMA journal_mode = 'mvcc' and reads the cursor, because turso enables multi-version concurrency per connection and an unread pragma does nothing. Without it the writer's BEGIN CONCURRENT is refused outright, with the engine saying concurrent transaction mode is only supported when MVCC is enabled. This is the write mode only, separate from master-to-slave replication, which is the channel's own connection and lifecycle; the two do not touch. sqlite and postgresql need no such step and are handed back as opened." note "Open the SQLite drainer connection with no driver busy wait. A BUSY or LOCKED outcome from a write reaches the crew on that attempt, so the declared conflict schedule owns every delay and distinguishes first-attempt success from eventual success (§7.7). This is a writer connection property." note "If the driver refuses to open or prepare the writer, return a writer_would_not_open Fault. Its human-readable message identifies the engine and target and conveys the actionable reason the driver reported when available. The reason distinguishes the driver’s refusal from a bare restatement that opening failed. The message has no prescribed wording."
+  boundary_out fn session_open_writer : (target: str, engine: Engine) -> Connection | Fault awaited side_effect reads_writes "database:given" note "opens one drainer's connection, held for its life" note "a turso writer also has MVCC turned on here, once, before it is handed back: it runs PRAGMA journal_mode = 'mvcc' and reads the cursor, because turso enables multi-version concurrency per connection and an unread pragma does nothing. Without it the writer's BEGIN CONCURRENT is refused outright, with the engine saying concurrent transaction mode is only supported when MVCC is enabled. This is the write mode only, separate from master-to-slave replication, which is the channel's own connection and lifecycle; the two do not touch. sqlite and postgresql need no such step and are handed back as opened." note "Open the SQLite drainer connection with no driver busy wait. A BUSY or LOCKED outcome from a write reaches the crew on that attempt, so the declared conflict schedule owns every delay and distinguishes first-attempt success from eventual success (§7.7). This is a writer connection property." note "If the driver refuses to open or prepare the writer, return a writer_would_not_open Fault. Its human-readable message identifies the engine and target and conveys the actionable reason the driver reported when available. The reason distinguishes the driver’s refusal from a bare restatement that opening failed. The message has no prescribed wording."
 
   boundary_out fn session_open_channel : (target: str, primary: str, token: str) -> Channel | Fault awaited side_effect writes "file:given" note "opens the one line to the primary, held for the life of the database." note "it makes the folder first, because the driver takes a path and will not make the directory around it, and the open makes the file. It reaches no primary and proves nothing: the driver builds its sync half on the first push or pull, so a channel to a primary that does not exist is the same object as a live one until then, which is why a dead primary is refused at channel_push and not here"
 
   boundary_out fn crew_make : () -> Crew side_effect writes "process" note "builds a crew with nobody in it yet, and the doorbell a drainer sleeps on"
 
-  boundary_out fn crew_start : (db: Database, turn: Turn) -> Crew | Fault awaited side_effect writes "process" note "hands one drainer per writer to the runtime, each running the turn it was given, and keeps them so they can be stopped"
+  boundary_out fn _take_a_ticket : (crew: Crew, statement: Statement) -> Ticket side_effect writes "process" side_effect reads "random" note "Crew implementation step. It records the Statement and wakes the crew with a fresh ticket."
+
+  fn _no_such_ticket : (crew: Crew, ticket: Ticket) -> Fault awaited note "Crew implementation step. It reports no_such_ticket when no waiter holds the ticket."
+
+  boundary_out fn _wait_for_the_outcome : (crew: Crew, ticket: Ticket) -> Receipt awaited side_effect reads_writes "process" note "Crew implementation step. It consumes the waiter after the ticket settles."
+
+  boundary_out fn _forget : (crew: Crew, ticket: Ticket) -> NOTHING side_effect writes "process" note "Crew implementation step. It removes the completed statement and its arrival."
+
+  boundary_out fn _fill_it : (crew: Crew, ticket: Ticket, receipt: Receipt) -> NOTHING invokes _forget side_effect writes "process" note "Crew implementation step. It delivers the receipt to the live waiter and forgets the write."
+
+  boundary_out fn _nobody_is_waiting : (crew: Crew, ticket: Ticket, receipt: Receipt) -> NOTHING invokes _forget, log_write side_effect writes "process" side_effect writes "stderr" note "Crew implementation step. It logs an uncollected outcome and forgets the write."
+
+  boundary_out fn _run_drainer : (draining: Draining, turn: Turn) -> NOTHING | Fault | NoMatch awaited invokes log_write side_effect reads_writes "process" side_effect writes "stderr" note "Crew implementation step. It runs successive turns until stop or a reported driver miss."
+
+  boundary_out fn _start_one_per_writer : (db: Database, turn: Turn) -> Crew side_effect writes "process" note "Crew implementation step. It keeps one running drainer task for each writer."
+
+  fn _there_is_work_already : (draining: Draining) -> NOTHING awaited note "Crew implementation step. It returns immediately for an already deposited write."
+
+  boundary_out fn _sleep_until_something_happens : (draining: Draining) -> NOTHING awaited side_effect reads_writes "process" note "Crew implementation step. It waits on arrival or stop up to the idle interval."
+
+  boundary_out fn _run_displaced : (previous: any, number: int, frame: any) -> bool side_effect writes "signal" note "Crew implementation step. It calls the displaced signal handler once."
+
+  boundary_out fn _run_the_shutdown_now : (loop: any, coro: any) -> NOTHING side_effect writes "process" note "Crew implementation step. It drives asynchronous shutdown to completion with no running loop."
+
+  boundary_out fn _hand_the_shutdown_to_the_loop : (loop: any, coro: any) -> NOTHING side_effect writes "process" note "Crew implementation step. It schedules shutdown on the running event loop."
+
+  orchestrator fn _the_door : (number: int, frame: any) -> NOTHING invokes _detect_loop, _run_the_shutdown_now, _hand_the_shutdown_to_the_loop side_effect writes "process" note "Crew implementation step. It runs or schedules the shutdown coroutine after a signal."
+
+  reader fn _detect_loop : () -> any side_effect reads "process" note "Crew implementation step. It distinguishes an active loop from its absence."
+
+  fn _a_handler_that_chains : (displaced: any) -> any note "Crew implementation step. It builds a handler that still calls the displaced handler."
+
+  orchestrator fn handler : (number: int, frame: any) -> NOTHING invokes _the_door, _run_displaced side_effect writes "signal" note "Crew implementation step. It runs the shutdown door before the displaced handler."
+
+  boundary_out fn _put_ours_in_front : (number: int) -> bool invokes _a_handler_that_chains side_effect reads_writes "signal" note "Crew implementation step. It installs the chained platform signal handler."
+
+  boundary_out fn _put_on_the_list : (db: Database) -> NOTHING side_effect writes "process" note "Crew implementation step. It records the handle requesting replication at shutdown."
+
+  reader fn read_registered : () -> list<Database> side_effect reads "process" note "Crew implementation step. It supplies the registered handles to the shutdown path."
+
+  boundary_out fn crew_start : (db: Database, turn: Turn) -> Crew | Fault awaited invokes _start_one_per_writer side_effect writes "process" note "starts one drainer per writer and retains its task until stop (spec 8.6). Each drainer invokes the supplied turn repeatedly. A returned Fault does not end the drainer. A NoMatch is reported and ends the drainer."
 
   boundary_out fn crew_stop : (crew: Crew) -> NOTHING | Fault awaited side_effect writes "process" note "stops every drainer and waits for each to put its connection down"
 
-  boundary_out fn query_run_together : (writer: Connection, engine: Engine, statements: list<Statement>, transacting: Transacting) -> int | Fault awaited side_effect writes "database" note "runs several writes as one transaction on one writer, the only rollback there is; answers the rows affected or a Fault naming which write failed, rolling the whole transaction back"
+  boundary_out fn query_run_together : (writer: Connection, engine: Engine, statements: list<Statement>, transacting: Transacting) -> int | Fault awaited side_effect writes "database:given" note "runs several writes as one transaction on one writer, the only rollback there is; answers the rows affected or a Fault naming which write failed, rolling the whole transaction back"
 
-  boundary_out fn crew_run_write : (writer: Connection, engine: Engine, statement: Statement, transacting: Transacting) -> WriteOutcome | NoMatch awaited side_effect writes "database" note "runs one write the way the engine needs it, reading the words off the record it is handed, and answers a WriteOutcome: the rows it affected, or the driver's Fault when the write itself was asked and refused. That WriteOutcome is exactly what the retry schedule above is driven with." note "an engine with no driver row behind it answers a NoMatch before any write is put to a driver: `table` is `engines`, `looked_for` that engine word, `rows` the three engines there is a driver for, `reason` `no_row_for_the_key`. What the driver then says about the write itself is a Fault, because a conflict is worth another attempt and a missing row never is. This is the boundary that classifies a driver rejection into the `conflict` category using this engine's declared retryable set (spec 7.7), so the schedule above it never reads driver text"
+  boundary_out fn crew_run_write : (writer: Connection, engine: Engine, statement: Statement, transacting: Transacting) -> WriteOutcome | NoMatch awaited side_effect writes "database:given" note "runs one write the way the engine needs it, reading the words off the record it is handed, and answers a WriteOutcome: the rows it affected, or the driver's Fault when the write itself was asked and refused. That WriteOutcome is exactly what the retry schedule above is driven with." note "an engine with no driver row behind it answers a NoMatch before any write is put to a driver: `table` is `engines`, `looked_for` that engine word, `rows` the three engines there is a driver for, `reason` `no_row_for_the_key`. What the driver then says about the write itself is a Fault, because a conflict is worth another attempt and a missing row never is. This is the boundary that classifies a driver rejection into the `conflict` category using this engine's declared retryable set (spec 7.7), so the schedule above it never reads driver text"
 
   boundary_out fn crew_deposit : (crew: Crew, statement: Statement) -> Ticket | Fault side_effect writes "process" side_effect reads "random" note "hands a write to the crew, leaves a waiter, rings the doorbell and takes a ticket"
 
@@ -490,7 +554,39 @@ module honest-persist
 
   reader fn schema_read_declared : () -> Declared | Fault side_effect reads "process" note "asks the code which models and views it declares." note "it is also where whatever `field` built enters, because a host calls that in its own class body and the answer sits in the model this reads"
 
-  reader fn schema_inspect : (connection: Connection, engine: Engine, inspecting: Inspecting) -> Schema | Fault awaited side_effect reads "database" note "asks a database the six questions and builds what it holds out of the answers"
+  fn _valid_cadence : (cadence: any) -> bool note "rejects a cadence without both declared numeric fields."
+
+  fn _valid_condition : (condition: any) -> bool note "checks that a persisted condition carries its declared comparison structure."
+
+  fn _valid_declaration : (declaration: any) -> bool invokes _valid_condition note "refuses a truncated or malformed query declaration."
+
+  fn _valid_view : (view: any, name: str) -> bool invokes _valid_declaration, _valid_cadence note "requires the exact View fields and matching catalogue name."
+
+  fn _invalid_view : (name: any) -> Fault note "identifies the registry view whose definition cannot be read."
+
+  fn _unique_fields : (pairs: any) -> dict<str, any> note "rejects ambiguous duplicate JSON object keys."
+
+  reader fn _ask : (query_run_statement: any, connection: Connection, engine: Engine, question: Statement, about: str) -> Rows | int | Fault awaited side_effect reads "database:given" note "binds the table name when reading a catalogue question."
+
+  fn _the_rules_a_catalogue_carries : (row: Row) -> list<Constraint> note "reads the kind and name of a catalogue constraint."
+
+  fn _a_table_out_of_the_answers : (refused: any, asked: any, name: str, types: any) -> Table | Fault invokes _a_column note "reconstructs columns and constraints from the catalogue answers."
+
+  fn _a_column : (row: Row, table: str, types: any) -> Column | Fault note "resolves the catalogue column type into its declared spelling."
+
+  orchestrator fn _one_table : (query_run_statement: any, connection: Connection, engine: Engine, inspecting: Inspecting, name: str) -> Table | Fault awaited invokes _ask note "reads the columns indexes and constraints for exactly one table."
+
+  fn _drop_view : (operation: Operation, engine: Engine) -> list<Statement> invokes view_registry_remove note "removes the view and its registry row in one migration transaction."
+
+  fn encode_registered_view : (view: View) -> str | Fault invokes decode_registered_view, _invalid_view note "Encodes the exact View fields name, declaration, freshness, cadence and attempts_allowed as JSON. Returns invalid_view_definition when the declaration cannot be represented losslessly."
+
+  fn decode_registered_view : (name: str, definition: str) -> View | Fault invokes _unique_fields, _valid_view, _invalid_view note "Returns the exact View from a kind=view registry row, requiring the embedded name to match the row and rejecting malformed or lossy definitions."
+
+  fn view_registry_store : (view: View, engine: Engine) -> list<Statement> | Fault invokes encode_registered_view note "Spells the table initialization and parameterized upsert appended to a view create in the same transaction."
+
+  fn view_registry_remove : (name: str, engine: Engine) -> list<Statement> note "Spells table initialization and a parameterized delete of the view row appended to a view drop in the same transaction."
+
+  reader fn schema_inspect : (connection: Connection, engine: Engine, inspecting: Inspecting) -> Schema | Fault awaited side_effect reads "database:given" note "asks a database the six questions and builds what it holds out of the answers. A present _hp_object table is internal: hide it from tables and decode its kind=view definitions exactly. A malformed view row refuses inspection before migration can use a partial schema."
 
   boundary_out fn log_write : (event: dict<str, Value>) -> NOTHING side_effect writes "stderr" note "writes a line an operator reads afterwards; a failure never travels here" note "When the event explicitly names debug, info, warning, error or critical in its level fact, forward the line at the corresponding host logger severity. An unrecognized scalar level still produces one line carrying the event’s facts and returns NOTHING without raising. This contract fixes no exact severity for an unrecognized level."
 
@@ -571,7 +667,7 @@ module honest-persist
 
   fn migration_needed : (live: Schema, target: Schema) -> bool note "answers whether the database still has to be brought up to the models: a live schema already matching the wanted one needs no migration, and any difference needs one"
 
-  fn difference : (live: Schema, target: Schema) -> list<Operation> note "works out which operations turn the live schema into the target"
+  fn difference : (live: Schema, target: Schema) -> list<Operation> note "works out which operations turn the live schema into the target and carries the live-to-target alteration delta for each changed column"
 
   fn name_what_is_ambiguous : (operations: list<Operation>, declared: Declared) -> list<Operation> | Fault note "stops on a change that could be a rename or a drop and an add, naming the columns"
 
@@ -593,7 +689,46 @@ module honest-persist
 
   fn how_to_compare : (operator: Operator, engine: Engine) -> Comparing | NoMatch note "reads the operators table and hands back how this engine writes this comparison." note "both ways this table can miss answer a NoMatch, differing by which table the record names: an engine the package ships no row for is `table` `engines`, `looked_for` that engine word, `rows` the three engines; an operator the table holds no row for under this engine is `table` `operators`, `looked_for` that operator, `rows` the operators that do have a row. `reason` is `no_row_for_the_key` in both. It names no Fault at all: both its arguments are vocabularies, so no malformed value can arrive and there is nothing to refuse on shape, count or a missing part — the only two ways it can fail are the two misses"
 
-  fn spell_operation : (operation: Operation, engine: Engine, replicating: bool) -> list<Statement> | Fault | NoMatch invokes how_to_spell, spell_view note "turns one schema change into the statements that carry it out; a replicated database is handed a different spelling for the same change, so the answer is what reaches the primary rather than what runs on the copy." note "the NoMatch spell_view answers travels out through this return as it stands, because a create_view is one of the changes this spells and spelling it means compiling the view's own declaration. A Fault on this card means something else and keeps meaning it: that the change itself cannot be carried out on this engine, a fact about the engine and not about anything the host wrote"
+  fn _the_first_fault_or : (pieces: list<str | Fault | NoMatch>, build: Callable<tuple, str | list<Statement>>) -> str | list<Statement> | Fault | NoMatch note "propagates the first refusal before building SQL"
+  fn type_spelled : (declared: DeclaredType, engine: Engine) -> str | Fault note "returns the known storage spelling or refuses an unknown type"
+  fn _default_clause : (value: Value, engine: Engine) -> str | Fault note "writes a declared default in the engine's literal spelling"
+  fn _definition : (column: Column, constraints: list<Constraint>, engine: Engine) -> str | Fault note "assembles the column type and declared constraints"
+  fn _reference_clause : (reference: Reference, engine: Engine) -> str | Fault note "spells the foreign key and its deletion action"
+  fn _over_its_columns : (word: str) -> Callable<tuple<Constraint, Engine>, str | Fault> note "builds the constraint speller for the supplied keyword"
+  fn _spell_column_constraint : (constraint: Constraint, engine: Engine) -> str | Fault note "spells an ordered list of quoted constraint columns"
+  fn _table_body : (operation: Operation, engine: Engine) -> str | Fault note "collects all column and table constraints for CREATE TABLE"
+  fn _constraint_clause : (constraint: Constraint, engine: Engine) -> str | Fault note "refuses a table constraint this speller cannot express"
+  fn _index_statement : (index: Index, table: str, engine: Engine) -> Statement note "spells the declared index on its named table"
+  fn _create_table : (operation: Operation, engine: Engine) -> list<Statement> | Fault note "spells the table and its indexes"
+  fn _spell_new_table : () -> list<Statement> | Fault note "assembles CREATE TABLE and its index statements using the captured operation"
+  fn _add_column : (operation: Operation, engine: Engine) -> list<Statement> | Fault note "spells the new column of an existing table"
+  fn _spell_added_column : () -> list<Statement> | Fault note "spells the captured column with its existing table name"
+  fn _named_column : (operation: Operation, engine: Engine) -> Column | Fault note "selects the named column from the operation"
+  fn _rebuild : (operation: Operation, engine: Engine) -> list<Statement> | Fault note "retains unchanged non-PostgreSQL reconstruction spelling"
+  fn _spell_rebuilt_table : () -> list<Statement> | Fault note "assembles reconstruction for the captured operation"
+  fn _copy : (operation: Operation, engine: Engine) -> list<Statement> note "writes the INSERT SELECT that retains the common columns"
+  fn _create_view : (operation: Operation, engine: Engine) -> list<Statement> | Fault | NoMatch invokes view_registry_store note "turns a compiled SELECT into CREATE VIEW followed by the atomic registry write"
+  fn _compiled_view : (view: View, engine: Engine) -> Statement | Fault | NoMatch note "preserves a compiled SELECT or its refusal"
+  fn _mechanism_operations : (freshness: Freshness, engine: Engine, capability: Capability) -> list<Operation> note "records the supported mechanism and engine metadata"
+  fn _columns_of : (live: Table, target: Table) -> list<Operation> note "emits add drop and alter operations from the column comparison"
+  fn _views_of : (live: Schema, target: Schema) -> list<Operation> note "drops and recreates a changed view"
+  fn _no_order_works : (operations: list<Operation>, _placed: list<int>, waiting: dict<int, set<int>>) -> Fault note "reports the cycle that prevents a complete ordering"
+  fn _must_run_before : (operations: list<Operation>) -> dict<int, set<int>> note "builds the predecessor sets used to identify dependency cycles"
+  fn _a_column_dropped : (operation: Operation, declared: Declared) -> tuple<str, str> | NOTHING note "requires a declared permission to drop the column"
+  fn _a_column_narrowed : (operation: Operation, declared: Declared) -> tuple<str, str> | NOTHING note "names values that may no longer fit the column"
+  fn _a_table_dropped : (operation: Operation, declared: Declared) -> tuple<str, str> | NOTHING note "checks the declared permission to drop the table"
+  fn _a_view_dropped : (operation: Operation, declared: Declared) -> tuple<str, str> | NOTHING note "requires the view to be named in dropping_views"
+  fn _nothing_declares_this : (operation: Operation, _declared: Declared) -> tuple<str, str> note "explains why an impossible loss has no permission"
+  fn _refuse_owned : (claims: list<tuple<str, str, str>>) -> Fault note "reports the model names using reserved prefixes"
+  fn _refuse_ambiguous : (_operations: list<Operation>, _fate: dict<int, str>, _appeared_as: dict<int, str>, ambiguous: list<tuple<str, str, str>>) -> Fault note "reports competing rename and drop explanations"
+  fn _column_rule_values : (table: Table, name: str, kind: ConstraintKind) -> list<Value> note "read values of just this kind for the named column"
+  fn _other_column_rules : (table: Table, name: str) -> list<tuple<ConstraintKind, str>> note "compare the existing rule fingerprints outside the PostgreSQL delta vocabulary"
+  fn _column_delta : (before: Value | list<Value>, after: Value | list<Value>) -> TypeChange | NullableChange | DefaultChange | NOTHING note "retain old and new values only when the comparison differs"
+  fn _column_changes : (name: str, live: Table, target: Table, before_type: DeclaredType, after_type: DeclaredType) -> ColumnChanges note "extract the supported delta and identify unsupported constraints"
+  fn _postgres_type_action : (column: str, declared: DeclaredType, engine: Engine) -> str | Fault note "spell an in-place type change over existing column values"
+  fn _postgres_default_action : (values: list<Value>, engine: Engine) -> str | Fault note "spell setting an explicit default or removing an absent target default"
+  fn _alter_postgresql_column : (operation: Operation, engine: Engine) -> list<Statement> | Fault note "assemble only supported actions over the existing column or refuse"
+  fn spell_operation : (operation: Operation, engine: Engine, replicating: bool) -> list<Statement> | Fault | NoMatch invokes how_to_spell, spell_view note "turns one schema change into the statements that carry it out; a replicated database is handed a different spelling for the same change, so the answer is what reaches the primary rather than what runs on the copy." note "the NoMatch spell_view answers travels out through this return as it stands, because a create_view is one of the changes this spells and spelling it means compiling the view's own declaration. A Fault on this card means something else and keeps meaning it: that the change itself cannot be carried out on this engine, a fact about the engine and not about anything the host wrote" note "PostgreSQL writes only verified type, nullable and default deltas using in-place ALTER COLUMN. An incomplete or unsupported alteration plan is refused before spelling any SQL."
 
   # --- what a question across models reaches -------------------------------
 
@@ -638,11 +773,39 @@ module honest-persist
   # CATCH: a driver error propagates to honest-type's catch_at_boundary, the one place
   # a fault becomes output, which is why their returns carry data and no Fault.
 
-  boundary_out fn execute : (query: Query, conn: QueryConnection) -> Rows awaited side_effect reads_writes "database" note "runs a query on the connection the caller handed in and answers the rows it returned (spec 7.4). It awaits `conn.execute(query.sql, query.params)`, which answers `{rows, rowcount}`, and hands back `rows`, each a plain dict and never a model instance: no ORM, no lazy loading, no identity map, what the database returned is what the caller gets." note "it is async because the connection is: a native async driver is awaited directly, and SQLite, the one synchronous backend, is reached through an adapter that makes its one blocking call off the main work and presents the same awaited surface. It opens no connection and closes none; the connection is the caller's, resolved and supplied by persist's routing outside this layer, never acquired here. It does not catch: a driver error propagates to honest-type's catch_at_boundary, so this return carries rows and never a Fault." note "the boundaries a scenario has to hit: a SELECT that returns several rows, where every row is a plain dict; a query that matches no rows, where the answer is an empty list and not a fault; a write query run through execute, where rows comes back as the driver gives it; and a driver that errors, where nothing is caught here and the exception leaves this boundary for catch_at_boundary to turn into output."
-  boundary_out fn execute_one : (query: Query, conn: QueryConnection) -> Row | NOTHING awaited side_effect reads_writes "database" note "runs a query and answers its first row, or NOTHING when the query returned no rows (spec 7.4). It awaits `conn.execute` exactly as execute does and takes the first of `rows`; NOTHING is the host language's null for an empty result. It does not catch: a driver error propagates to honest-type's catch_at_boundary, so this return carries a row or NOTHING and never a Fault." note "the boundaries a scenario has to hit: a query matching one row, answered as that row; a query matching several, answered as the first; and a query matching none, answered as NOTHING."
-  boundary_out fn execute_scalar : (query: Query, conn: QueryConnection) -> Value | NOTHING awaited side_effect reads_writes "database" note "runs a query and answers the first column of its first row, or NOTHING when there were no rows (spec 7.4). The scalar is one cell, a Value, the same bound value a Row holds; NOTHING stands for no rows, which a cell that is itself null cannot be told apart from, exactly as the spec's Any? conflates the two. It does not catch: a driver error propagates to honest-type's catch_at_boundary, so this return carries a Value or NOTHING and never a Fault." note "the boundaries a scenario has to hit: a COUNT or other one-cell read, answered as that Value; a query matching no rows, answered as NOTHING; and a first cell that is itself SQL NULL, answered as NOTHING and not told apart from the no-rows case."
-  boundary_out fn execute_many : (query: Query, conn: QueryConnection) -> int awaited side_effect reads_writes "database" note "runs a write query and answers the rowcount the driver reported, the number of rows affected (spec 7.4). It awaits `conn.execute` and hands back `rowcount`. It does not catch: a driver error propagates to honest-type's catch_at_boundary, so this return carries a count and never a Fault." note "the boundaries a scenario has to hit: a write touching several rows, answered as that count; and a write touching none, answered as zero."
-  boundary_out fn transaction : (writes: list<Query>, conn: QueryConnection) -> list<int> | Fault awaited side_effect writes "database" note "runs several writes as one all-or-nothing step on the connection the caller handed in (spec 7.5): either every write commits or none does, so no half-applied change is left for another reader to see. Each write is an ordinary insert, update or delete Query, data built by a pure builder and inspectable before it runs. It awaits `conn.begin()`, runs each write the way execute_many does, directly on this one connection, collecting each write's rows-affected count in arrival order, then awaits `conn.commit()` and answers the list of counts. It is modelled on query_run_together, the engine path's transaction, which is likewise a boundary that opens, writes and commits or rolls back on one writer and invokes nothing." note "ON A DRIVER ERROR IT CATCHES, awaits `conn.rollback()`, and answers a Fault instead of the list. This is the one sanctioned catch at this boundary, exactly as apply (spec 5.2) catches to roll back, because a transaction cannot roll back without first seeing the failure; everywhere else in honest-persist a fault flows as data, and here too the caught driver error becomes a returned Fault, never a re-raise." note "THE FAULT CONVENTION IS THE MODULE'S BARE UNION, NOT SPEC 7.5's ENVELOPE. Spec 7.5 writes the result as ok({results}) or err({code, detail}), but the rest of honest-persist returns a bare union X | Fault recognised by the Fault's own shape, with no ok/err wrapper, so this follows that: the success value is the bare list of per-write rows-affected counts in order, and the failure is the module's own Fault. The Fault's `code` is `write_failed`; its `detail` carries `failed_at`, the index of the write that failed, and `message`, the driver's text. `code` stays `write_failed` because this boundary cannot in general tell one driver failure from another, though an implementation whose driver raises a classifiable error MAY narrow it to, say, a constraint violation." note "the boundaries a scenario has to hit: several writes that all commit, answered as the list of their counts and seen by another reader all together; a write that fails partway, where the whole transaction rolls back and the Fault names `failed_at` as that write's index and carries the driver's message; and an empty list of writes, which begins and commits and answers an empty list."
+  boundary_out fn execute : (query: Query, conn: QueryConnection) -> Rows awaited side_effect reads_writes "database:given" note "runs a query on the connection the caller handed in and answers the rows it returned (spec 7.4). It awaits `conn.execute(query.sql, query.params)`, which answers `{rows, rowcount}`, and hands back `rows`, each a plain dict and never a model instance: no ORM, no lazy loading, no identity map, what the database returned is what the caller gets." note "it is async because the connection is: a native async driver is awaited directly, and SQLite, the one synchronous backend, is reached through an adapter that makes its one blocking call off the main work and presents the same awaited surface. It opens no connection and closes none; the connection is the caller's, resolved and supplied by persist's routing outside this layer, never acquired here. It does not catch: a driver error propagates to honest-type's catch_at_boundary, so this return carries rows and never a Fault." note "the boundaries a scenario has to hit: a SELECT that returns several rows, where every row is a plain dict; a query that matches no rows, where the answer is an empty list and not a fault; a write query run through execute, where rows comes back as the driver gives it; and a driver that errors, where nothing is caught here and the exception leaves this boundary for catch_at_boundary to turn into output."
+  boundary_out fn execute_one : (query: Query, conn: QueryConnection) -> Row | NOTHING awaited side_effect reads_writes "database:given" note "runs a query and answers its first row, or NOTHING when the query returned no rows (spec 7.4). It awaits `conn.execute` exactly as execute does and takes the first of `rows`; NOTHING is the host language's null for an empty result. It does not catch: a driver error propagates to honest-type's catch_at_boundary, so this return carries a row or NOTHING and never a Fault." note "the boundaries a scenario has to hit: a query matching one row, answered as that row; a query matching several, answered as the first; and a query matching none, answered as NOTHING."
+  boundary_out fn execute_scalar : (query: Query, conn: QueryConnection) -> Value | NOTHING awaited side_effect reads_writes "database:given" note "runs a query and answers the first column of its first row, or NOTHING when there were no rows (spec 7.4). The scalar is one cell, a Value, the same bound value a Row holds; NOTHING stands for no rows, which a cell that is itself null cannot be told apart from, exactly as the spec's Any? conflates the two. It does not catch: a driver error propagates to honest-type's catch_at_boundary, so this return carries a Value or NOTHING and never a Fault." note "the boundaries a scenario has to hit: a COUNT or other one-cell read, answered as that Value; a query matching no rows, answered as NOTHING; and a first cell that is itself SQL NULL, answered as NOTHING and not told apart from the no-rows case."
+  boundary_out fn execute_many : (query: Query, conn: QueryConnection) -> int awaited side_effect reads_writes "database:given" note "runs a write query and answers the rowcount the driver reported, the number of rows affected (spec 7.4). It awaits `conn.execute` and hands back `rowcount`. It does not catch: a driver error propagates to honest-type's catch_at_boundary, so this return carries a count and never a Fault." note "the boundaries a scenario has to hit: a write touching several rows, answered as that count; and a write touching none, answered as zero."
+  boundary_out fn transaction : (writes: list<Query>, conn: QueryConnection) -> list<int> | Fault awaited side_effect writes "database:given" note "runs several writes as one all-or-nothing step on the connection the caller handed in (spec 7.5): either every write commits or none does, so no half-applied change is left for another reader to see. Each write is an ordinary insert, update or delete Query, data built by a pure builder and inspectable before it runs. It awaits `conn.begin()`, runs each write the way execute_many does, directly on this one connection, collecting each write's rows-affected count in arrival order, then awaits `conn.commit()` and answers the list of counts. It is modelled on query_run_together, the engine path's transaction, which is likewise a boundary that opens, writes and commits or rolls back on one writer and invokes nothing." note "ON A DRIVER ERROR IT CATCHES, awaits `conn.rollback()`, and answers a Fault instead of the list. This is the one sanctioned catch at this boundary, exactly as apply (spec 5.2) catches to roll back, because a transaction cannot roll back without first seeing the failure; everywhere else in honest-persist a fault flows as data, and here too the caught driver error becomes a returned Fault, never a re-raise." note "THE FAULT CONVENTION IS THE MODULE'S BARE UNION, NOT SPEC 7.5's ENVELOPE. Spec 7.5 writes the result as ok({results}) or err({code, detail}), but the rest of honest-persist returns a bare union X | Fault recognised by the Fault's own shape, with no ok/err wrapper, so this follows that: the success value is the bare list of per-write rows-affected counts in order, and the failure is the module's own Fault. The Fault's `code` is `write_failed`; its `detail` carries `failed_at`, the index of the write that failed, and `message`, the driver's text. `code` stays `write_failed` because this boundary cannot in general tell one driver failure from another, though an implementation whose driver raises a classifiable error MAY narrow it to, say, a constraint violation." note "the boundaries a scenario has to hit: several writes that all commit, answered as the list of their counts and seen by another reader all together; a write that fails partway, where the whole transaction rolls back and the Fault names `failed_at` as that write's index and carries the driver's message; and an empty list of writes, which begins and commits and answers an empty list."
+
+  type DiffResult = { operations: list<Operation>
+                      dependencies: dict<int, list<int>>
+                      execution_order: list<int>
+                      ambiguities: list<MigrationAmbiguity> } note "an indexed, serializable migration plan"
+  type MigrationAmbiguity = { type: str
+                              table: str
+                              from_column: str
+                              to_column: str
+                              confidence: float
+                              message: str } note "a proposed change the caller must settle before apply"
+  type SchemaDefinition = Schema | dict<str, any> note "target schema supplied by the caller as an ordered Schema or a spec table map"
+  type MigrationPlanInput = DiffResult | Fault note "the result of planning supplied by the caller, including a planning fault to propagate"
+  type ApplyResult = { success: bool
+                       executed_sql: list<str>
+                       operations_applied: int
+                       error: str | NOTHING
+                       error_operation: int | NOTHING } note "the statements and operation count committed by apply"
+
+  boundary_in fn apply : (result: MigrationPlanInput, target: SchemaDefinition, connection: Connection, dialect: Engine) -> ApplyResult | Fault | NoMatch awaited invokes _apply_migration_plan note "accepts an ordered migration and the supplied connection"
+  orchestrator fn _apply_migration_plan : (result: MigrationPlanInput, target: SchemaDefinition, connection: Connection, dialect: Engine) -> ApplyResult | Fault | NoMatch awaited invokes spell_operation, _rebuild, query_run_together pure_call "honest-persist-migration._enum_cleanup_queries" pure_call "honest-persist-migration.requires_reconstruction" pure_call "honest-persist-migration._schema_records" pure_call "honest-persist-migration.expand_schema" pure_call "honest-persist-migration.validate_schema" pure_call "honest-persist-migration.enum_seed_queries" note "validates and spells an ordered migration before running it on the supplied connection"
+  fn _flat_check : (constraint: Constraint, engine: Engine) -> str | Fault pure_call "honest-persist-checks.compile_check" note "spells a native CHECK after confirming its expression compiles"
+  boundary_out fn _open_sqlite_writer : (target: str) -> Connection side_effect reads_writes "database:given" note "opens a SQLite writer with foreign key enforcement enabled"
+  boundary_out fn _on_sqlite_together : (writer: Connection, statements: list<Statement>, transacting: any) -> int | Fault awaited side_effect reads_writes "database:given" note "verifies foreign keys before committing a reconstruction and restores the original enforcement mode"
+  fn _sqlite_default : (spelled: str, declared: str) -> Value | NOTHING note "recovers a SQLite default as a literal or a parenthesized expression"
+  fn _sqlite_definition : (asked: any, name: str, read: list<Column>) -> Table | Fault note "assembles SQLite-specific foreign keys, defaults, constraints and ordered index columns"
+
+  entry "export honest_persist" -> apply
 
   # EVERY WAY THE WORLD GETS IN, NAMED. This is a library, so nothing routes to it
   # and no framework registers it; the world arrives when a host imports a name and

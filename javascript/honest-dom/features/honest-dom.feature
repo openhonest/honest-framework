@@ -22,7 +22,10 @@ Feature: honest-DOM (domx) — the client-side DATAOS primitives
   Scenario: apply writes a state object back through a manifest and an injected query
     Given a manifest, a state object, and a query that returns the matching elements
     When apply writes the state
-    Then it writes each present key with a write shortcut to every matching element, skipping the rest
+    Then it writes each present key with a write shortcut, skipping the rest
+    And a scalar reaches every match while an array reaches multiple matches by index in query order
+    And a single match receives the original value including an array
+    And an array entry with no match or a match with no array entry makes no write
 
   Scenario: send collects, caches, and POSTs the state
     Given a url, a manifest, options, and injected deps

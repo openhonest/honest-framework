@@ -35,6 +35,7 @@ _MIXED = [_ERROR, _WARNING, _INFO]
 # Each case: the input diagnostics, the integer threshold, and the order-preserving
 # subset blocking_findings must return under the natural severity rank.
 _CASES = [
+    {"diagnostics": _MIXED, "threshold": 3, "expect": []},
     {"diagnostics": _MIXED, "threshold": 2, "expect": [_ERROR]},
     {"diagnostics": _MIXED, "threshold": 1, "expect": [_ERROR, _WARNING]},
     {"diagnostics": _MIXED, "threshold": 0, "expect": [_ERROR, _WARNING, _INFO]},
@@ -61,4 +62,8 @@ def probe_blocking_findings():
                 f"{[d['severity'] for d in got] if isinstance(got, list) else got!r}, "
                 f"expected {[d['severity'] for d in case['expect']]}"
             )
+    from honest_check.report import severity_rank
+
+    if severity_rank("unrecognized") != 0:
+        bad.append("an unrecognized severity must use the nonblocking rank 0")
     return bad

@@ -12,6 +12,7 @@ boundary.
 """
 
 import datetime
+import inspect
 import json
 import os
 import time
@@ -69,13 +70,20 @@ async def next_sequence(aggregate_id, conn):
     recognizer is_sequence_read_failed."""
     table = event_log_schema()["table"]
     try:
-        row = conn.execute(
-            f"SELECT COALESCE(MAX(sequence), -1) + 1 FROM {table} WHERE aggregate_id = ?",
-            (aggregate_id,),
-        ).fetchone()
+        result = conn.execute(
+            f"SELECT COALESCE(MAX(sequence), -1) + 1 AS next_sequence FROM {table} WHERE aggregate_id = :aggregate_id",
+            {"aggregate_id": aggregate_id},
+        )
+        # Persist §7 returns dict rows after awaiting. DB-API callers return a cursor directly.
+        match inspect.isawaitable(result):
+            case True:
+                row, = (await result)["rows"]
+                return int(row["next_sequence"])
+            case _:
+                sequence, = result.fetchone()
+                return int(sequence)
     except Exception as exc:
         return {"detail": str(exc)}
-    return int(row[0])
 
 
 # hd: is_sequence_read_failed
@@ -107,12 +115,17 @@ async def append_event(event, schema, conn):
     is a terminus, so run_emit reads this outcome and builds the emit_failed Fault."""
     table = schema["table"]
     columns = schema["columns"]
-    placeholders = ", ".join("?" for _ in columns)
+    placeholders = ", ".join(f":{column}" for column in columns)
     column_list = ", ".join(columns)
-    values = tuple(_to_cell(column, event[column]) for column in columns)
+    values = {column: _to_cell(column, event[column]) for column in columns}
     try:
-        conn.execute(f"INSERT INTO {table} ({column_list}) VALUES ({placeholders})", values)
-        conn.commit()
+        result = conn.execute(f"INSERT INTO {table} ({column_list}) VALUES ({placeholders})", values)
+        match inspect.isawaitable(result):
+            case True:
+                await result
+                await conn.commit()
+            case _:
+                conn.commit()
     except Exception as exc:
         return {"ok": False, "detail": str(exc)}
     return {"ok": True, "detail": ""}
@@ -159,11 +172,14 @@ async def insert_in_transaction(event, schema, conn):
     into a connection it does not own and does not commit."""
     table = schema["table"]
     columns = schema["columns"]
-    placeholders = ", ".join("?" for _ in columns)
+    placeholders = ", ".join(f":{column}" for column in columns)
     column_list = ", ".join(columns)
-    values = tuple(_to_cell(column, event[column]) for column in columns)
+    values = {column: _to_cell(column, event[column]) for column in columns}
     try:
-        conn.execute(f"INSERT INTO {table} ({column_list}) VALUES ({placeholders})", values)
+        result = conn.execute(f"INSERT INTO {table} ({column_list}) VALUES ({placeholders})", values)
+        match inspect.isawaitable(result):
+            case True:
+                await result
     except Exception as exc:
         return {"ok": False, "detail": str(exc)}
     return {"ok": True, "detail": ""}

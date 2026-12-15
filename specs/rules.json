@@ -58,7 +58,7 @@
       "prevents": "",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-OR003",
@@ -247,7 +247,7 @@
       "startup": false,
       "lsp": true,
       "description": "Default parameter value (implicit default)",
-      "prevents": "Cannot exercise the omitted-argument region — a default absorbs the caller's omission, so no generated case covers the path where the argument is absent",
+      "prevents": "Cannot exercise the omitted-argument region \u2014 a default absorbs the caller's omission, so no generated case covers the path where the argument is absent",
       "enforced_by": "honest-check",
       "deferred_cases": [],
       "emitted_by_honest_check": true
@@ -286,7 +286,7 @@
       "prevents": "Cannot enumerate the callees \u2014 a call whose target set is unbounded makes the call graph infinite",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-P019",
@@ -311,6 +311,18 @@
       "enforced_by": "honest-check",
       "deferred_cases": [],
       "emitted_by_honest_check": true
+    },
+    {
+      "id": "HC-P021",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Parameter or alias mutation in pure role (Formal)",
+      "prevents": "Hidden in-place mutation of caller-owned data inside a declared pure fn, preserving referential transparency and finite exhaustive testability.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": false
     },
     {
       "id": "HC-R001",
@@ -378,8 +390,56 @@
       "firing_time": "Static",
       "startup": false,
       "lsp": false,
-      "description": "A door transforms its input (a declared boundary whose body builds a record or renders a representation rather than only touching the world and handing off)",
+      "description": "A door transforms its input (a declared boundary whose body builds a record or renders a representation rather than only touching the world and handing off). Explicit declaration crossing only.",
       "prevents": "An orchestrator hiding in a boundary: transformation the declaration does not show, which auto-generation cannot reach because the boundary claims to do none.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": true
+    },
+    {
+      "id": "HC-R007",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Exact call-graph bijection and four-column directionality (Formal)",
+      "prevents": "Undeclared calls, phantom invokes/seam/pure_call declarations, reordered chains, and four-column directionality violations over host source code.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": false
+    },
+    {
+      "id": "HC-R008",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Boundary effect-kind containment (Formal)",
+      "prevents": "A boundary performing an undeclared kind or direction of external I/O or declaring a world side_effect kind never exercised.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": false
+    },
+    {
+      "id": "HC-R009",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Fault, raises, and emits fidelity (Formal)",
+      "prevents": "Undeclared interior exceptions, undeclared Fault codes/categories/detail keys, phantom fault/raises/emits clauses, and event-payload schema drift.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": false
+    },
+    {
+      "id": "HC-R010",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Structural type and handle-opacity conformance (Formal)",
+      "prevents": "Record field typos, missing/extra record fields, unhandled non-halting NoMatch misses, mismatched union returns, invalid call arguments, and pure-role handle inspection.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
       "emitted_by_honest_check": false
@@ -478,7 +538,7 @@
       "prevents": "A seam that names another module without its door, which leaves HC-REF006 and HC-REF007 nothing to resolve.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-REF009",
@@ -490,7 +550,7 @@
       "prevents": "A hidden coupling where one module writes a resource and another reads it, invisible because each declares only its own world side and neither names the other. A question, not a gate failure: a module may honestly stand alone.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-REF010",
@@ -502,7 +562,7 @@
       "prevents": "A module that stands apart while earning nothing by standing apart: it touches no world and serves one caller, so its own file may be hiding a function that belongs in that caller. A question, not a gate failure: a second caller may be coming, and folding is a person's call. A module that owns a world side is never asked.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-REF012",
@@ -586,7 +646,7 @@
       "prevents": "",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-ST002",
@@ -595,10 +655,10 @@
       "startup": false,
       "lsp": false,
       "description": "Shadow copy of user state outside the manifest-declared DOM",
-      "prevents": "Cannot keep one store of user state — a module-level binding of honest-dom's collect() caches what the DOM holds, and the copy drifts from the page it mirrors.",
+      "prevents": "Cannot keep one store of user state \u2014 a module-level binding of honest-dom's collect() caches what the DOM holds, and the copy drifts from the page it mirrors.",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC-SUP001",
@@ -625,6 +685,18 @@
       "emitted_by_honest_check": true
     },
     {
+      "id": "HC-SUP003",
+      "severity": "Error",
+      "firing_time": "Static",
+      "startup": false,
+      "lsp": true,
+      "description": "Soundness rule suppressed at Formal adoption level",
+      "prevents": "Undisclosed soundness holes via inline/file suppressions or module exemptions at the Formal adoption tier.",
+      "enforced_by": "honest-check",
+      "deferred_cases": [],
+      "emitted_by_honest_check": false
+    },
+    {
       "id": "HC-SYN",
       "severity": "Error",
       "firing_time": "Static",
@@ -646,7 +718,7 @@
       "prevents": "Cannot generate chain contract tests \u2014 vocabulary missing or incompatible",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC002",
@@ -658,7 +730,7 @@
       "prevents": "Cannot generate chain contract tests \u2014 vocabulary missing or incompatible",
       "enforced_by": "honest-check",
       "deferred_cases": [],
-      "emitted_by_honest_check": false
+      "emitted_by_honest_check": true
     },
     {
       "id": "HC003",

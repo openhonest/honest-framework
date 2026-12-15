@@ -29,6 +29,7 @@ test("MANIFEST declares exactly the hf-type vocabulary", () => {
 });
 
 test("MANIFEST declares the enumerated option values", () => {
+  assert.deepEqual(MANIFEST.options["hf-currency"], Intl.supportedValuesOf("currency"));
   assert.deepEqual(MANIFEST.options["hf-phone-format"], ["intl", "us", "us-dash", "us-dot"]);
   assert.deepEqual(MANIFEST.options["hf-date-format"], ["custom", "full", "iso", "long", "medium", "short"]);
   assert.deepEqual(MANIFEST.options["hf-time-format"], ["long", "long-24", "medium", "medium-24", "short", "short-24"]);

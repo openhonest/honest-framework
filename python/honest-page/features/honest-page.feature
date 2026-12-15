@@ -45,7 +45,7 @@ Feature: honest-page — Python supplement
   Scenario: intake classifies every request before it reaches a handler
     Given a request and the next handler in the chain
     When intake runs
-    Then it hands the request to build_manifest, places the manifest on the request, and calls the next handler
+    Then it consumes _state from the GET query or POST form, builds the merged manifest and calls the next handler
 
   Scenario: index renders the home page
     Given a request for the site root
@@ -56,6 +56,51 @@ Feature: honest-page — Python supplement
     Given a request carrying a search manifest
     When search runs
     Then it hands the manifest to run_search and returns the rendered fragment, which does not extend the base page
+
+  Scenario: deliver_search supplies a filtered rows context to the fragment writer
+    Given a classified search manifest that matches one row
+    When deliver_search runs
+    Then it hands context containing only that row to the fragment writer
+
+  Scenario: write_search_fragment renders the prepared context as a search fragment
+    Given the original request and a prepared rows context
+    When write_search_fragment runs
+    Then it returns the rendered search fragment without the surrounding page
+
+  Scenario: read_route_inputs hands the original request to Page routing
+    Given a request routed by the application
+    When read_route_inputs runs
+    Then it returns the matched parameters and intake contract supplied by Page routing
+
+  Scenario: select_route_inputs chooses only the first full match
+    Given the application's ordered routes and an incoming request
+    When select_route_inputs runs
+    Then it selects the intake contract by the request's method and the first full match's template
+
+  Scenario: read_page_routes reads the live application's routes
+    Given a request belonging to an installed Page application
+    When read_page_routes runs
+    Then it returns the application's route list in its registered order
+
+  Scenario: read_route_match reads one driver's match result
+    Given a route and the original HTTP request scope
+    When read_route_match runs
+    Then it returns the driver's match and matched scope
+
+  Scenario: read_intake_contracts reads the installed intake configuration
+    Given an application configured with a route-specific vocabulary and binding
+    When read_intake_contracts runs
+    Then it returns the application's intake contract table
+
+  Scenario: read_request_method reads the actual request method
+    Given a request to a route with method-specific behavior
+    When read_request_method runs
+    Then it returns the method the host supplied with the request
+
+  Scenario: read_route_path reads the matched template path
+    Given a parameterized route
+    When read_route_path runs
+    Then it returns the route template rather than the concrete request path
 
   # The composition root — the app factory FastAPI runs (spec section 10.4).
 
@@ -79,6 +124,21 @@ Feature: honest-page — Python supplement
     When install runs
     Then it creates the application object, mounts static and templates, installs intake, registers each route, and returns the application
 
+  Scenario: install_plan prepares and mounts a caller-supplied plan
+    Given an assembly plan from the caller
+    When install_plan runs
+    Then it passes the prepared routes and asset paths to the application mount
+
+  Scenario: prepare_routes resolves each declared route to its handler and method list
+    Given the reference route entries
+    When prepare_routes runs
+    Then it returns the matching handlers and response classes with one method per route in the original order
+
+  Scenario: mount_application installs the prepared routes on FastAPI
+    Given the bundled asset paths and prepared routes
+    When mount_application runs
+    Then the returned application serves the configured routes
+
   Scenario: build_app assembles the application from its parts
     Given no input
     When build_app runs
@@ -92,16 +152,51 @@ Feature: honest-page — Python supplement
   # The SSE extension hook — a custom module attaches its own stream (spec section 4.5).
 
   Scenario: register_source registers a source on the stream
-    Given a resolved slot, an event type, and a source
+    Given a surface ID, its resolved slot, an event type, and a source
     When register_source runs
-    Then it registers the source against that slot on the alert stream
+    Then it records the surface ID alongside the slot so surfaces with the same slot remain distinct
+
+  Scenario: record_source prepares and commits a caller-supplied registration
+    Given a source registration's surface ID, slot, event type and source
+    When record_source runs
+    Then it writes the prepared registration and returns the committed record
+
+  Scenario: prepare_registration pairs a source with its surface and slot
+    Given a surface ID, slot, event type and source
+    When prepare_registration runs
+    Then it returns a record preserving all four inputs
+
+  Scenario: append_registration records the prepared registration on the stream
+    Given a prepared registration
+    When append_registration runs
+    Then the source table contains that same registration
 
   Scenario: attach resolves the surface and registers the source
     Given a surface id, an event type, and a source
     When attach runs
-    Then it invokes surface_slot to resolve the surface and register_source to register the source
+    Then it refuses undeclared surfaces without a registration and registers declared surfaces by ID and slot
 
   Scenario: attach_stream lets a custom module hook into the page SSE
     Given a module registering its own source against one declared surface
     When attach_stream runs
     Then it hands off to attach and registers the source without honest-page naming that module
+
+  Scenario: _submitted_state reads the transport for the request method
+    Given a GET query state or POST form state
+    When _submitted_state reads the encoded manifest
+    Then a GET uses the supplied query value without reading a body and a POST uses only the form state
+
+  Scenario: alert_stream delegates delivery using the incoming request and current registrations
+    Given the endpoint is mounted with an optional Alerts stream door
+    When a client requests the event stream
+    Then an unconfigured endpoint returns 204 and a configured endpoint returns the door response unchanged
+
+  Scenario: mount_alert_stream installs the declared Alerts stream route
+    Given the constructed Page app and an optional Alerts stream door
+    When mount_alert_stream installs the integration
+    Then the app mounts the stream route and retains the host supplied door
+
+  Scenario: deliver_alert_stream hands a request and a snapshot to the Alerts door
+    Given a request, a configured Alerts door or an unconfigured one, and the source registry
+    When deliver_alert_stream runs
+    Then the configured door receives the request and snapshot and the unconfigured route returns 204

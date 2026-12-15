@@ -19,6 +19,7 @@ members = [
   "honest-check",
   "honest-check_cli",
   "honest-design",
+  "honest-dispatch",
   "honest-errors",
   "honest-estimate",
   "honest-features",

@@ -1,0 +1,28 @@
+# Ownership: this declaration owns python/honest-utilities/src/honest_utilities/schedules.py.
+module honest-utilities-schedules
+
+  layer foundation
+  note "Admits an unnamed schedule or an ordered group of named schedules."
+
+  inputs = { "honest-utilities" : "the per-work schedule loop", "process" : "the event loop awaiting a group of schedules" }
+
+  type ScheduleSpec = foreign "honest-utilities.ScheduleSpec" note "The named work, cadence and decision supplied by the caller."
+  type RunReport = foreign "honest-utilities.RunReport" note "The per-work report returned by the schedule loop."
+  type Cadence = foreign "honest-utilities.Cadence" note "The interval and optional deadline for one schedule."
+  type Callable = foreign "python.Callable" note "Work or decision handed in by the caller."
+  type ScheduledRun = foreign "python.Awaitable" note "One requested schedule, to be started by the event loop."
+
+  boundary_in fn schedule : (work: Callable, cadence: Cadence, decide: Callable, stop: handle) -> RunReport awaited invokes run_single_schedule note "Passes the caller's unnamed schedule components and stop signal to the single-schedule operation."
+
+  boundary_in fn run_schedules : (specs: list<ScheduleSpec>, stop: handle) -> list<RunReport> awaited invokes run_schedule_group note "Passes the named schedules and shared stop signal to the group operation."
+
+  orchestrator fn run_single_schedule : (work: Callable, cadence: Cadence, decide: Callable, stop: handle) -> RunReport awaited invokes execute_schedule note "Prepares the sole unnamed schedule with an empty key and runs it."
+
+  orchestrator fn run_schedule_group : (specs: list<ScheduleSpec>, stop: handle) -> list<RunReport> awaited invokes execute_schedule, await_schedule_group note "Prepares one awaitable per spec and returns the completed reports in spec order."
+
+  reader fn execute_schedule : (spec: ScheduleSpec, stop: handle) -> RunReport awaited side_effect reads "honest-utilities.drive_schedule" note "Passes the spec and shared stop signal to the per-work schedule loop, returning its report unchanged."
+
+  reader fn await_schedule_group : (running: list<ScheduledRun>) -> list<RunReport> awaited side_effect reads "process" note "Starts and awaits the supplied operations as one group, returning the native gathered results."
+
+  entry "export honest_utilities" -> schedule
+  entry "export honest_utilities" -> run_schedules

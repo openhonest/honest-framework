@@ -16,7 +16,7 @@ here; run_resolved_call must apply it bottom-up and return the composed value.
 
 import asyncio
 
-from honest_test import resolve_call, run_resolved_call
+from honest_test import compare_output, resolve_call, run_resolved_call
 
 
 def _add(a, b):
@@ -73,6 +73,37 @@ def probe_run_resolved_call():
         composed = run_resolved_call(nested)
         if composed != 13:
             bad.append(f"a $call argument should be applied bottom-up: add(double(5), 3) should return 13, got {composed!r}")
+
+    calls = []
+
+    async def record(value):
+        calls.append(value)
+        return value + 1
+
+    inner = {"$call": record, "args": [1]}
+    outer = {"$call": record, "args": [inner]}
+    keyword = {"$call": record, "args": [7]}
+    result = run_resolved_call({"function": _add, "args": [outer], "kwargs": {"b": keyword}})
+    if result != 11 or calls != [1, 2, 7]:
+        bad.append(f"application order or async results changed: {calls!r}, {result!r}")
+
+    missing = resolve_call(
+        {"function": "unknown", "kwargs": {"b": {"$ref": "also_unknown"}}, "expected": 0}, {}
+    )
+    if missing != {
+        "problem": "the value-oracle case named 'unknown', which the function map does not hold",
+        "remedy": "add 'unknown' to the suite's function map so the oracle can resolve it",
+    }:
+        bad.append(f"expected the first named resolution fault, got {missing!r}")
+    supplied = resolve_call({"function": "add", "kwargs": {"a": 2, "b": 5}, "expected": 7}, function_map)
+    if supplied["kwargs"] != {"a": 2, "b": 5}:
+        bad.append(f"resolved keyword arguments changed: {supplied!r}")
+    mismatch = compare_output(3, 4)
+    if mismatch != {"err": {
+        "is_err": True, "code": "value_mismatch", "category": "server", "results": [],
+        "message": "expected 4, got 3", "detail": {"expected": 4, "got": 3},
+    }}:
+        bad.append(f"incorrect comparison evidence: {mismatch!r}")
 
     return bad
 

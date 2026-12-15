@@ -20,8 +20,8 @@ from honest_features import (
 )
 
 _FEATURES = {
-    "new_checkout": {"states": ["on", "off"], "initial_value": "off"},
-    "pricing": {"states": ["a", "b", "control"], "initial_value": "control"},
+    "new_checkout": {"states": {"on", "off"}, "initial_value": "off"},
+    "pricing": {"states": {"a", "b", "control"}, "initial_value": "control"},
 }
 _SECRET = b"shared-secret"
 
@@ -54,34 +54,45 @@ def _law_validate_vocabulary():
     valid = validate_vocabulary(_FEATURES)
     if set(valid) != {"ok"} or valid["ok"] is not _FEATURES:
         bad.append(f"a valid vocabulary should pass: {validate_vocabulary(_FEATURES)}")
-    too_few = validate_vocabulary({"f": {"states": ["on"], "initial_value": "on"}})
+    too_few = validate_vocabulary({"f": {"states": {"on"}, "initial_value": "on"}})
     if too_few.get("err", {}).get("code") != "invalid_vocabulary" or too_few["err"]["detail"] != ["f"]:
         bad.append(f"a flag with fewer than two states is invalid: {too_few}")
     if too_few.get("err", {}).get("message") != "flags violate the vocabulary rules: ['f']":
         bad.append(f"invalid_vocabulary message wrong: {too_few}")
-    bad_initial = validate_vocabulary({"f": {"states": ["on", "off"], "initial_value": "x"}})
+    bad_initial = validate_vocabulary({"f": {"states": {"on", "off"}, "initial_value": "x"}})
     if bad_initial.get("err", {}).get("code") != "invalid_vocabulary" or bad_initial["err"]["detail"] != ["f"]:
         bad.append(f"an initial_value outside the states is invalid: {bad_initial}")
     if bad_initial.get("err", {}).get("category") != "client":
         bad.append(f"an invalid vocabulary is a client fault: {bad_initial}")
-    # Structural rules (§2.1, §10.2): each entry carries exactly {states, initial_value}, a collection of
-    # at least two distinct states, and a member initial_value — a malformed entry is a clean
+    # Structural rules (§2.1, §10.2): each entry carries exactly {states, initial_value}, a set of
+    # at least two distinct strings, and a member initial_value — a malformed entry is a clean
     # invalid_vocabulary fault, never a KeyError.
     malformed = (
-        ({"f": {"states": ["on", "off"], "initial_value": "off", "owner": "team"}}, "a key other than states/initial_value"),
-        ({"f": {"states": ["on", "off"]}}, "a missing initial_value"),
+        ({"f": None}, "an entry that is not a dictionary"),
+        ({"f": {"states": ["on", "off"], "initial_value": "on"}}, "a list instead of a set"),
+        ({"f": {"states": [["on"], "off"], "initial_value": "off"}}, "a list with an unhashable member"),
+        ({"f": {"states": ("on", "off"), "initial_value": "on"}}, "a tuple instead of a set"),
+        ({"f": {"states": frozenset({"on", "off"}), "initial_value": "on"}}, "a frozenset instead of a set"),
+        ({"f": {"states": {"on", 1}, "initial_value": "on"}}, "a set with one non-string state"),
+        ({"f": {"states": {"on", "off"}, "initial_value": ["on"]}}, "an unhashable initial value"),
+        ({"f": {"states": {"on", "off"}, "initial_value": None}}, "a non-string initial value"),
+        ({"f": {"states": {"on", "off"}, "initial_value": "off", "owner": "team"}}, "a key other than states/initial_value"),
+        ({"f": {"states": {"on", "off"}}}, "a missing initial_value"),
         ({"f": {"initial_value": "on"}}, "a missing states"),
         ({"f": {"states": "on", "initial_value": "on"}}, "states that is not a collection"),
-        ({"f": {"states": ["on", "on"], "initial_value": "on"}}, "fewer than two distinct states"),
+        ({"f": {"states": {"on"}, "initial_value": "on"}}, "fewer than two distinct states"),
     )
     for vocab, why in malformed:
         result = validate_vocabulary(vocab)
         if result.get("err", {}).get("code") != "invalid_vocabulary" or result.get("err", {}).get("detail") != ["f"]:
             bad.append(f"{why} should be invalid_vocabulary (never a raise): {result}")
+    unnamed = validate_vocabulary({7: {"states": {"on", "off"}, "initial_value": "on"}})
+    if unnamed.get("err", {}).get("detail") != ["7"]:
+        bad.append(f"a malformed non-string flag name must appear in the fault: {unnamed}")
     multiple_violations = {
-        "z_missing": {"states": ["off", "on"]},
-        "valid": {"states": ["off", "on"], "initial_value": "on"},
-        "a_both": {"states": ["on"], "initial_value": "off"},
+        "z_missing": {"states": {"off", "on"}},
+        "valid": {"states": {"off", "on"}, "initial_value": "on"},
+        "a_both": {"states": {"on"}, "initial_value": "off"},
     }
     aggregate = validate_vocabulary(multiple_violations)
     error = aggregate.get("err", {})

@@ -6,6 +6,7 @@ observed values into records with a kind, code, message and location.
 import copy
 
 from honest_auth import authenticate, fault_status
+from honest_auth.authenticate import _recognizes_token
 from honest_parse import line_col, walk
 from honest_type import is_fault, link_meta
 
@@ -250,7 +251,7 @@ def run_auth_honesty_check(provider, context):
     for token_class in _AUTH_PROBE_ORDER:
         mode = auth_probe_mode(token_class)
         token = generate(token_class, context)
-        accepted = bool(invoke_probe(recognizer, token))
+        accepted = _recognizes_token(recognizer, token)
         skipped = (mode == "malformed" and accepted) or (token_class in _RECOGNIZED_CLASSES and not accepted)
         result = _pick(not skipped, lambda: authenticate(provider, token), lambda: None)
         expected = compute_expected_status(token_class, provider["expected_status_override"])

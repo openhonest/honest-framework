@@ -1,5 +1,5 @@
 # scenario: with_rollback_outcome returns the triggering fault unchanged after a successful rollback
-# inherits: hd=python/honest-alerts/honest-alerts.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome returns the triggering fault unchanged after a successful rollback
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::with_rollback_outcome -> feature=specs/features/honest-alerts.feature::with_rollback_outcome returns the triggering fault unchanged after a successful rollback
 """A successful rollback adds nothing."""
 
 import copy

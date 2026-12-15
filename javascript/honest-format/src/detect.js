@@ -49,9 +49,8 @@ const _PATTERNS = {
 };
 
 export function detect(value) {
-  // value is the string form of the element's content (the bind boundary supplies it). No empty-value
-  // guard is needed: an empty string matches no pattern and so falls through to the text result below.
-  const normalized = value.trim();
+  // Non-string input has the same no-match result as an empty string.
+  const normalized = typeof value === "string" ? value.trim() : "";
   const scores = Object.entries(_PATTERNS).flatMap(([type, pattern]) =>
     pattern.regex.test(normalized) ? [{ type, confidence: pattern.confidence(normalized) }] : [],
   );

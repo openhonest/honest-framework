@@ -57,15 +57,56 @@ test("observe subscribes each entry by its read strategy", () => {
 test("observe fires the callback with fresh collected state via both the event and mutation branches", () => {
   const bus = makeBus();
   let got;
-  const query = (sel) => (sel === "#v" ? [{ value: "hi" }] : sel === "#t" ? [{ textContent: "yo" }] : []);
+  const value = { value: "hi", contains: (target) => target === value };
+  const text = { textContent: "yo", contains: (target) => target === text };
+  const query = (sel) => ({ "#v": [value], "#t": [text] })[sel];
   const manifest = { v: { selector: "#v", read: "value" }, t: { selector: "#t", read: "text" } };
   const unsub = observe(manifest, (state) => (got = state), bus, query);
-  bus.subs[0].handler(); // the value entry, delegated to the input event
+  bus.subs[0].handler({ target: value });
   assert.deepEqual(got, { v: "hi", t: "yo" });
-  bus.subs[1].handler(); // the text entry, from the shared mutation observer
+  bus.subs[1].handler([{ target: text, addedNodes: [], removedNodes: [] }]);
   assert.deepEqual(got, { v: "hi", t: "yo" });
   assert.equal(bus.scheduled.length, 2);
   unsub();
   assert.equal(bus.subs[0].active, false);
   assert.equal(bus.subs[1].active, false);
+});
+
+test("observe reports only affected keys, batches them in a frame, and cancels pending delivery", () => {
+  const bus = makeBus();
+  bus.schedule = (frame) => bus.scheduled.push(frame);
+  const value = { value: "new", contains: (target) => target === value };
+  const checked = { checked: true, contains: (target) => target === checked };
+  const events = [];
+  const manifest = {
+    v: { selector: "#v", read: "value" },
+    c: { selector: "#c", read: "checked" },
+  };
+  const stop = observe(manifest, (...event) => events.push(event), bus, (selector) =>
+    ({ "#v": [value], "#c": [checked] })[selector]);
+  bus.subs[0].handler({ target: {} });
+  assert.equal(bus.scheduled.length, 0);
+  bus.subs[0].handler({ target: value });
+  bus.subs[0].handler({ target: value });
+  bus.subs[1].handler({ target: checked });
+  assert.equal(bus.scheduled.length, 1);
+  bus.scheduled.shift()();
+  assert.deepEqual(events, [[{ v: "new", c: true }, ["v", "c"]]]);
+  bus.subs[1].handler({ target: checked });
+  stop();
+  bus.scheduled.shift()();
+  assert.equal(events.length, 1);
+});
+
+test("observe covers changes in removed and inserted subtrees and ignores unrelated nodes", () => {
+  const bus = makeBus();
+  const events = [];
+  const manifest = { tag: { selector: "#tag", read: "text" } };
+  observe(manifest, (...event) => events.push(event), bus, () => []);
+  const notify = bus.subs[0].handler;
+  notify([{ target: {}, addedNodes: [{}], removedNodes: [] }]);
+  assert.deepEqual(events, []);
+  notify([{ target: {}, addedNodes: [{ matches: (selector) => selector === "#tag" }], removedNodes: [] }]);
+  notify([{ target: {}, addedNodes: [], removedNodes: [{ matches: () => false, querySelector: (selector) => selector === "#tag" }] }]);
+  assert.deepEqual(events, [[{ tag: null }, ["tag"]], [{ tag: null }, ["tag"]]]);
 });

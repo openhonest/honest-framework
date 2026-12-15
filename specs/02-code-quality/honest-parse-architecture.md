@@ -20,7 +20,7 @@ The pure chooser has its own boundaryless declaration and an explicit publicatio
 
 **The path-directed door.** `parse_source(source, path)` hands off to `place_source`. That orchestrator finds the language through `language_of`, resolves its handle with `grammar_for`, and asks `read_tree` for the tree. It returns a lookup fault unchanged or passes the tree to `_checked_tree`. That helper wraps a clean tree or calls `_syntax_error` to report the path, grammar, and one-based location of the first ERROR or MISSING node.
 
-**The pure helpers.** `node_text`, `line_col`, `walk` and `first_error_node` compute over a tree and touch nothing. `first_error_node` calls `walk`; the declaration says so.
+**The pure helpers.** `node_text`, `line_col`, `walk` and `first_error_node` compute over a tree and touch nothing. `node_text(node, source)` decodes the supplied bytes from the node’s inclusive start byte to its exclusive end byte as UTF-8, replacing malformed sequences. `first_error_node` calls `walk`; the declaration says so.
 
 ## Grammar-directed root inspection
 

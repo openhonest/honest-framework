@@ -1,0 +1,30 @@
+# Ownership: this declaration owns python/honest-persist/src/honest_persist/migration.py.
+module honest-persist-migration
+
+  layer data
+  note "the pure schema validation, enum expansion and migration planning functions"
+  inputs = { }
+  outputs = { }
+
+  type Fault = foreign "honest-persist.Fault"
+  type Schema = foreign "honest-persist.Schema"
+  type Engine = foreign "honest-persist.Engine"
+  type Operation = foreign "honest-persist.Operation"
+  type Statement = foreign "honest-persist.Statement"
+  type DiffResult = foreign "honest-persist.DiffResult"
+  type SchemaDefinition = foreign "honest-persist.SchemaDefinition"
+
+  fn _schema_records : (schema: SchemaDefinition) -> Schema note "reads spec table maps and the ordered package Schema as the package Schema"
+  fn requires_reconstruction : (operation: Operation, dialect: Engine) -> bool note "recognizes table changes that require SQLite or embedded Turso reconstruction"
+  fn validate_schema : (schema: SchemaDefinition) -> NOTHING | Fault invokes _schema_records pure_call "honest-persist-pure.refused" pure_call "honest-persist-checks.compile_check" note "collects missing foreign-key, constraint, index and view references in a schema_invalid Fault"
+  fn expand_schema : (schema: SchemaDefinition) -> SchemaDefinition | Fault invokes _schema_records pure_call "honest-persist-pure.refused" note "realizes literal members as text lookup tables and foreign keys while preserving the column rules"
+  fn enum_seed_queries : (schema: SchemaDefinition, dialect: Engine) -> list<Statement> | Fault invokes _schema_records pure_call "honest-persist-pure.refused" note "plans a bound idempotent insert for each enum member"
+  fn diff : (current: SchemaDefinition, target: SchemaDefinition, decisions: dict<str, str> | NOTHING) -> DiffResult | Fault invokes expand_schema, validate_schema, _schema_records pure_call "honest-persist.difference" pure_call "honest-persist.order_operations" pure_call "honest-persist._must_run_before" note "validates schemas and indexes migration operations, predecessors and application order"
+  fn _enum_cleanup_queries : (schema: SchemaDefinition, dialect: Engine) -> list<Statement> invokes _schema_records note "plans removal of obsolete enum rows whose owning column no longer uses them"
+
+  entry "internal honest-persist" -> _enum_cleanup_queries
+  entry "export honest_persist" -> requires_reconstruction
+  entry "export honest_persist" -> validate_schema
+  entry "export honest_persist" -> expand_schema
+  entry "export honest_persist" -> enum_seed_queries
+  entry "export honest_persist" -> diff

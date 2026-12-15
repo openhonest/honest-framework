@@ -1,0 +1,111 @@
+module honest-alerts-store
+  layer application
+  note "SQLite and clock adapters used by the Alerts boundary. Reads and effects return driver observations for preparation and outcome construction."
+
+  inputs = { "clock": "the system wall clock", "random": "system entropy", "database:given": "the SQLite connection supplied by the host" }
+  outputs = { "database:given": "writes on the supplied SQLite connection",
+              "honest-observe": "the injected event append that shares the send transaction",
+              "process:cancellation": "the original cancellation to annotate if rollback fails" }
+
+  type MessageIdParts = foreign "honest-alerts.MessageIdParts"
+  type RegisteredType = foreign "honest-alerts.RegisteredType"
+  type AlertRoute = foreign "honest-alerts.AlertRoute"
+  type Delivery = foreign "honest-alerts.Delivery"
+  type DeliveryWriteOk = foreign "honest-alerts.DeliveryWriteOk"
+  type DeliveryWriteFailed = foreign "honest-alerts.DeliveryWriteFailed"
+  type RegisteredTypeWriteOk = foreign "honest-alerts.RegisteredTypeWriteOk"
+  type RegisteredTypeWriteRefused = foreign "honest-alerts.RegisteredTypeWriteRefused"
+  type BeginOutcome = foreign "honest-alerts.BeginOutcome"
+
+  orchestrator fn sample_message_id : () -> MessageIdParts invokes read_clock_ns, read_entropy, message_id_parts
+    note "Combines one clock sample and two entropy samples."
+
+  reader fn read_clock_ns : () -> int side_effect reads "clock"
+    note "Returns the wall clock in native nanoseconds."
+
+  reader fn read_entropy : (size: int) -> bytes side_effect reads "random"
+    note "Reads exactly the requested entropy bytes."
+
+  fn message_id_parts : (unix_ns: int, random_a: bytes, random_b: bytes) -> MessageIdParts
+    note "Converts clock and entropy samples into uuid parts."
+
+  reader fn query_one : (conn: any, sql: str, params: any) -> any side_effect reads "database:given"
+    note "Returns one raw row for a prepared parameterized query."
+
+  reader fn query_all : (conn: any, sql: str) -> any side_effect reads "database:given"
+    note "Returns all raw rows for a prepared query."
+
+  fn select_columns : (table: str, columns: list<str>) -> str
+    note "Prepares a query for the requested columns in order."
+
+  orchestrator fn load_registered_type : (message_type: str, conn: any) -> RegisteredType | NOTHING invokes query_one, registered_type_query, _read pure_call "honest-alerts-pure.alert_tables_schema"
+    note "Reads a registration when the registry table exists."
+
+  fn registered_type_query : (table: str) -> str
+    note "Prepares the registration lookup with a bound type parameter."
+
+  fn _read : (row: any) -> RegisteredType | NOTHING
+    note "Decodes a row from an existing registered-types table."
+
+  orchestrator fn load_routes : (conn: any) -> list<AlertRoute> invokes select_columns, query_all, decode_routes pure_call "honest-alerts-pure.alert_tables_schema"
+    note "Loads all routes in the driver order for supervision."
+
+  fn decode_routes : (columns: list<str>, rows: any) -> list<AlertRoute>
+    note "Decodes raw route columns and nullable json fields."
+
+  fn prepare_insert : (table: str, row: any) -> any pure_call "honest-alerts-pure.alert_tables_schema"
+    note "Prepares parameterized sql and serialized values in manifest order."
+
+  reader fn read_delivery_uuid : () -> any side_effect reads "random"
+    note "Reads a fresh uuid for one delivery row."
+
+  orchestrator fn insert_delivery : (delivery: Delivery, conn: any) -> DeliveryWriteOk | DeliveryWriteFailed invokes read_delivery_uuid, prepare_insert, execute_insert, finish_outcome
+    note "Queues a delivery on the supplied transaction."
+
+  orchestrator fn insert_registration : (registration: RegisteredType, conn: any) -> RegisteredTypeWriteOk | RegisteredTypeWriteRefused invokes prepare_insert, registration_refusal, execute_insert, commit_registration, refused_insert, finish_outcome
+    note "Commits a clean registration and preserves a refused transaction."
+
+  reader fn registration_refusal : (conn: any) -> any side_effect reads "database:given"
+    note "Reads the integrity exception advertised by the connection."
+
+  boundary_out fn execute_insert : (conn: any, sql: str, values: any, refusal: any) -> any side_effect writes "database:given"
+    note "Returns true on a clean insert or the specified driver refusal."
+
+  boundary_out fn commit_registration : (conn: any) -> NOTHING side_effect writes "database:given"
+    note "Commits the supplied registration connection."
+
+  fn refused_insert : (failure: any) -> RegisteredTypeWriteRefused
+    note "Preserves the driver reason in a registration refusal."
+
+  orchestrator fn acquire_send : (conn: any) -> BeginOutcome invokes begin_owned, begin_outcome
+    note "Reports acquisition on the supplied send connection."
+
+  boundary_out fn begin_owned : (conn: any) -> any side_effect writes "database:given"
+    note "Begins a transaction only when the connection can hand send ownership."
+
+  fn begin_outcome : (observation: any) -> BeginOutcome
+    note "Converts each transaction acquisition observation into its outcome."
+
+  boundary_out fn commit_owned : (conn: any) -> any side_effect writes "database:given"
+    note "Commits using the active driver mode and returns true or the driver exception."
+
+  boundary_out fn rollback_owned : (conn: any) -> any side_effect writes "database:given"
+    note "Rolls back when still needed and returns true or the driver exception."
+
+  orchestrator fn finish_send : (conn: any, finish: any, success_key: str) -> any invokes commit_owned, rollback_owned, finish_outcome
+    note "Runs the selected transaction action and returns its outcome."
+
+  fn finish_outcome : (observation: any, success_key: str) -> any
+    note "Preserves driver errors and operation-specific success keys."
+
+  orchestrator fn append_with_rollback : (append: any, rollback: any, event_type: str, aggregate_type: str, aggregate_id: str, payload: dict<str, any>, context: dict<str, any>, event_version: str, conn: any) -> any awaited invokes append_attempt, rollback_failure_note, note_rollback_failure pure_call "honest-alerts-pure.is_failed_arm"
+    note "Rolls back the same connection before propagating a cancelled append."
+
+  boundary_out fn append_attempt : (append: any, event_type: str, aggregate_type: str, aggregate_id: str, payload: dict<str, any>, context: dict<str, any>, event_version: str, conn: any) -> any awaited side_effect writes "honest-observe.append_in_transaction"
+    note "Returns the append response or its cancellation."
+
+  fn rollback_failure_note : (detail: str) -> str
+    note "Formats the rollback diagnostic with the driver detail."
+
+  boundary_out fn note_rollback_failure : (cancelled: any, note: str) -> NOTHING side_effect writes "process:cancellation"
+    note "Attaches a prepared diagnostic to the original cancellation."

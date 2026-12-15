@@ -252,6 +252,7 @@ def probe_mailbox():
     return bad
 
 
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_fold -> feature=specs/features/honest-alerts.feature::_fold carries the termination Fault through the mailbox projection
 def probe_mailbox_forwards_scope_fault():
     """A Fault from the termination rule survives the mailbox projection."""
     message = _message("invalid-scope", _ME, 299, _acknowledged_termination(), "unknown")
@@ -266,8 +267,45 @@ def probe_mailbox_forwards_scope_fault():
     return failures
 
 
+def probe_mailbox_projected_messages_and_recipient_scope():
+    viewer = _actor("user", "shared", "north")
+    recipients = [
+        ("specific", _actor("user", "shared", "north")),
+        ("cross-tenant", _actor("user", "shared", "south")),
+        ("tenant-broadcast", _actor("user", NOTHING, "north")),
+        ("other-broadcast", _actor("user", NOTHING, "south")),
+        ("broadcast", _actor("user", NOTHING, NOTHING)),
+        ("unscoped-id", _actor("user", "shared", NOTHING)),
+        ("wrong-id", _actor("user", "different", "north")),
+        ("wrong-type", _actor("role", NOTHING, "north")),
+    ]
+    messages = [
+        {**_message(name, recipient, index, _ttl_termination(100), "actor"),
+         "payload": {"order": name}}
+        for index, (name, recipient) in enumerate(recipients, start=1)
+    ]
+    events = [
+        {"event_id": f"envelope-{message['message_id']}", **_sent_event(message)}
+        for message in reversed(messages)
+    ]
+    events.append({**_sent_event(messages[0]), "event_type": "unrelated"})
+    failures = []
+    exact = mailbox(viewer, 100, [_sent_event(messages[0])], NOTHING)
+    if exact != [messages[0]]:
+        failures.append(f"mailbox must return the complete Message, not a payload or event: {exact!r}")
+    expected = [messages[i] for i in (0, 2, 4, 5)]
+    actual = mailbox(viewer, 100, events, NOTHING)
+    if actual != expected:
+        failures.append(f"mailbox returned {_ids(actual)!r} instead of {_ids(expected)!r}")
+    return failures
+
+
 if __name__ == "__main__":
-    failures = probe_mailbox() + probe_mailbox_forwards_scope_fault()
+    failures = (
+        probe_mailbox()
+        + probe_mailbox_forwards_scope_fault()
+        + probe_mailbox_projected_messages_and_recipient_scope()
+    )
     for line in failures:
         print(line)
     raise SystemExit(1 if failures else 0)

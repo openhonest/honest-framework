@@ -5,7 +5,7 @@
       {"kind": "individual_user",   "store": "manifest-declared regions of the DOM",                                        "mutator": "the user (any user-initiated action)"},
       {"kind": "server_sse",        "store": "non-declared regions of the DOM (alerts/notifications)",                       "mutator": "the server / alert source (honest-alerts)"},
       {"kind": "shared_session",    "store": "a shared store (scale-out)",                                                   "mutator": "the auth provider"},
-      {"kind": "persisted_domain",  "store": "the database",                                                                "mutator": "an ordinary boundary write (honest-persist insert/update/delete at the I/O boundary)"},
+      {"kind": "persisted_domain",  "store": "the database",                                                                "mutator": "a declared honest-persist write boundary"},
       {"kind": "cache",             "store": "at / preferably across an I/O boundary",                                       "mutator": "refresh-from-source (only write)"},
       {"kind": "transient_request", "store": "the chain (the manifest), in-memory",                                         "mutator": "a link's return value (functional threading)"},
       {"kind": "static_config",     "store": "process memory, frozen at startup",                                           "mutator": "startup (then read-only)"},
@@ -15,7 +15,7 @@
     ]}},
 
     {"id": "value-mutator-individual-user",  "value_case": {"function": "mutator_of", "args": ["individual_user"],  "expected": "the user (any user-initiated action)"}},
-    {"id": "value-mutator-persisted-domain", "value_case": {"function": "mutator_of", "args": ["persisted_domain"], "expected": "an ordinary boundary write (honest-persist insert/update/delete at the I/O boundary)"}},
+    {"id": "value-mutator-persisted-domain", "value_case": {"function": "mutator_of", "args": ["persisted_domain"], "expected": "a declared honest-persist write boundary"}},
     {"id": "value-mutator-contended-writes", "value_case": {"function": "mutator_of", "args": ["contended_writes"], "expected": "the queue's single consumer"}},
     {"id": "value-mutator-composed-value",   "value_case": {"function": "mutator_of", "args": ["composed_value"],   "expected": "the orchestrator (it applies each pure function's return)"}},
 

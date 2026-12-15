@@ -57,6 +57,9 @@ def run_step(step, context, registry, scenario_name):
         fault = step_fault(code, detail, scenario_name=scenario_name, step_text=step["text"])
         return {"result": {"step": step, "status": status, "fault": fault}, "context": context}
     # honest: enable HC-P002
+    match returned:
+        case {"is_err": _}:
+            return {"result": {"step": step, "status": "errored", "fault": returned}, "context": context}
     return {"result": {"step": step, "status": "ok", "fault": None}, "context": returned or context}
 
 

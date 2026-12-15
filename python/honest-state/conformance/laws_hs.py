@@ -25,7 +25,7 @@ _EXPECTED_KINDS = [
     {"kind": "individual_user",   "store": "manifest-declared regions of the DOM",                                         "mutator": "the user (any user-initiated action)"},
     {"kind": "server_sse",        "store": "non-declared regions of the DOM (alerts/notifications)",                       "mutator": "the server / alert source (honest-alerts)"},
     {"kind": "shared_session",    "store": "a shared store (scale-out)",                                                   "mutator": "the auth provider"},
-    {"kind": "persisted_domain",  "store": "the database",                                                                "mutator": "an ordinary boundary write (honest-persist insert/update/delete at the I/O boundary)"},
+    {"kind": "persisted_domain",  "store": "the database",                                                                "mutator": "a declared honest-persist write boundary"},
     {"kind": "cache",             "store": "at / preferably across an I/O boundary",                                       "mutator": "refresh-from-source (only write)"},
     {"kind": "transient_request", "store": "the chain (the manifest), in-memory",                                         "mutator": "a link's return value (functional threading)"},
     {"kind": "static_config",     "store": "process memory, frozen at startup",                                           "mutator": "startup (then read-only)"},
@@ -60,6 +60,9 @@ def _law_state_kinds():
         bad.append("every kind must name exactly one mutator")
     if len(state_kinds()) != 10:
         bad.append(f"the taxonomy has exactly ten kinds: {len(state_kinds())}")
+    from honest_state.taxonomy import StateKind
+    if StateKind.__required_keys__ != {"kind", "store", "mutator"}:
+        bad.append("each typed taxonomy row requires its kind, store and mutator")
     return bad
 
 
@@ -76,6 +79,18 @@ def _law_mutator_of():
     for row in _EXPECTED_KINDS:
         if mutator_of(row["kind"]) != row["mutator"]:
             bad.append(f"mutator_of('{row['kind']}') should be {row['mutator']!r}: {mutator_of(row['kind'])}")
+    for invalid in ("unknown_kind", None, []):
+        actual = mutator_of(invalid)
+        expected = {
+            "is_err": True,
+            "category": "server",
+            "code": "invalid_state_kind",
+            "message": f"Unknown state kind {invalid!r}; choose one of the declared state kinds",
+            "results": [],
+            "detail": {"kind": invalid, "supported": sorted(row["kind"] for row in _EXPECTED_KINDS)},
+        }
+        if actual != expected:
+            bad.append(f"invalid state kind must return {expected!r}; got {actual!r}")
     return bad
 
 
@@ -123,6 +138,21 @@ def _law_classify_dom_region():
         bad.append(f"server_state_region is the constant server_state: {server_state_region()}")
     if side_effect_region() != "side_effect":
         bad.append(f"side_effect_region is the constant side_effect: {side_effect_region()}")
+    from honest_state import dom_region
+    if "dom_region_dispatch" in vars(dom_region):
+        bad.append("the DOM dispatch must be local to the classifier")
+    for invalid in ("unknown_region", None, []):
+        actual = classify_dom_region(invalid)
+        expected = {
+            "is_err": True,
+            "category": "server",
+            "code": "invalid_region_source",
+            "message": f"Unknown DOM region source {invalid!r}; choose one of the declared sources",
+            "results": [],
+            "detail": {"source": invalid, "supported": ["manifest_declared", "other", "server_driven"]},
+        }
+        if actual != expected:
+            bad.append(f"invalid DOM source must return {expected!r}; got {actual!r}")
     return bad
 
 

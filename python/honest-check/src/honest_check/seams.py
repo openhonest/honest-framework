@@ -6,6 +6,8 @@ declaration arrives already parsed, so nothing here opens a file."""
 import re
 from pathlib import Path
 
+from honest_design.validator import SIDE_KINDS, couples_on
+
 from ._util import choose, pick, read_or
 
 
@@ -130,6 +132,20 @@ def check_hc_ref007(module, declarations, path):
     for seam in declared_seams(module):
         out.extend(_ref007_one(seam, declarations, path))
     return out
+
+
+def check_hc_ref008(module, declarations, path):
+    return [
+        _seam_diagnostic(
+            "HC-REF008", path,
+            f"{seam['caller']} names {seam['module']} without a door. Name the specific {seam['module']}.function.",
+        )
+        for seam in filter(
+            lambda seam: not seam["door"] and seam["module"] in declarations
+            and seam["module"] != module["name"],
+            declared_seams(module),
+        )
+    ]
 
 
 def _ref012_one(dependency, covered_names, workspace, path, missing_coverage_message):
@@ -350,6 +366,50 @@ def distribution_seam_targets(module_name, declarations, paths, dist_roots):
 # inherits: hd=python/honest-check/honest-check.hd::run_seam_rules -> feature=specs/features/honest-check.feature::run_seam_rules -> test=python/honest-check/conformance/probe_run_seam_rules.py::probe_run_seam_rules
 # hd: run_seam_rules
 def run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope):
+    return seam_findings(declarations, paths, manifest_deps, dist_roots, in_scope)
+
+
+# inherits: hd=python/honest-check/honest-check.hd::single_caller_questions -> feature=specs/features/honest-check.feature::single_caller_questions identifies a worldless module with one distinct caller -> test=python/honest-check/conformance/probe_single_caller_questions.py::probe_single_caller_questions
+# hd: single_caller_questions
+def single_caller_questions(declarations, paths, manifest_deps, scope):
+    doors = {
+        (name, function["name"])
+        for name, module in declarations.items()
+        for function in filter(lambda card: card["role"] == "boundary_in", module["functions"])
+    }
+    callers = {name: set() for name in scope}
+    for caller, module in declarations.items():
+        reachable = set(read_or(manifest_deps, caller, []))
+        resolved = filter(lambda seam: (seam["module"], seam["door"]) in doors, declared_seams(module))
+        reachable.update(seam["module"] for seam in resolved)
+        for target in (reachable & callers.keys()) - {caller}:
+            callers[target].add(caller)
+    candidates = filter(lambda pair: len(pair[1]) == 1, callers.items())
+    questions = []
+    for name, sole_caller in candidates:
+        effects = (
+            effect
+            for function in declarations[name]["functions"]
+            for effect in read_or(function, "side_effects", [])
+        )
+        worldless = not any(
+            not effect["module"] and effect["target"].partition(":")[0] in SIDE_KINDS
+            for effect in effects
+        )
+        for caller in filter(lambda _: worldless, sole_caller):
+            questions.append({
+                "rule_id": "HC-REF010",
+                "severity": "info",
+                "message": f"Only {caller} calls worldless module {name}. Should {name} belong with {caller}?",
+                "source_location": read_or(paths, name, ""),
+                "context": "",
+                "fixable": False,
+            })
+    return questions
+
+
+# hd: seam_findings
+def seam_findings(declarations, paths, manifest_deps, dist_roots, in_scope):
     """Resolve against the full workspace and report findings for the selected
     modules. Threads dist_roots — the distribution-root directories read at the
     boundary by read_pyproject_dirs — to resolve_pure_calls and
@@ -379,7 +439,8 @@ def run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope):
         out.extend(check_hc_ref007(module, declarations, path))
         out.extend(pure_call_findings(calls_by_module[name], path))
         out.extend(check_ref012(covered_names, dependencies, workspace, path))
-    return out
+    out.extend(single_caller_questions(declarations, paths, manifest_deps, scope))
+    return out + named_resource_questions(declarations, paths, scope)
 
 
 # hd: check_seams
@@ -390,4 +451,69 @@ def check_seams(declarations, paths, manifest_deps, dist_roots, in_scope):
     reader read_pyproject_dirs read at the boundary and handed in as data, threaded
     unchanged so a sibling pure_call needs no entry or export only when the shared
     parent directory is a real distribution root (§HC-REF012)."""
-    return run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope)
+    return _gate_seams(declarations, paths, manifest_deps, dist_roots, in_scope)
+
+
+# hd: _gate_seams
+def _gate_seams(declarations, paths, manifest_deps, dist_roots, in_scope):
+    bare_findings = _bare_findings(declarations, paths, in_scope)
+    return run_seam_rules(declarations, paths, manifest_deps, dist_roots, in_scope) + bare_findings
+
+
+# hd: _bare_findings
+def _bare_findings(declarations, paths, in_scope):
+    scope = choose(len(in_scope) == 0, list(declarations), in_scope)
+    return [
+        finding
+        for name in scope
+        for finding in check_hc_ref008(declarations[name], declarations, read_or(paths, name, ""))
+    ]
+
+
+# inherits: hd=python/honest-check/honest-check.hd::named_resource_questions -> feature=specs/features/honest-check.feature::named_resource_questions excludes explicitly connected modules -> test=python/honest-check/conformance/probe_check_seams_named_resource.py::probe_named_resource_questions_exclude_seams
+# hd: named_resource_questions
+def named_resource_questions(declarations, paths, scope):
+    readers = {}
+    writers = {}
+    named_seams = set()
+    for name, declaration in declarations.items():
+        named_seams.update(frozenset((name, seam["module"])) for seam in declared_seams(declaration))
+        effects = (
+            effect
+            for function in declaration["functions"]
+            for effect in read_or(function, "side_effects", [])
+        )
+        world_effects = filter(
+            lambda effect: not effect["module"]
+            and effect["target"].partition(":")[0] in SIDE_KINDS
+            and couples_on(effect["target"]),
+            effects,
+        )
+        for effect in world_effects:
+            resource = effect["target"]
+            direction = effect["direction"]
+            for index in choose(direction in ("reads", "reads_writes"), (readers,), ()):
+                index.setdefault(resource, set()).add(name)
+            for index in choose(direction in ("writes", "reads_writes"), (writers,), ()):
+                index.setdefault(resource, set()).add(name)
+    pairs = (
+        (resource, writer, reader)
+        for resource in sorted(writers.keys() & readers.keys())
+        for writer in sorted(writers[resource].intersection(scope))
+        for reader in sorted(readers[resource])
+    )
+    unnamed_pairs = filter(
+        lambda pair: pair[1] != pair[2] and frozenset((pair[1], pair[2])) not in named_seams,
+        pairs,
+    )
+    return [
+        {
+            "rule_id": "HC-REF009",
+            "severity": "info",
+            "message": f"{writer} writes {resource} and {reader} reads it. Is this coupling intended?",
+            "source_location": read_or(paths, writer, ""),
+            "context": "",
+            "fixable": False,
+        }
+        for resource, writer, reader in unnamed_pairs
+    ]

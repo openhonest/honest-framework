@@ -17,6 +17,9 @@ from honest_parse import language_of
 
 from ._util import choose, pick, read_or
 
+_READ_ERRORS = (OSError, UnicodeDecodeError)
+_CONFIG_ERRORS = (OSError, ValueError)
+_METADATA_ERRORS = (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError)
 _EXTRA_SOURCE_SUFFIXES = (".ts", ".tsx")
 _ADOPTION_LEVELS = {"Structural", "Boundary", "Typed", "Declared"}
 
@@ -43,13 +46,21 @@ def _load_toml():
 def load_config():
     """The raw [rules] table of the nearest-ancestor honest-check.toml, or the empty
     dict (§3.1). A thin reader: it hands the section on, building no record."""
-    return read_or(_load_toml(), "rules", {})
+    match _load_toml():
+        case {"rules": section}:
+            return section
+        case _:
+            return dict()
 
 
 def load_project_config():
     """The raw [check] table of the nearest-ancestor honest-check.toml, or the empty
     dict (§3.1). Distinct from load_config, which reads [rules]."""
-    return read_or(_load_toml(), "check", {})
+    match _load_toml():
+        case {"check": section}:
+            return section
+        case _:
+            return dict()
 
 
 def resolve_rule_config(data):
@@ -87,33 +98,28 @@ def _keep(path, exclude):
     return bool(_recognized(path) and not _excluded(path, exclude))
 
 
-def _walk_directory(directory, exclude):
-    files = filter(lambda f: f.is_file(), directory.rglob("*"))
-    kept = filter(lambda f: _keep(str(f), exclude), files)
-    return [str(f) for f in kept]
+# hd: _read_files
+def _read_files(paths):
+    files = list()
+    for node in map(Path, paths):
+        match node.is_dir(), node.is_file():
+            case True, _:
+                files.extend(map(str, filter(Path.is_file, node.rglob("*"))))
+            case False, True:
+                files.append(str(node))
+    return files
 
 
-def _discover_one(path, exclude):
-    node = Path(path)
-    return pick(
-        node.is_dir(),
-        lambda: _walk_directory(node, exclude),
-        lambda: pick(
-            node.is_file() and _keep(str(node), exclude),
-            lambda: [str(node)],
-            lambda: [],
-        ),
-    )
+# hd: _eligible_files
+def _eligible_files(files, exclude):
+    return list(filter(lambda path: _keep(path, exclude), files))
 
 
 def discover_files(paths, exclude):
     """Walk each requested path, keeping every recognized source file no exclude glob
     matches; a directory is walked, a nonexistent or unrecognized path drops out
     (§3.2)."""
-    out = []
-    for path in paths:
-        out.extend(_discover_one(path, exclude))
-    return out
+    return _eligible_files(_read_files(paths), exclude)
 
 
 def write_report(text):
@@ -183,9 +189,19 @@ def _nearest_declaration_path(path):
 # inherits: hd=python/honest-check/honest-check-command.hd::role_source_path -> feature=specs/features/honest-check.feature::role_source_path identifies the package and Python module -> test=python/honest-check/conformance/probe_role_source_path.py::probe_role_source_path
 # hd: role_source_path
 def role_source_path(path):
+    return _role_identity(*_read_role_paths(path))
+
+
+# hd: _read_role_paths
+def _read_role_paths(path):
     source = Path(path).resolve()
     declaration = _nearest_declaration_path(source)
-    parents = tuple(takewhile(lambda parent: (parent / "__init__.py").is_file(), source.parents))
+    parents = tuple(takewhile(lambda parent: parent.joinpath("__init__.py").is_file(), source.parents))
+    return source, declaration, parents
+
+
+# hd: _role_identity
+def _role_identity(source, declaration, parents):
     package = next(reversed(parents), source.parent)
     anchor = pick(bool(parents), lambda: package.parent, lambda: package)
     root = pick(declaration is None, lambda: package, lambda: declaration.parent)
@@ -211,8 +227,8 @@ def read_role_candidate(path):
             lambda: read_hd(candidate.read_text(encoding="utf-8")),
             dict,
         )
-    except (OSError, UnicodeDecodeError):
-        return {}
+    except _READ_ERRORS:
+        return dict()
     return parsed
 
 
@@ -220,42 +236,53 @@ def read_role_candidate(path):
 def read_package_evidence(path):
     """Read the nearest package's legacy declaration or its split-role evidence."""
     source = Path(path).resolve()
-    nearest = _nearest_declaration_path(source)
-    match nearest:
+    hd_path = _nearest_declaration_path(source)
+    match hd_path:
         case None:
             return None
-    hd_path = nearest
     root = hd_path.parent
     siblings = sorted(
         filter(lambda candidate: candidate != hd_path, root.glob("honest-*.hd"))
     )
-    for legacy_path in choose(bool(siblings), (), (hd_path,)):
-        try:
-            return _base_declaration(legacy_path)
-        except (OSError, UnicodeDecodeError):
-            return None
+    match siblings:
+        case []:
+            return _legacy_module(hd_path)
+    candidates = [(candidate, read_role_candidate(candidate)) for candidate in (hd_path, *siblings)]
+    return _split_evidence(source, hd_path, candidates, _package_metadata(root))
 
+
+# hd: _legacy_module
+def _legacy_module(path):
+    try:
+        parsed = _base_declaration(path)
+    except _READ_ERRORS:
+        return None
+    return parsed
+
+
+# hd: _package_metadata
+def _package_metadata(root):
+    path = root.joinpath("pyproject.toml")
+    try:
+        match path.is_symlink() or not path.is_file():
+            case True:
+                return dict()
+        return tomllib.loads(path.read_bytes().decode("utf-8"))
+    except _METADATA_ERRORS:
+        return dict()
+
+
+# hd: _split_evidence
+def _split_evidence(source, primary, candidates, metadata):
     declarations = {}
-    for candidate in (hd_path, *siblings):
-        parsed = read_role_candidate(candidate)
+    for candidate, parsed in candidates:
         modules = pick("ok" in parsed, lambda: parsed["ok"]["modules"], tuple)
         single_module = choose(len(modules) == 1, modules, ())
         for module in filter(lambda module: module["name"] == candidate.stem, single_module):
             declarations[candidate.name] = module
-
-    metadata_path = root / "pyproject.toml"
-    try:
-        metadata = pick(
-            not metadata_path.is_symlink() and metadata_path.is_file(),
-            lambda: tomllib.loads(metadata_path.read_bytes().decode("utf-8")),
-            dict,
-        )
-    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
-        metadata = {}
-
     return {
-        "source_path": source.relative_to(root).as_posix(),
-        "primary": declarations.pop(hd_path.name, None),
+        "source_path": source.relative_to(primary.parent).as_posix(),
+        "primary": declarations.pop(primary.name, None),
         "siblings": declarations,
         "metadata": metadata,
     }
@@ -304,13 +331,24 @@ def _is_utf8(raw):
 def read_owner(hd_path):
     """The one owning sibling declaration read for use: {declaration, fault}. The
     fault names why the file cannot be used: unreadable, not UTF-8, or not parsing."""
-    readable = os.access(hd_path, os.R_OK)
-    raw = pick(readable, lambda: Path(hd_path).read_bytes(), lambda: b"")
-    reason = _first_hit(
-        [(not readable, f"{hd_path} cannot be read"), (not _is_utf8(raw), f"{hd_path} is not UTF-8 text")],
-        None,
-    )
-    parsed = pick(reason is None, lambda: read_declaration(str(hd_path)), lambda: reason)
+    raw = _owner_bytes(hd_path)
+    match raw:
+        case None:
+            return _owner_result(f"{hd_path} cannot be read")
+    parsed = pick(_is_utf8(raw), lambda: read_declaration(str(hd_path)), lambda: f"{hd_path} is not UTF-8 text")
+    return _owner_result(parsed)
+
+
+# hd: _owner_bytes
+def _owner_bytes(hd_path):
+    match os.access(hd_path, os.R_OK):
+        case False:
+            return None
+    return Path(hd_path).read_bytes()
+
+
+# hd: _owner_result
+def _owner_result(parsed):
     return choose(
         hasattr(parsed, "keys"),
         {"declaration": parsed, "fault": None},
@@ -330,23 +368,17 @@ def _base_declaration(base):
 def _mapped_owners(base, node):
     """The declarations that pyproject role-owners rows name for source file node: the owner
     file names of every row whose source resolves to node. An unreadable pyproject names none."""
-    metadata_path = base.parent / "pyproject.toml"
-    try:
-        metadata = pick(
-            not metadata_path.is_symlink() and metadata_path.is_file(),
-            lambda: tomllib.loads(metadata_path.read_bytes().decode("utf-8")),
-            dict,
-        )
-    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
-        return []
-    match metadata:
-        case {"tool": {"honest-check": {"role-owners": list() as rows}}}:
-            pass
-        case _:
-            rows = []
-    named = filter(lambda row: isinstance(row, dict) and isinstance(row.get("source"), str) and isinstance(row.get("owner"), str), rows)
+    named = _owner_rows(_package_metadata(base.parent))
     here = filter(lambda row: (base.parent / row["source"]).resolve() == node, named)
     return list(map(lambda row: row["owner"].partition("::")[0], here))
+
+
+# hd: _owner_rows
+def _owner_rows(metadata):
+    match metadata:
+        case {"tool": {"honest-check": {"role-owners": list() as rows}}}:
+            return list(filter(lambda row: isinstance(row, dict) and isinstance(row.get("source"), str) and isinstance(row.get("owner"), str), rows))
+    return []
 
 
 def _resolve_in_package(node, base):
@@ -420,3 +452,193 @@ def read_format_manifest(path):
     except ValueError:
         manifest = None
     return manifest
+
+
+# hd: read_seam_inventory
+def read_seam_inventory(paths):
+    plan = _inventory_plan(_inventory_paths(paths))
+    return _inventory_result(plan, map(_inventory_file, plan["files"]))
+
+
+# hd: _inventory_paths
+def _inventory_paths(paths):
+    candidates = dict()
+    listings = dict()
+    try:
+        for source in map(lambda path: Path(path).resolve(), paths):
+            for parent in source.parents:
+                match parent in candidates:
+                    case False:
+                        candidates[parent] = sorted(parent.glob("honest-*/honest-*.hd"))
+                match candidates[parent]:
+                    case [_, *_] as files:
+                        listings[source] = files
+                        break
+    except _CONFIG_ERRORS as error:
+        return error
+    return listings
+
+
+# hd: _inventory_plan
+def _inventory_plan(listings):
+    match listings:
+        case BaseException():
+            return {"files": [], "problem": f"cannot read seam inventory: {listings}"}
+    roots = {}
+    affected = set()
+    for source, listing in listings.items():
+        root = next(iter(listing)).parent.parent
+        roots[root] = listing
+        affected.add(source.relative_to(root).parts[0])
+    match sorted(roots):
+        case []:
+            return {"files": [], "affected": affected}
+        case [root]:
+            files = []
+            seen = set()
+            for path in roots[root]:
+                match path.parent in seen:
+                    case False:
+                        files.append(path.parent / "pyproject.toml")
+                        seen.add(path.parent)
+                files.append(path)
+            return {"files": files, "affected": affected}
+    return {"files": [], "problem": "conflicting seam inventory roots: " + ", ".join(str(root) for root in sorted(roots))}
+
+
+# hd: _inventory_file
+def _inventory_file(path):
+    try:
+        match path.name:
+            case "pyproject.toml":
+                match path.is_file():
+                    case True:
+                        return tomllib.loads(path.read_text(encoding="utf-8"))
+                return None
+        return read_hd(path.read_text(encoding="utf-8"))
+    except _CONFIG_ERRORS as error:
+        return error
+
+
+# hd: _inventory_result
+def _inventory_result(plan, documents):
+    remedy = "check one workspace at a time and ensure its declarations and manifests are readable and unique"
+    match plan:
+        case {"problem": problem}:
+            return {"problem": problem, "remedy": remedy}
+    declarations = {}
+    locations = {}
+    manifest_deps = {}
+    manifests = {}
+    for path, document in zip(plan["files"], documents):
+        match document:
+            case BaseException():
+                return {"problem": f"cannot read seam inventory: {document}", "remedy": remedy}
+        directory = path.parent
+        match path.name:
+            case "pyproject.toml":
+                manifests[directory] = pick(document is None, lambda: None, lambda: read_or(document, "project", {}))
+                continue
+        match manifests[directory]:
+            case {"name": str() as owner, "dependencies": list() as requirements}:
+                names = map(lambda requirement: re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", requirement.lstrip()), requirements)
+                dependencies = [re.sub(r"[-_.]+", "-", name[0]).lower() for name in filter(None, names)]
+            case _:
+                owner, dependencies = None, []
+        match document:
+            case {"ok": {"modules": modules}}:
+                pass
+            case _:
+                return {"problem": f"unreadable declaration {path}: {document}", "remedy": remedy}
+        for module in modules:
+            name = module["name"]
+            match name in declarations:
+                case True:
+                    return {"problem": f"duplicate module {name}: {locations[name]} and {path}", "remedy": remedy}
+            declarations[name] = module
+            locations[name] = str(path)
+            manifest_deps[name] = choose(name == owner, dependencies, [])
+    in_scope = sorted(filter(lambda name: Path(locations[name]).parent.name in plan["affected"], locations))
+    match in_scope:
+        case []:
+            return None
+    return {
+        "declarations": declarations,
+        "paths": locations,
+        "manifest_deps": manifest_deps,
+        "dist_roots": {str(directory) for directory in filter(lambda directory: manifests[directory] is not None, manifests)},
+        "in_scope": in_scope,
+    }
+
+
+def read_command_config(config_path):
+    path = pick(bool(config_path), lambda: Path(config_path), _find_config)
+    return _config_result(path, _read_settings(path))
+
+
+# hd: _read_settings
+def _read_settings(path):
+    match path:
+        case None:
+            return None
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except _CONFIG_ERRORS as error:
+        return error
+
+
+# hd: _config_result
+def _config_result(path, data):
+    match data:
+        case None:
+            return {"directory": "", "data": {}}
+        case BaseException():
+            return f"cannot read honest-check configuration {path}: {data}"
+    return {"directory": str(path.absolute().parent), "data": data}
+
+
+def valid_config_list(value):
+    match value:
+        case list() as values:
+            return all(map(lambda item: isinstance(item, str) and bool(item), values))
+        case _:
+            return False
+
+
+# inherits: hd=python/honest-check/honest-check-command.hd::resolve_command_config -> feature=python/honest-check/features/honest-check.feature::resolve_command_config prepares CLI source paths and rule selection -> test=python/honest-check/conformance/probe_checker_command_config.py::probe_checker_command_config
+# hd: resolve_command_config
+def resolve_command_config(args, selected):
+    remedy = "correct the honest-check.toml settings or supply a valid --config file"
+    match selected:
+        case str() as reason:
+            return {"problem": reason, "remedy": remedy}
+    data = selected["data"]
+    check = read_or(data, "check", {})
+    rules = read_or(data, "rules", {})
+    match check, rules:
+        case dict(), dict():
+            pass
+        case _:
+            return {"problem": "[check] and [rules] must be TOML tables", "remedy": remedy}
+    configured_paths = read_or(check, "paths", [])
+    configured_disable = read_or(rules, "disable", [])
+    match valid_config_list(configured_paths), valid_config_list(configured_disable):
+        case False, _:
+            return {"problem": "[check].paths must be a list of nonempty strings", "remedy": remedy}
+        case _, False:
+            return {"problem": "[rules].disable must be a list of nonempty strings", "remedy": remedy}
+
+    configured_exclusions = choose(
+        args["report_mode"], set(), set(configured_disable) - set(args["include_rules"]),
+    )
+    exclude_rules = sorted(configured_exclusions | set(args["exclude_rules"]))
+    paths = pick(
+        bool(args["paths"]),
+        lambda: args["paths"],
+        lambda: [str(Path(selected["directory"]) / path) for path in configured_paths],
+    )
+    return {
+        "args": {**args, "paths": paths, "exclude_rules": exclude_rules},
+        "project": resolve_project_config(check),
+        "rule_config": resolve_rule_config(rules),
+    }

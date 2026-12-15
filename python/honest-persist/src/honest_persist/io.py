@@ -79,6 +79,7 @@ def _open_sqlite(target, _connections):
     path = _path_in(target)
     conn = sqlite3.connect(path, isolation_level=None)
     conn.execute("PRAGMA journal_mode = WAL").fetchone()
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
@@ -141,7 +142,12 @@ _PERMITS_ONE = {True: _ask_driver, False: _refuse_bound}
 
 
 # --- session_open_writer (declaration) ---------------------------------------------------------------
-_open_sqlite_writer = lambda target: sqlite3.connect(_path_in(target), isolation_level=None, timeout=0)
+# inherits: hd=python/honest-persist/honest-persist.hd::_open_sqlite_writer -> feature=python/honest-persist/features/honest-persist.feature::_open_sqlite_writer enables SQLite foreign key enforcement on the writer -> test=python/honest-persist/conformance/probe_sqlite_migration.py::probe_sqlite_migration
+# hd: _open_sqlite_writer
+def _open_sqlite_writer(target):
+    writer = sqlite3.connect(_path_in(target), isolation_level=None, timeout=0)
+    writer.execute("PRAGMA foreign_keys = ON")
+    return writer
 
 
 def _open_postgresql_writer(target):
@@ -327,12 +333,33 @@ def _rollback_quiet(connection):
     return NOTHING
 
 
-async def _on_sqlite_together(writer, statements, _transacting):
-    try:  # honest: ignore HC-P002: the group boundary catches the sqlite driver's throw, rolls back, and returns it as a group_refused Fault value (P08)
-        writer.execute("BEGIN")
-        counted = [max(int(writer.execute(one["text"], _bind(one)).rowcount), 0) for one in statements]
-        writer.commit()
-        return sum(counted)
+# inherits: hd=python/honest-persist/honest-persist.hd::_on_sqlite_together -> feature=python/honest-persist/features/honest-persist.feature::_on_sqlite_together restores enforcement after successful and rejected SQLite reconstruction -> test=python/honest-persist/conformance/probe_sqlite_migration.py::probe_sqlite_migration
+# hd: _on_sqlite_together
+async def _on_sqlite_together(writer, statements, transacting):
+    match writer.in_transaction:
+        case True:
+            return refused("group_refused", "Finish the active SQLite transaction before running a group.", {})
+    reconstructing = bool(transacting.get("reconstructing"))
+    try:
+        enforcement = _pick(reconstructing, lambda: writer.execute("PRAGMA foreign_keys").fetchone()[0],
+                            lambda: None)
+        _pick(reconstructing, lambda: writer.execute("PRAGMA foreign_keys = OFF"), lambda: None)
+        try:
+            writer.execute("BEGIN")
+            counted = [max(int(writer.execute(one["text"], _bind(one)).rowcount), 0) for one in statements]
+            violations = _pick(reconstructing, lambda: writer.execute("PRAGMA foreign_key_check").fetchall(), list)
+            match violations:
+                case [_, *_]:
+                    writer.rollback()
+                    return refused("group_refused", "Repair the foreign-key violations before reconstructing SQLite tables.",
+                                   {"violations": [list(row) for row in violations]})
+            writer.commit()
+            return sum(counted)
+        finally:
+            match enforcement:
+                case 0 | 1:
+                    _pick(writer.in_transaction, writer.rollback, lambda: None)
+                    writer.execute(f"PRAGMA foreign_keys = {enforcement}")
     except sqlite3.Error as said:
         _rollback_quiet(writer)
         return refused("group_refused",

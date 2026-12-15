@@ -162,3 +162,16 @@ Feature: honest-gherkin — generated, one scenario per function (26 total)
     Given process arguments with a program name followed by the command and its arguments
     When entry_point is called by the installed command or module shim
     Then it excludes the program name and returns the outcome of run_cli
+
+
+  # hd: python/honest-gherkin/honest-gherkin.hd::run_step
+  Scenario: run_step stops on a returned Honest Type Fault
+    Given a registered handler returning a Fault built by Honest Type
+    When the engine runs the step
+    Then the result is errored and carries the original Fault, the previous context is unchanged, and the scenario does not run another step
+
+  # hd: python/honest-gherkin/honest-gherkin-cli.hd::run_cli
+  Scenario: run_cli rejects paths outside the feature input contract
+    Given a missing path or a regular file without the .feature suffix
+    When the CLI is invoked with the path
+    Then it reports invalid usage on stderr and exits 2 before importing any step module

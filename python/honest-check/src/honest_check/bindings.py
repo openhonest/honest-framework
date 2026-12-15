@@ -130,7 +130,7 @@ def binding_slots(ctx, binding_call):
 
 def _module_assignments(ctx):
     top = ctx["root"].named_children
-    expressions = filter(lambda s: s.type == "expression_statement", top)
+    expressions = filter(lambda s: s.type == "expression_statement" and not s.has_error, top)
     inner = map(
         lambda e: pick(len(e.named_children) == 0, lambda: None, lambda: e.named_children[0]),
         expressions,
@@ -315,6 +315,17 @@ def persist_write_targets(ctx):
     return set(map(lambda item: item[0], writers))
 
 
+def declared_persist_targets(ctx, writers):
+    binds = _framework_import_binds(ctx, "honest_persist")
+    targets = {local for local, original in filter(lambda item: item[1] in writers, binds.items())}
+    targets.update(
+        alias[:-2] + "." + writer
+        for alias, module in filter(lambda item: item[1] == "honest_persist.*", ctx["aliases"].items())
+        for writer in writers
+    )
+    return targets
+
+
 def _import_source(import_node):
     return _text(_field(import_node, "source")).strip('"').strip("'")
 
@@ -348,4 +359,7 @@ def value_calls_collect(value_node, collect_names):
     """True when a bound value calls one of the resolved `collect` names anywhere
     inside it (§HC-ST002)."""
     calls = filter(lambda n: n.type in _JS_CALL_TYPES, walk(value_node))
-    return any(bare_or_final_name(_field(c, "function")) in collect_names for c in calls)
+    return any(
+        getattr(target, "type", None) == "identifier" and _text(target) in collect_names
+        for target in map(lambda call: _field(call, "function"), calls)
+    )

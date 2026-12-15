@@ -19,6 +19,12 @@ export function readConfig(element, vocabulary) {
         ...parseMagic(element, prefix, vocabulary),
         ...parseJson(element, prefix),
       };
+      for (const [key, value] of Object.entries(config)) {
+        const allowed = vocabulary.values?.[`${prefix}-${key}`];
+        for (const invalid of [key].filter(() => allowed !== undefined && !allowed.includes(value))) {
+          delete config[invalid];
+        }
+      }
       const byEmptyConfig = {
         true: () => null,
         false: () => ({ module: vocabulary.prefixes[prefix], config }),

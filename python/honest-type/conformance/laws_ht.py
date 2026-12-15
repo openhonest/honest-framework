@@ -473,6 +473,77 @@ def _non_string_token_names_the_type():
     return messages
 
 
+def _binding_collision_contract():
+    from itertools import permutations
+    from honest_type import auto_binding
+
+    plain = vocabulary({"currency_code": {"USD", "EUR"}, "format_name": {"money"}})
+    composed_vocab = vocabulary(
+        {"protocol": {"https"}, "host": {"example.org"}, "service": {"dashboard"}},
+        composed_types=[
+            composed("url", {"protocol": "https"}, "host"),
+            composed("app", {"protocol": "https"}, "service"),
+        ],
+    )
+    repeated_vocab = vocabulary(
+        {"protocol": {"https", "http"}, "host": {"example.org", "example.net"}, "service": {"dashboard"}},
+        composed_types=[composed("url", {"protocol": "https"}, maybe("host"))],
+    )
+    cases = (
+        (plain, None, ["USD", "EUR", "USD"], {}, "currency_code", ["EUR", "USD", "USD"], ["format_name"]),
+        (plain, {"currency_code": maybe("choice"), "format_name": "choice"}, ["USD", "money"], {}, "choice", ["USD", "money"], []),
+        (composed_vocab, {"url": "target", "app": "target", "protocol": "protocol", "host": "host", "service": "service"},
+         ["https", "example.org", "dashboard"], {"protocol": "https"}, "target", ["dashboard", "example.org"], []),
+        (composed_vocab, {"url": "target", "service": "target", "protocol": "protocol", "host": "host"},
+         ["https", "example.org", "dashboard"], {"protocol": "https"}, "target", ["dashboard", "example.org"], []),
+    )
+    failures = []
+    if auto_binding(plain) != {"currency_code": "currency_code", "format_name": "format_name"}:
+        failures.append("auto_binding must leave every base type required")
+    for vocab, bind, tokens, slots, collision_slot, rejected, missing_types in cases:
+        expected_duplicates = [
+            {"token": token, "reason": "duplicate_slot", "detail": collision_slot}
+            for token in rejected
+        ]
+        expected_missing = [
+            {"token": None, "reason": "missing_required", "detail": name}
+            for name in missing_types
+        ]
+        expected = {**slots, "_rejections": expected_duplicates + expected_missing}
+        for ordering in sorted(set(permutations(tokens))):
+            result = classify(list(ordering), vocab, bind)
+            if result != expected:
+                failures.append(f"{ordering!r} classified as {result!r}, expected {expected!r}")
+    missing_captures = {
+        "protocol": "https",
+        "_rejections": [
+            {"token": None, "reason": "missing_required", "detail": "host"},
+            {"token": None, "reason": "missing_required", "detail": "service"},
+        ],
+    }
+    if classify(["https"], composed_vocab) != missing_captures:
+        failures.append("a missing required capture must leave its composed slot absent")
+
+    bind = {"protocol": "scheme", "host": "host", "service": "target", "url": "target"}
+    optional_absence = {"scheme": "https", "target": "dashboard"}
+    for ordering in permutations(["https", "dashboard"]):
+        if classify(list(ordering), repeated_vocab, bind) != optional_absence:
+            failures.append(f"an empty optional capture displaced a concrete writer for {ordering!r}")
+
+    bind = {"protocol": "scheme", "host": "host", "url": "target"}
+    expected = {"_rejections": [
+        {"token": "http", "reason": "duplicate_slot", "detail": "scheme"},
+        {"token": "https", "reason": "duplicate_slot", "detail": "scheme"},
+        {"token": "example.net", "reason": "duplicate_slot", "detail": "target"},
+        {"token": "example.org", "reason": "duplicate_slot", "detail": "target"},
+    ]}
+    for ordering in permutations(["https", "http", "example.net", "example.org"]):
+        result = classify(list(ordering), repeated_vocab, bind)
+        if result != expected:
+            failures.append(f"all matching captures and requirements must be considered for {ordering!r}: {result!r}")
+    return failures
+
+
 def _subjects(pairs):
     """Wrap (name, params) pairs as honest-test Subject records {name, params}, the shape
     verify_laws reads its cases as."""
@@ -490,6 +561,7 @@ def run():
     ]
     directs = [("HT-4", "reservation_layer total", _reservation_layer_law()),
                ("HT-engine", "catch-all admits a discriminating predicate", _catch_all_admits_discriminating()),
+               ("HT-6/11.7", "all colliding tokens are refused", _binding_collision_contract()),
                ("HT-9.5", "non_string_token names the received type", _non_string_token_names_the_type()),
                ("HT-12.3/12.6", "execute_chain_async returns the first fault", probe_execute_chain_async_first_fault())]
 

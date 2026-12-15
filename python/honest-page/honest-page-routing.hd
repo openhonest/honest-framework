@@ -1,0 +1,23 @@
+# Ownership: this declaration owns python/honest-page/src/honest_page/routing.py.
+module honest-page-routing
+
+  layer application
+  note "HTTP route observation for Page intake. The driver's search order determines the first full match. Contract lookup uses the method and route template."
+
+  inputs = { "HTTP:given" : "the request, live router and application intake configuration" }
+
+  boundary_in fn route_inputs : (request: any) -> any invokes select_route_inputs note "Passes the HTTP request through to the route selector."
+
+  orchestrator fn select_route_inputs : (request: any) -> any invokes read_page_routes, read_route_match, read_intake_contracts, read_request_method, read_route_path note "Finds the first full match in router order and returns its path parameters and method-specific intake contract. An unmatched request yields empty path parameters and no contract."
+
+  reader fn read_page_routes : (request: any) -> any side_effect reads "HTTP:given" note "Reads the application route list from the request."
+
+  reader fn read_route_match : (route: any, request: any) -> any side_effect reads "HTTP:given" note "Returns the driver's match result for the given route and request scope."
+
+  reader fn read_intake_contracts : (request: any) -> any side_effect reads "HTTP:given" note "Reads the installed intake contract table from the application state."
+
+  reader fn read_request_method : (request: any) -> str side_effect reads "HTTP:given" note "Reads the method from the live request."
+
+  reader fn read_route_path : (route: any) -> str side_effect reads "HTTP:given" note "Reads the template path from the matched route."
+
+  entry "call:read_route_inputs" -> route_inputs

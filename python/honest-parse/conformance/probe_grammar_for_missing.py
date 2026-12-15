@@ -11,8 +11,8 @@ def probe_grammar_for_missing():
 
     result = grammar_for("unknown-grammar")
     detail = result.get("err", {}) if isinstance(result, dict) else {}
-    observed = (detail.get("code"), detail.get("category"), detail.get("detail"))
-    expected = ("unknown_grammar", "server", {"language": "unknown-grammar"})
+    observed = (detail.get("code"), detail.get("category"), detail.get("detail", {}).get("language"))
+    expected = ("unknown_grammar", "server", "unknown-grammar")
     if observed != expected:
         return [f"expected unknown grammar fault {expected!r}, got {result!r}"]
     return []

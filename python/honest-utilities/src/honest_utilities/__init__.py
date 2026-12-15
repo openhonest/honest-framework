@@ -12,7 +12,7 @@ ok/err envelope. NOTHING is the explicit absence sentinel, the framework's idiom
 (honest-type §5.6, the same `NOTHING = None` honest-test, honest-check, honest-auth and honest-errors
 define), defined locally so this foundation-layer module depends on nothing above honest-type.
 
-If-free by construction (P01, P16). Every branch is a bool (or closed word) key into a dict literal
+If-free by construction (P01, P16). Dispatch uses structural matching or a bool (or closed word) key into a dict literal
 of thunks, read by subscript and invoked — `{True: a, False: b}[cond]()` for a two-row choice, or a
 merge-for-default `{key: no_match, **table}[key]` for an open-key read guarded by its no-match row —
 so this file carries no `if` statement, no conditional expression, and no comprehension if-clause.
@@ -28,6 +28,9 @@ import uuid
 from typing import Any, Callable, TypedDict
 
 from honest_type import fault
+
+from ._law import law
+from .schedules import run_schedules, schedule
 
 # ---------------------------------------------------------------------------
 # The absence sentinel. An optional field holds a value or NOTHING, which is
@@ -84,9 +87,11 @@ class EnvValues(TypedDict):
 
 
 class Fault(TypedDict):
+    is_err: bool
     code: str
     message: str
     category: str
+    results: list
     detail: dict
 
 
@@ -95,11 +100,15 @@ class Fault(TypedDict):
 # ===========================================================================
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::verify_laws -> feature=specs/features/honest-utilities.feature::verify_laws -> test=python/honest-utilities/conformance/laws_hu.py::_probe_verify_laws
+# hd: verify_laws
 def verify_laws(laws, subjects):
     """The law-runner door (Appendix A): hands the two lists to run_laws and returns the LawRun."""
     return run_laws(laws, subjects)
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::run_laws -> feature=specs/features/honest-utilities.feature::run_laws -> test=python/honest-utilities/conformance/laws_hu.py::_probe_verify_laws
+# hd: run_laws
 def run_laws(laws, subjects):
     """The law-runner orchestrator (Appendix A). Runs each law against each subject at run_check's
     boundary, builds one Violation per failed pair, and assembles the LawRun where passed plus the
@@ -118,12 +127,16 @@ def run_laws(laws, subjects):
     return {"passed": total - len(violations), "total": total, "violations": violations}
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::run_check -> feature=specs/features/honest-utilities.feature::run_check -> test=python/honest-utilities/conformance/laws_hu.py::_probe_verify_laws
+# hd: run_check
 def run_check(check, params):
     """The law engine's boundary (Appendix A): runs the caller's injected predicate — code this module
     did not write — on one subject's params and returns its messages, empty when the property holds."""
     return check(params)
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::to_violation -> feature=specs/features/honest-utilities.feature::to_violation -> test=python/honest-utilities/conformance/laws_hu.py::_probe_verify_laws
+# hd: to_violation
 def to_violation(one_law, subject, messages):
     """The pure half of the law engine (Appendix A): records one failed pair as a Violation."""
     return {
@@ -134,40 +147,45 @@ def to_violation(one_law, subject, messages):
     }
 
 
-def law(identifier, statement, check):
-    """The pure constructor a sibling imports to write its own generative conformance (Appendix A)."""
-    return {"identifier": identifier, "statement": statement, "check": check}
-
 
 # ===========================================================================
 # Capability 2 — the environment-variable reader, a reader (Appendix B).
 # ===========================================================================
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::read_env -> feature=specs/features/honest-utilities.feature::read_env -> test=python/honest-utilities/conformance/laws_hu.py::_probe_read_env
+# hd: read_env
 def read_env(declarations):
     """The reader's door (Appendix B): hands the declarations to load_env and returns the EnvValues or
     the one aggregate Fault."""
     return load_env(declarations)
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::load_env -> feature=specs/features/honest-utilities.feature::load_env -> test=python/honest-utilities/conformance/laws_hu.py::_probe_read_env
+# hd: load_env
 def load_env(declarations):
-    """The reader's orchestrator (Appendix B): reads the environment once through read_raw_env, then
-    hands the declarations and the raw map to resolve_env and returns its answer."""
+    # Read each declared variable and collect the raw values before coercion.
+
     names = [declaration["name"] for declaration in declarations]
-    raw = read_raw_env(names)
+    raw = {name: read_environment_value(name) for name in names}
     return resolve_env(declarations, raw)
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::read_raw_env -> feature=specs/features/honest-utilities.feature::read_raw_env -> test=python/honest-utilities/conformance/laws_hu.py::_probe_read_env
+# hd: read_raw_env
 def read_raw_env(names):
-    """The capability's boundary (Appendix B): the one place the process environment is touched. Maps
-    each declared name to its raw string, or to NOTHING when the variable is absent. The open-key read
-    of the environment is guarded by its no-match row rather than a silent default."""
-    return {
-        name: {True: lambda: os.environ[name], False: lambda: NOTHING}[name in os.environ]()
-        for name in names
-    }
+    # Preserve the named raw map for direct callers.
+    return {name: read_environment_value(name) for name in names}
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::read_environment_value -> feature=python/honest-utilities/features/honest-utilities.feature::read_environment_value reads one named environment value -> test=python/honest-utilities/conformance/laws_hu.py::_probe_read_env
+# hd: read_environment_value
+def read_environment_value(name):
+    return os.environ.get(name)
+
+
+# inherits: hd=python/honest-utilities/honest-utilities.hd::resolve_env -> feature=specs/features/honest-utilities.feature::resolve_env -> test=python/honest-utilities/conformance/laws_hu.py::_probe_resolve_env
+# hd: resolve_env
 def resolve_env(declarations, raw):
     """Resolve the raw map against the declarations (Appendix B). Three cases per declaration: an absent
     required variable is a failure, an absent optional resolves to NOTHING, a present variable coerces
@@ -196,7 +214,7 @@ def resolve_env(declarations, raw):
             False: lambda: {
                 True: lambda: {"outcome": "fail", "name": name, "reason": "value will not coerce"},
                 False: lambda: {"outcome": "value", "name": name, "value": coerced},
-            }[isinstance(coerced, dict) and "code" in coerced](),  # honest: ignore HC-P005: bare-union recognizer for the scalar|Fault seam — isinstance is the arm discriminant, guarding "code" from raising on a scalar coerced value
+            }[_is_tagged_fault(coerced)](),
         }[rawval is NOTHING]()
         resolutions.append(resolution)
     failures = list(filter(lambda resolution: resolution["outcome"] == "fail", resolutions))
@@ -216,8 +234,8 @@ def resolve_env(declarations, raw):
 
 # ---------------------------------------------------------------------------
 # The six coercers (Appendix B), one per by_target_type row. Each returns the
-# coerced value or a Fault; none raises. Validation is a regex or a closed word
-# table, so no coercer catches an exception.
+# coerced value or a Fault. Validation uses regexes and closed word tables.
+# Integer conversion also maps the interpreter digit-limit refusal to a Fault.
 # ---------------------------------------------------------------------------
 
 _INT_RE = re.compile(r"[+-]?[0-9]+")
@@ -232,21 +250,43 @@ _BOOL_WORDS = {
 }
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::coerce_str -> feature=specs/features/honest-utilities.feature::coerce_str -> test=python/honest-utilities/conformance/run_conformance.py::_check_coerce
+# hd: coerce_str
 def coerce_str(raw):
     """str (Appendix B): the raw string passes through unchanged. Never fails."""
     return raw
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::_is_tagged_fault -> feature=specs/features/honest-utilities.feature::_is_tagged_fault recognizes only a complete canonical Fault -> test=python/honest-utilities/conformance/laws_hu.py::_probe_tagged_outcomes
+# hd: _is_tagged_fault
+def _is_tagged_fault(value):
+    match value:
+        case {"is_err": True, "code": str(), "message": str(), "category": str(),
+              "results": list(), "detail": dict()}:
+            return True
+        case _:
+            return False
+
+
+# inherits: hd=python/honest-utilities/honest-utilities.hd::coerce_int -> feature=specs/features/honest-utilities.feature::coerce_int -> test=python/honest-utilities/conformance/laws_hu.py::_probe_integer_limit
+# hd: coerce_int
 def coerce_int(raw):
-    """int (Appendix B): the raw string parses as a whole number, else a Fault."""
-    return {
-        True: lambda: int(raw),
-        False: lambda: fault(
-            "uncoercible_value", "value does not coerce to int; expected a whole number",
-            "server", [], {"target_type": "int", "expected": "a whole number"}),
-    }[_INT_RE.fullmatch(raw) is not None]()
+    """int (Appendix B): a whole number the host accepts, else a fault without the raw value."""
+    uncoercible = lambda: fault(
+        "uncoercible_value", "value does not coerce to int; expected a whole number",
+        "server", [], {"target_type": "int", "expected": "a whole number"},
+    )
+    match _INT_RE.fullmatch(raw):
+        case None:
+            return uncoercible()
+    try:  # honest: ignore HC-P002: the host integer converter can refuse a lexically valid input
+        return int(raw)
+    except ValueError:
+        return uncoercible()
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::coerce_bool -> feature=specs/features/honest-utilities.feature::coerce_bool -> test=python/honest-utilities/conformance/run_conformance.py::_check_coerce
+# hd: coerce_bool
 def coerce_bool(raw):
     """bool (Appendix B): 'true'/'1'/'yes'/'on' read true and 'false'/'0'/'no'/'off' read false,
     case-insensitive; any other word is a Fault — the open-key read guarded by its no-match row."""
@@ -258,6 +298,8 @@ def coerce_bool(raw):
     }[raw.lower() in _BOOL_WORDS]()
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::coerce_float -> feature=specs/features/honest-utilities.feature::coerce_float -> test=python/honest-utilities/conformance/run_conformance.py::_check_coerce
+# hd: coerce_float
 def coerce_float(raw):
     """float (Appendix B): the raw string parses as a number, else a Fault."""
     return {
@@ -268,6 +310,8 @@ def coerce_float(raw):
     }[_FLOAT_RE.fullmatch(raw) is not None]()
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::coerce_uuid -> feature=specs/features/honest-utilities.feature::coerce_uuid -> test=python/honest-utilities/conformance/run_conformance.py::_check_coerce
+# hd: coerce_uuid
 def coerce_uuid(raw):
     """UUID (Appendix B): the raw string parses as a UUID, else a Fault."""
     return {
@@ -278,6 +322,8 @@ def coerce_uuid(raw):
     }[_UUID_RE.fullmatch(raw) is not None]()
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::coerce_key -> feature=specs/features/honest-utilities.feature::coerce_key -> test=python/honest-utilities/conformance/run_conformance.py::_check_coerce
+# hd: coerce_key
 def coerce_key(raw):
     """key (Appendix B): a secret passes through as its string; its value never appears in a fault
     message or anywhere this module reports — only the variable's name does. Never fails."""
@@ -363,6 +409,8 @@ class RunReport(TypedDict):
 # ===========================================================================
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::plan_tick -> feature=specs/features/honest-utilities.feature::plan_tick -> test=python/honest-utilities/conformance/laws_hu.py::_probe_plan_tick
+# hd: plan_tick
 def plan_tick(state, now):
     """Choose the next move for one schedule, the pure heart of the loop (Appendix C). A stopping state
     halts with decided_stop and takes precedence even when a run is due; a state whose next-due time is
@@ -376,6 +424,8 @@ def plan_tick(state, now):
     }[state["stopping"]]()
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::build_attempt -> feature=specs/features/honest-utilities.feature::build_attempt -> test=python/honest-utilities/conformance/laws_hu.py::_probe_build_attempt
+# hd: build_attempt
 def build_attempt(state, outcome, overran):
     """Build the run history the caller's decide reads, the one place the run counts fold (Appendix C).
     A fault raises consecutive_faults by one, a success resets it to zero; attempted always increments;
@@ -383,7 +433,7 @@ def build_attempt(state, outcome, overran):
     consecutive = {
         True: lambda: state["consecutive_faults"] + 1,
         False: lambda: 0,
-    }[isinstance(outcome, dict) and "code" in outcome]()  # honest: ignore HC-P005: bare-union recognizer for the opaque outcome|Fault seam — isinstance guards "code" from raising on a non-dict success value
+    }[_is_tagged_fault(outcome)]()
     return {
         "consecutive_faults": consecutive,
         "attempted": state["attempted"] + 1,
@@ -423,6 +473,8 @@ _by_disposition_kind = {
 }
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::advance_schedule -> feature=specs/features/honest-utilities.feature::advance_schedule -> test=python/honest-utilities/conformance/laws_hu.py::_probe_advance_schedule
+# hd: advance_schedule
 def advance_schedule(state, attempt, cadence, disposition, now):
     """Fold one run's result into the schedule's memory (Appendix C), the single mutator of
     ScheduleState. It carries consecutive_faults, attempted and last_overran off the attempt and sets
@@ -450,12 +502,16 @@ def advance_schedule(state, attempt, cadence, disposition, now):
 # ---------------------------------------------------------------------------
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::read_clock -> feature=specs/features/honest-utilities.feature::read_clock -> test=python/honest-utilities/conformance/laws_hu.py::_probe_schedule_loop
+# hd: read_clock
 def read_clock():
     """Read the current wall-clock time (Appendix C), the scheduler's clock boundary. It returns a
     monotonic number of seconds and decides nothing; reading the clock is its one side effect."""
     return time.monotonic()
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::wait_until -> feature=specs/features/honest-utilities.feature::wait_until -> test=python/honest-utilities/conformance/laws_hu.py::_probe_schedule_loop
+# hd: wait_until
 async def wait_until(seconds, stop):
     """Sleep until a due time or until the caller stops, whichever comes first (Appendix C), the
     bounded, stop-interruptible wait. It races the sleep against the stop signal, returning True when
@@ -468,6 +524,8 @@ async def wait_until(seconds, stop):
         return False
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::run_work -> feature=specs/features/honest-utilities.feature::run_work -> test=python/honest-utilities/conformance/laws_hu.py::_probe_schedule_loop
+# hd: run_work
 async def run_work(work, deadline_seconds):
     """Run the caller's injected unit of work once, at the scheduler's engine boundary (Appendix C) —
     code the module did not write. It awaits the work and returns the work's own opaque result, the
@@ -477,6 +535,8 @@ async def run_work(work, deadline_seconds):
     return await work()
 
 
+# inherits: hd=python/honest-utilities/honest-utilities.hd::run_decide -> feature=specs/features/honest-utilities.feature::run_decide -> test=python/honest-utilities/conformance/laws_hu.py::_probe_schedule_loop
+# hd: run_decide
 def run_decide(decide, outcome, attempt):
     """Run the caller's injected decide rule once, at the scheduler's engine boundary (Appendix C). It
     runs decide on the opaque outcome and the run history and returns the one Disposition it chose. It
@@ -497,7 +557,9 @@ def run_decide(decide, outcome, attempt):
 # ---------------------------------------------------------------------------
 
 
-async def drive_schedule(spec, stop):
+# inherits: hd=python/honest-utilities/honest-utilities.hd::_drive_schedule -> feature=python/honest-utilities/features/honest-utilities.feature::_drive_schedule runs one schedule until its stop condition -> test=python/honest-utilities/conformance/laws_hu.py::_probe_already_set_stop
+# hd: _drive_schedule
+async def _drive_schedule(spec, stop):
     """The scheduler's one orchestrator (Appendix C), the per-work loop both doors hand a schedule to.
     Each turn it reads the clock, asks the pure plan_tick whether to wait, fire, or halt, and acts: on
     wait it sleeps through wait_until and ends recording signalled_stop when the stop fired; on fire it
@@ -510,10 +572,14 @@ async def drive_schedule(spec, stop):
     deadline = cadence["deadline_seconds"]
     state = {"next_due": NOTHING, "consecutive_faults": 0, "attempted": 0, "last_overran": False, "stopping": False}
     tally = {"attempted": 0, "succeeded": 0, "faulted": 0, "overran": 0}
-    ending = {"running": True, "ended_reason": NOTHING, "in_flight_at_stop": False}
+    ending = {"running": True}
     settled = asyncio.get_running_loop().create_future()
     settled.set_result(None)
     while ending["running"]:
+        match stop.is_set():
+            case True:
+                ending = {"ended_reason": "signalled_stop", "in_flight_at_stop": False}
+                break
         now = read_clock()
         plan = plan_tick(state, now)
         kind = plan["kind"]
@@ -530,7 +596,7 @@ async def drive_schedule(spec, stop):
         }[kind]()
         faulted = {
             "wait": lambda: False,
-            "fire": lambda: isinstance(result, dict) and "code" in result,  # honest: ignore HC-P005: bare-union recognizer for the opaque outcome|Fault seam — isinstance guards "code" from raising on a non-dict success value
+            "fire": lambda: _is_tagged_fault(result),
             "halt": lambda: False,
         }[kind]()
         attempt = {
@@ -580,30 +646,13 @@ async def drive_schedule(spec, stop):
     }
 
 
-# ---------------------------------------------------------------------------
-# The scheduler's two doors (Appendix C): schedule drives one unit of work;
-# run_schedules drives a set concurrently under one awaited call and one stop.
-# ---------------------------------------------------------------------------
-
-
-async def schedule(work, cadence, decide, stop):
-    """The single-work scheduler door (Appendix C): wrap the work, cadence and decide in a ScheduleSpec
-    under the fixed key "", hand it and the stop to drive_schedule, and return the RunReport. It is
-    awaited for the life of the one schedule."""
-    spec = {"key": "", "work": work, "cadence": cadence, "decide": decide}
-    return await drive_schedule(spec, stop)
-
-
-async def run_schedules(specs, stop):
-    """The many-schedule scheduler door (Appendix C), the surface the host awaits for process lifetime.
-    It drives each spec through its own drive_schedule loop and awaits them together under one stop,
-    returning one RunReport per spec in order."""
-    reports = await asyncio.gather(*[drive_schedule(spec, stop) for spec in specs])
-    return list(reports)
+# inherits: hd=python/honest-utilities/honest-utilities.hd::drive_schedule -> feature=specs/features/honest-utilities.feature::drive_schedule observes an already-set stop before work -> test=python/honest-utilities/conformance/laws_hu.py::_probe_already_set_stop
+# hd: drive_schedule
+async def drive_schedule(spec, stop):
+    return await _drive_schedule(spec, stop)
 
 
 __all__ = [
-    "NOTHING",
     "law",
     "verify_laws",
     "read_env",

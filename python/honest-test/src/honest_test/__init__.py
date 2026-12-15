@@ -53,12 +53,14 @@ from honest_test.machines import (
     test_invalid_transitions,
     test_valid_transitions,
 )
-from honest_test.persist_components import (
+from honest_test.component_checks import (
     enumerate_check_constraints,
     extract_css_classes,
     test_css_isolation,
-    test_persist_schema_contract,
     test_route_isolation,
+)
+from honest_test.persist_components import (
+    test_persist_schema_contract,
     test_startup_isolation,
 )
 from honest_test.removal import remove_executable

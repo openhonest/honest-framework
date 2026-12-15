@@ -10,22 +10,35 @@ value cases in suite.json, checked centrally by value-check.py.
 """
 
 import asyncio
+import json
+from types import SimpleNamespace
+from urllib.parse import urlencode
+from fastapi import Request
+from fastapi.responses import Response, StreamingResponse
 import re
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
+from starlette.routing import Match, NoMatchFound
 
+import honest_page
 from honest_page import (
     assembly,
     attach_stream,
+    build_app,
     create_app,
     extract_tokens,
+    install,
     page_context,
     read_bundle,
+    register_source,
     route_table,
+    search,
     surface_slot,
 )
 from honest_page.hook import _REGISTERED_SOURCES
+from honest_page.request import route_inputs
+from honest_type import predicate, vocabulary
 
 # The laws read the bundle the factory ships, so a template or stylesheet that moves out of the package
 # fails here rather than passing against a copy left behind in the tree.
@@ -111,6 +124,7 @@ async def _drive(app, method, path, query=b"", body=b"", headers=None):
     laws exercise the doors against the templates the package ships, without a running server."""
     scope = {
         "type": "http", "http_version": "1.1", "method": method, "path": path,
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
         "raw_path": path.encode(), "query_string": query, "headers": headers or [],
         "scheme": "http", "server": ("testserver", 80), "client": ("testclient", 1),
         "root_path": "", "app": app,
@@ -265,10 +279,16 @@ def _law_application_factory():
     mounts static, carries the template environment, and registers one handler per route-map entry."""
     bad = []
     routes = route_table()
-    if [(e["method"], e["path"]) for e in routes] != [("GET", "/"), ("GET", "/search")]:
-        bad.append("route_table must declare GET / and GET /search as data")
-    if {e["chain"] for e in routes} != {"index", "search"}:
+    if [(e["method"], e["path"]) for e in routes] != [
+        ("GET", "/"), ("GET", "/search"), ("GET", "/api/alerts/stream"), ("POST", "/api/alerts/{message_id}/reply"),
+    ]:
+        bad.append("route_table must declare the home, search, stream, and reply routes")
+    if {e["chain"] for e in routes} != {"index", "search", "alert_stream", "alert_reply"}:
         bad.append("each route entry must name the handler that path runs")
+    amended = route_table()
+    amended[0]["path"] = "/amended"
+    if route_table()[0]["path"] != "/":
+        bad.append("callers changing a returned row must not mutate the static declaration")
 
     plan = assembly(_BUNDLE, routes)
     if plan["routes"] is not routes or plan["template_dir"] != _BUNDLE["template_dir"] or plan["static_dir"] != _BUNDLE["static_dir"]:
@@ -276,14 +296,33 @@ def _law_application_factory():
     if not Path(plan["template_dir"]).is_dir() or not Path(plan["static_dir"]).is_dir():
         bad.append("the shipped bundle must point at real template and static directories")
 
-    app = create_app()
-    paths = {getattr(route, "path", None) for route in app.routes}
-    for required in ("/", "/search", "/static"):
-        if required not in paths:
-            bad.append(f"the built application must serve {required}")
-    if not hasattr(app.state, "templates"):
-        bad.append("the factory must register the template environment on the application")
+    for app in (create_app(), install(plan)):
+        paths = {getattr(route, "path", None) for route in app.routes}
+        for required in ("/", "/search", "/static", "/api/alerts/stream", "/api/alerts/{message_id}/reply"):
+            if required not in paths:
+                bad.append(f"the built application must serve {required}")
+        if not hasattr(app.state, "templates"):
+            bad.append("the factory must register the template environment on the application")
+        try:
+            static_path = app.url_path_for("static", path="theme.css")
+        except NoMatchFound:
+            bad.append("the application must preserve the static mount name for URL generation")
+        else:
+            if static_path != "/static/theme.css":
+                bad.append(f"the static mount must generate /static/theme.css, got {static_path!r}")
     return bad
+
+
+def _law_public_exports():
+    expected = {
+        "extract_tokens", "search_chain", "page_context", "build_manifest", "run_search", "build_home",
+        "intake", "index", "search", "read_bundle", "route_table", "assembly", "install", "build_app",
+        "create_app", "surface_slot", "register_source", "attach", "attach_stream",
+    }
+    exports = honest_page.__all__
+    if set(exports) != expected or len(exports) != len(expected):
+        return [f"Page must advertise the declared public functions once each: {exports!r}"]
+    return [f"Page public export {name!r} is not callable" for name in exports if not callable(getattr(honest_page, name))]
 
 
 def _law_request_path_renders():
@@ -293,12 +332,22 @@ def _law_request_path_renders():
     manifest, and it echoes X-Request-ID back when the request carries one."""
     app = create_app()
 
+    @app.get("/manifest")
+    async def manifest(request: Request):
+        return request.state.manifest
+
     async def run():
         bad = []
         # GET / with no body and no request id: intake takes the empty-body and no-id paths; index
         # renders the full page from its defaults.
         home = await _drive(app, "GET", "/")
         home_html = home["body"].decode()
+        domx = await _drive(app, "GET", "/static/domx.js")
+        content_type = dict(domx["headers"]).get(b"content-type", b"")
+        if domx["status"] != 200 or b"javascript" not in content_type:
+            bad.append("the referenced domx browser entry must be delivered as JavaScript")
+        if "globalThis.appManifest = appManifest" not in home_html:
+            bad.append("the default page must publish its manifest for the domx resolver")
         if home["status"] != 200:
             bad.append(f"GET / must answer 200, got {home['status']}")
         for marker in (f'id="{surface}"' for surface in _SURFACES):
@@ -309,11 +358,9 @@ def _law_request_path_renders():
         if "Honest App" not in home_html or 'sse-connect="/api/alerts/stream"' not in home_html:
             bad.append("the home page must render the chrome and the alert-stream wiring")
 
-        # GET / carrying a _state body and an X-Request-ID: intake takes the body-present and id-present
-        # paths. The id must come back on the response.
+        # The request id must come back on the response.
         echoed = await _drive(
             app, "GET", "/",
-            body=b'_state=%7B%22k%22%3A%22v%22%7D',
             headers=[(b"x-request-id", b"req-7")],
         )
         if not any(key == b"x-request-id" and value == b"req-7" for key, value in echoed["headers"]):
@@ -321,12 +368,38 @@ def _law_request_path_renders():
 
         # GET /search with _state carrying the search term: the fragment carries only the matching row,
         # and none of the page chrome.
-        fragment = await _drive(app, "GET", "/search", body=b'_state=%7B%22search%22%3A%22al%22%7D')
+        fragment = await _drive(app, "GET", "/search",
+                                query=urlencode({"search": "be", "_state": '{"search":"al"}'}).encode(),
+                                body=b'_state=%7B%22search%22%3A%22ga%22%7D')
         fragment_html = fragment["body"].decode()
         if fragment["status"] != 200:
             bad.append(f"GET /search must answer 200, got {fragment['status']}")
         if "alpha" not in fragment_html or "beta" in fragment_html or "gamma" in fragment_html:
             bad.append("the search fragment must carry only the rows matching the term")
+        app.add_api_route("/search", search, methods=["POST"])
+        posted = await _drive(app, "POST", "/search",
+                              query=urlencode({"search": "be", "_state": '{"search":"al"}'}).encode(),
+                              body=b'_state=%7B%22search%22%3A%22ga%22%7D')
+        if posted["status"] != 200 or "gamma" not in posted["body"].decode() or "alpha" in posted["body"].decode():
+            bad.append("POST must use body state and ignore the query state transport field")
+        no_post_state = await _drive(app, "POST", "/search",
+                                     query=urlencode({"search": "be", "_state": '{"search":"al"}'}).encode())
+        if no_post_state["status"] != 200 or "beta" not in no_post_state["body"].decode():
+            bad.append("POST without form state must use ordinary query parameters")
+        posted_number = await _drive(app, "POST", "/search", body=b"_state=%7B%22search%22%3A3%7D")
+        if posted_number["status"] != 200 or b"alpha" in posted_number["body"]:
+            bad.append("numeric POST state must be classified by the method-specific search contract")
+        spaced_search = await _drive(app, "GET", "/search", query=b"search=alpha+beta")
+        if spaced_search["status"] != 200 or b"alpha" in spaced_search["body"]:
+            bad.append("the declared search vocabulary must accept multiword terms")
+        query_only = await _drive(app, "GET", "/search", query=b"search=be")
+        if query_only["status"] != 200 or "beta" not in query_only["body"].decode() or "alpha" in query_only["body"].decode():
+            bad.append("ordinary GET query filtering must work without collected state")
+        observed = await _drive(app, "GET", "/manifest", query=urlencode({
+            "search": "be", "_state": '{"search":"al"}',
+        }).encode(), body=b"\xff")
+        if observed["status"] != 200 or json.loads(observed["body"]) != {"search": "al"}:
+            bad.append("GET must consume the transport field, ignore its body and pass only merged slots")
         unfiltered = await _drive(app, "GET", "/search")
         unfiltered_html = unfiltered["body"].decode()
         if unfiltered["status"] != 200 or any(row not in unfiltered_html for row in ("alpha", "beta", "gamma")):
@@ -368,17 +441,166 @@ def _law_sse_hook_registers_a_source():
         return "a custom event stream"
 
     before = len(_REGISTERED_SOURCES)
-    registration = attach_stream("honest-alerts-banners", "alert:banner", custom_source)
-    if registration["slot"] != "div":
-        bad.append("attach_stream must resolve the surface to its slot before registering")
-    if registration["event_type"] != "alert:banner" or registration["source"] is not custom_source:
-        bad.append("the registration must carry the event type and the source the module named")
-    if len(_REGISTERED_SOURCES) != before + 1 or _REGISTERED_SOURCES[-1] is not registration:
-        bad.append("register_source must commit the registration onto the stream's source table")
+    try:
+        registration = attach_stream("honest-alerts-banners", "alert:banner", custom_source)
+        toast = attach_stream("honest-alerts-toasts", "alert:toast", custom_source)
+        if registration["slot"] != "div" or toast["slot"] != "div":
+            bad.append("each registration must preserve the declared markup slot")
+        if (registration.get("surface_id"), toast.get("surface_id")) != (
+            "honest-alerts-banners", "honest-alerts-toasts",
+        ):
+            bad.append("registrations sharing a slot tag must retain distinct surface IDs")
+        if registration["event_type"] != "alert:banner" or registration["source"] is not custom_source:
+            bad.append("the registration must carry the event type and the source the module named")
+        if _REGISTERED_SOURCES[before:] != [registration, toast]:
+            bad.append("register_source must commit each registration onto the source table")
+        try:
+            attach_stream("unknown-alert-surface", "alert:banner", custom_source)
+        except ValueError as problem:
+            if "unknown-alert-surface" not in str(problem):
+                bad.append("invalid-surface diagnostic must identify the rejected surface")
+        else:
+            bad.append("attach_stream must reject an undeclared surface")
+        if _REGISTERED_SOURCES[before:] != [registration, toast]:
+            bad.append("an undeclared surface must not alter the registry")
+        direct = register_source("honest-alerts-modal", "div", "alert:modal", custom_source)
+        if direct != {"surface_id": "honest-alerts-modal", "slot": "div", "event_type": "alert:modal", "source": custom_source}:
+            bad.append("a direct registration must preserve the surface, slot, event type and source")
+        if _REGISTERED_SOURCES[-1] is not direct:
+            bad.append("a direct registration must return the exact object committed onto the source table")
+    finally:
+        del _REGISTERED_SOURCES[before:]
     return bad
 
 
+def _law_alert_stream_delegates_to_host():
+    async def run():
+        bad = []
+        events = []
+
+        def source():
+            return "<p>test banner</p>"
+
+        async def deliver(request, registrations):
+            if request.cookies.get("session") != "inert-test-session":
+                return Response(status_code=204)
+            events.append(tuple(row["surface_id"] for row in registrations))
+
+            async def messages():
+                yield ": keep-alive\n\n"
+                for registration in registrations:
+                    yield f"event: {registration['event_type']}\ndata: {registration['source']()}\n\n"
+
+            return StreamingResponse(messages(), media_type="text/event-stream")
+
+        before = len(_REGISTERED_SOURCES)
+        try:
+            attach_stream("honest-alerts-banners", "audit:banner", source)
+            path = "/api/alerts/stream"
+            default = await _drive(create_app(), "GET", path)
+            if default["status"] != 204 or default["body"]:
+                bad.append("an unconfigured stream must return empty 204")
+            app = create_app(stream_door=deliver)
+            denied = await _drive(app, "GET", path)
+            if denied["status"] != 204 or denied["body"] or events:
+                bad.append("the routed door must retain the no-session result")
+            allowed = await _drive(app, "GET", path, headers=[(b"cookie", b"session=inert-test-session")])
+            if allowed["status"] != 200 or b"text/event-stream" not in dict(allowed["headers"]).get(b"content-type", b""):
+                bad.append("the endpoint must retain the stream door's SSE status and media type")
+            if allowed["body"] != b": keep-alive\n\nevent: audit:banner\ndata: <p>test banner</p>\n\n":
+                bad.append("the endpoint must pass the inert stream through unchanged")
+            if events != [("honest-alerts-banners",)]:
+                bad.append("the stream door must receive the registered surface identity")
+        finally:
+            del _REGISTERED_SOURCES[before:]
+        return bad
+
+    return asyncio.run(run())
+
+
+def _law_classified_intake_and_reply():
+    async def run():
+        calls = []
+
+        async def reply(request):
+            calls.append((request.path_params["message_id"], request.state.manifest, await request.body()))
+            return Response(content="", media_type="text/html", status_code=200)
+
+        template = "/api/alerts/{message_id}/reply"
+        app = create_app(
+            reply_door=reply,
+            intake_contracts={("POST", template): {
+                "vocabulary": vocabulary({"message": {"m1", "m2", "m3"}, "choice": {"approve", "3"}}),
+                "binding": {"message": "message_id", "choice": "option"},
+            }},
+        )
+        path = "/api/alerts/m1/reply"
+        query = urlencode({"message_id": "m2", "option_id": "unknown"}).encode()
+        body = urlencode({"_state": '{"message_id":"m3","option_id":3}'}).encode()
+        good = await _drive(app, "POST", path, query=query, body=body)
+        numeric_search = await _drive(app, "GET", "/search", query=urlencode({"_state": '{"search":3}'}).encode())
+        rejected = await _drive(app, "POST", path, query=b"option_id=unknown",
+                                headers=[(b"x-request-id", b"failed-reply")])
+        blank_state = await _drive(app, "POST", path, body=b"_state=")
+        bad_state = await _drive(app, "POST", path, body=b"_state=%5B%5D")
+        malformed = await _drive(app, "GET", "/search", query=b"_state=%7B")
+        unconfigured = await _drive(create_app(), "POST", path)
+        base = build_app()
+        base_stream = await _drive(base, "GET", "/api/alerts/stream")
+        base_reply = await _drive(base, "POST", path)
+        wrong_method = await _drive(app, "GET", path)
+        broken = create_app(reply_door=reply, intake_contracts={("POST", template): {
+            "vocabulary": vocabulary({"first": {"m1"}, "second": predicate(lambda token: token == "m1")}),
+            "binding": {"first": "one", "second": "two"},
+        }})
+        server_fault = await _drive(broken, "POST", path)
+        matched_scopes = []
+
+        def match_custom_route(scope):
+            matched_scopes.append(scope)
+            return Match.FULL, {}
+
+        route = SimpleNamespace(path=template, matches=match_custom_route)
+        later_route = SimpleNamespace(path="/later", matches=match_custom_route)
+        contract = app.state.intake_contracts[("POST", template)]
+        custom_router = SimpleNamespace(routes=[route, later_route], state=app.state)
+        custom_request = Request({"type": "http", "method": "POST", "app": custom_router})
+        bad = []
+        if route_inputs(custom_request) != ({}, contract):
+            bad.append("a full route match without path parameters must still select its intake contract")
+        if len(matched_scopes) != 1 or matched_scopes[0] is not custom_request.scope:
+            bad.append("route intake must stop after the first full match and pass the original scope")
+        if good["status"] != 200 or good["body"] or calls != [("m1", {"message_id": "m3", "option": "3"}, body)]:
+            bad.append("reply must receive the original request and classified merged manifest exactly once")
+        if numeric_search["status"] != 200 or b"alpha" in numeric_search["body"]:
+            bad.append("numeric JSON search must classify as a token and return the filtered fragment")
+        for response, code in ((rejected, "unrecognized"), (bad_state, "invalid_state"),
+                               (blank_state, "invalid_state"), (malformed, "invalid_state")):
+            if response["status"] != 422:
+                bad.append(f"{code} must answer 422")
+            elif (record := json.loads(response["body"]))["code"] != code or record["category"] != "client" or not record["is_err"]:
+                bad.append(f"{code} must return a structured client Fault")
+            elif code == "invalid_state" and record["message"] != "_state must contain a JSON object":
+                bad.append("invalid state must name the required JSON object transport")
+        if unconfigured["status"] != 503:
+            bad.append("an unconfigured reply must report the service unavailable")
+        if (base_stream["status"], base_reply["status"]) != (204, 503):
+            bad.append("build_app must mount stream and reply with their declared unconfigured responses")
+        if wrong_method["status"] != 405:
+            bad.append("a request with the wrong method must not select the reply contract")
+        if dict(rejected["headers"]).get(b"x-request-id") != b"failed-reply":
+            bad.append("classification faults must echo the request ID")
+        if server_fault["status"] != 500 or json.loads(server_fault["body"])["code"] != "vocabulary_overlap":
+            bad.append("faults in configured vocabulary must be returned as structured server faults")
+        return bad
+
+    return asyncio.run(run())
+
+
 _LAWS = {
+    "public_exports": _law_public_exports,
+    "classified_intake_and_reply": _law_classified_intake_and_reply,
+    "alert_stream_delegates_to_host": _law_alert_stream_delegates_to_host,
     "surfaces_in_document_order": _law_surfaces_in_document_order,
     "body_activates_domx": _law_body_activates_domx,
     "bootstrap_order": _law_bootstrap_order,

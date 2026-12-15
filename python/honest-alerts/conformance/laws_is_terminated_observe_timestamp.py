@@ -17,6 +17,7 @@ _MESSAGE = _message(
 )
 
 
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_event -> feature=specs/features/honest-alerts.feature::_event accepts a matching later Observe event after a malformed timestamp
 def probe_is_terminated_observe_timestamp():
     matching = build_event(
         event_type="system.ready",

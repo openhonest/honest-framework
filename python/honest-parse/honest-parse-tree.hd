@@ -11,12 +11,15 @@ module honest-parse-tree
     col: int
   }
 
+  fn node_text : (node: Node, source: bytes) -> str note "decode the supplied source from the node start byte, inclusive, to its end byte, exclusive, as UTF-8 with replacement for malformed sequences."
+
   fn line_col : (node: Node) -> Position note "return the node start line and column, each counted from one."
 
   fn walk : (node: Node) -> list<Node> note "return every node from the subtree in depth-first order, parents before children."
 
   fn first_error_node : (root: Node) -> Node | NOTHING invokes walk note "the first error or missing node, or nothing when the tree is clean"
 
+  entry "export honest_parse" -> node_text
   entry "export honest_parse" -> line_col
   entry "export honest_parse" -> walk
   entry "export honest_parse" -> first_error_node

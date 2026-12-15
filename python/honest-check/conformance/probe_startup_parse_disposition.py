@@ -22,6 +22,7 @@ _CASES = (
 
 def probe_startup_parse_disposition() -> list[str]:
     """Prepare the exact terminal plan without consuming the provider failure."""
+    supported = ["css", "elixir", "go", "hd", "html", "javascript", "jinja", "php", "python", "ruby"]
     failures = []
     for action, returns_failure, writes_message, exception_type in _CASES:
         parse_failure = parse(b"broken =\n", "zzz")
@@ -30,7 +31,7 @@ def probe_startup_parse_disposition() -> list[str]:
                 original = deepcopy(parse_failure)
                 failures.extend(compress(
                     ("expected exact parser failure detail for zzz",),
-                    (bool(extra_detail),),
+                    (extra_detail != {"supported": supported},),
                 ))
             case _:
                 return [f"expected the provider's unknown_grammar failure for zzz, got {parse_failure!r}"]

@@ -425,6 +425,24 @@ _INSPECT_SQLITE = {
     "types": _SQLITE_TYPES,
 }
 
+_SQLITE_DETAILS = {
+    "tables": _asked(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_hp_tmp_*'"
+    ),
+    "columns": _about_table(
+        'SELECT c.name, c.type AS declared_type, c."notnull" AS must_hold_something, '
+        'c.dflt_value AS starts_at, c.pk AS is_key, f."table" AS parent, f."to" AS parent_key, '
+        'f.on_delete FROM pragma_table_info(?1) AS c LEFT JOIN pragma_foreign_key_list(?1) AS f '
+        'ON c.name = f."from" ORDER BY c.cid'
+    ),
+    "indexes": _about_table(
+        'SELECT i.name, i."unique" AS is_unique, i.origin AS spelled_out, '
+        '(SELECT json_group_array(name) FROM (SELECT name FROM pragma_index_info(i.name) ORDER BY seqno)) '
+        'AS column_names FROM pragma_index_list(?) AS i'
+    ),
+}
+
 _INSPECT_TURSO = {
     **_INSPECT_SQLITE,
     "tables": _asked(
@@ -432,6 +450,8 @@ _INSPECT_TURSO = {
         "AND name NOT LIKE 'turso_%'"
     ),
 }
+
+_INSPECT_SQLITE = {**_INSPECT_SQLITE, **_SQLITE_DETAILS}
 
 _INSPECT_POSTGRESQL = {
     "tables": _asked(

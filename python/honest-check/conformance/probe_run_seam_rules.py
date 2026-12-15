@@ -102,6 +102,17 @@ def probe_run_seam_rules():
             dist_roots=dist_roots,
             in_scope=case["in_scope"],
         )
+        from honest_check.orchestrate import _whole_program
+
+        evidence = {
+            "declarations": declarations,
+            "paths": paths,
+            "manifest_deps": case["manifest_deps"],
+            "dist_roots": dist_roots,
+            "in_scope": case["in_scope"],
+        }
+        if _whole_program([], [], None, evidence) != got:
+            bad.append("Whole-program seam findings differ from the public seam evaluator")
         pairs = [(d["rule_id"], d["severity"]) for d in got]
         if pairs != case["expect"]:
             bad.append(

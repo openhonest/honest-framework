@@ -48,7 +48,7 @@ def authenticate(provider, token):
         )
 
     return _pick(
-        bool(provider["actor_recognizer"](token)),
+        _recognizes_token(provider["actor_recognizer"], token),
         _resolved,
         lambda: auth_fault(
             "client",
@@ -70,4 +70,14 @@ def fault_status(provider, fault):
         fault["auth_category"] == PROVIDER_ERROR,
         lambda: PROVIDER_ERROR_STATUS,
         lambda: provider["fault_mapping"][fault["auth_category"]],
+    )
+
+
+# inherits: hd=python/honest-auth/honest-auth.hd::_recognizes_token -> feature=specs/features/honest-auth.feature::_recognizes_token dispatches to a predicate or finite Set -> test=python/honest-auth/conformance/laws_ha.py::_law_authenticate
+# hd: _recognizes_token
+def _recognizes_token(recognizer, token):
+    return _pick(
+        callable(recognizer),
+        lambda: bool(recognizer(token)),
+        lambda: (token is None or isinstance(token, str)) and token in recognizer,
     )

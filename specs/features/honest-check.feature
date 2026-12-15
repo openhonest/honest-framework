@@ -11,7 +11,7 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     Given source: bytes contains syntactically valid Python and path: str is its original .py path and rule_config: RuleConfig contains the project rule settings
     When build_context is called
     Then it returns a CheckContext with an error-free Python root, the original source bytes and path, and the full node walk from that root.
-    And for mod.py containing `from honest_type import vocabulary as v` with empty project settings, the aliases are {"v": "vocabulary"} and the resolved rule settings are {"HC-OR003": {"min_run": 3}}.
+    And for mod.py containing `from honest_type import vocabulary as v` with empty project settings, the aliases are {"v": "vocabulary"} and the resolved rule settings are {}.
     And for other.py containing `x = 1` with project settings {"HC-OR003": {"min_run": 5}}, the aliases are {} and the resolved rule settings are {"HC-OR003": {"min_run": 5}}.
 
   # hd: python/honest-check/honest-check.hd::check_source
@@ -22,6 +22,26 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     And a recovered tree yields the existing HC-SYN finding before other rule findings
 
   # hd: python/honest-check/honest-check.hd::check_source
+  Scenario: check_source respects the explicit orchestrator duplication threshold
+    Given two declared orchestrators in the same source with a shared run of two consecutive calls
+    When check_source receives explicit thresholds of two and three and then no setting
+    Then it warns once at two and does not warn at three or when the setting is absent
+
+  Scenario: _configured_findings binds only explicitly configured callbacks
+    Given the per-source rule config with or without the required HC-OR003 setting
+    When the configurable rule registry is evaluated
+    Then duplication runs only with the supplied threshold
+
+  Scenario: check_orchestrator_duplication warns once for an eligible pair
+    Given declared orchestrators with a contiguous run of equivalent operations
+    When the required threshold permits that run
+    Then the warning names the pair and length at the later definition
+
+  Scenario: _orchestrator_sequences uses exact roles and a definition's own calls
+    Given exact and legacy roles, decorators, nested scopes, and unknown call targets
+    When the duplication rule reads each declared orchestrator
+    Then unowned calls do not contribute and unknown targets break runs
+
   Scenario: check_source runs per-file rules with exact definition roles
     Given a context for catch.py containing b"def load():\n    try:\n        pass\n    except ValueError:\n        pass\n"
     When check_source is called with DefinitionRoles mapping function start byte 0 to reader
@@ -39,7 +59,7 @@ Feature: honest-check — 167 declared functions, 295 scenarios
   Scenario: resolve_rule_config
     Given data: dict<str, any>
     When resolve_rule_config is called
-    Then it builds the [rules] RuleConfig from the parsed honest-check.toml table, returning {"HC-OR003": {"min_run": N}} when the project set min_run and the empty map otherwise; it is pure, calls nothing, and fills in no documented default, because assemble_context supplies the documented min_run = 3 later
+    Then it builds the [rules] RuleConfig from the parsed honest-check.toml table, returning {"HC-OR003": {"min_run": N}} when the project set min_run and the empty map otherwise; it is pure, calls nothing, and supplies no default threshold
 
   # hd: python/honest-check/honest-check.hd::load_config
   Scenario: load_config
@@ -318,6 +338,24 @@ Feature: honest-check — 167 declared functions, 295 scenarios
 
   # spec: HC-REF005 (as cited by the declaration)
   # hd: python/honest-check/honest-check.hd::cross_declaration
+  Scenario: _door_transformation distinguishes explicit construction from I/O mechanics
+    Given a syntax node in a declared door and the names of the declaration's pure functions
+    Then explicit record construction and calls to named pure functions count as transformations
+
+  Scenario: thin_door_findings checks declared doors with definitions
+    Given an explicit declaration crossing with paired source definitions and an unwritten door
+    Then it reports transformations only at defined doors
+
+  Scenario: prepare_report enforces HC-R006 only for an explicit Declared crossing
+    Given HC-R006 findings and explicit declaration and rule flags
+    Then only the opted-in Declared report counts or blocks on this rule
+
+  Scenario: cross_declaration reports transformations within a declared door
+    Given separately declared input boundaries, readers, output boundaries, and pure functions
+    When the Checker crosses their source bodies against the declared roles
+    Then it reports HC-R006 for the declared doors that build or render a representation
+    And it permits forwarding, reading a world handle, and mechanical encoding or decoding of an existing value
+
   Scenario: cross_declaration accepts a verified raised exception export without function arity
     Given sources: list<SourceFile> and export_source: bytes establish an actual exported exception class, declaration: Declaration names the same public binding in raises without a function card for it, and rule_ids: list<CrossingRule> contains only HC-REF005
     When cross_declaration is called
@@ -828,6 +866,17 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     Then it returns the set containing only "utils" and "math", because only logical modules whose declaration shares the owner's parent directory AND whose shared parent directory is in dist_roots count as part of the distribution
 
   # hd: python/honest-check/honest-check.hd::check_seams
+  Scenario: named_resource_questions excludes explicitly connected modules
+    Given two parsed module declarations that share a named world resource
+    When either declaration names the other in a side-effect seam
+    Then no HC-REF009 question is emitted for that pair
+
+  Scenario: check_seams reports named world-resource coupling at the writer
+    Given parsed declarations with writes, reads, read-write effects, and out-of-scope modules
+    When Checker evaluates shared named resources
+    Then it reports an informational question at the in-scope writer with the resource and reader
+    And it ignores bare kinds, runtime-given names, internal stores, qualified seams, and self-pairs
+
   Scenario: check_seams accepts a resolved pure call as manifest dependency evidence
     Given declarations: dict<str, Declaration> includes a manifest owner and its sibling logical module with a resolved pure call to a boundaryless dependency outside the reporting scope whose target the dependency publishes as a pure way in through an explicit entry or export, paths: dict<str, str> puts the owner and sibling in the same manifest directory, manifest_deps: dict<str, list<str>> lists the dependency for the owner, dist_roots: set<str> contains the owner and sibling's shared manifest directory so it is a real distribution root, and in_scope: list<str> names only the owner
     When check_seams is called
@@ -2104,3 +2153,19 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     And an empty advertisement needs only the normalized initializer parse
     And an exact LF initializer needs no second parse
     And a byte-identical non-initializer uses its own parser label
+
+  # hd: python/honest-check/honest-check-command.hd::run_check
+  Scenario: run_check admits only one conventional seam inventory
+    Given a source in a nested conventional workspace with declarations and manifest dependencies
+    When run_check selects the seam rules
+    Then it resolves against the nearest full inventory and reports seam findings only at the affected caller
+    And selecting one seam rule still admits the inventory and reports only that rule
+    And paths spanning conflicting roots fail admission
+    And explicit declaration mode, non-seam selections and standalone inputs retain their existing routes
+
+  Scenario: single_caller_questions identifies a worldless module with one distinct caller
+    Given loaded declarations, qualified door seams, packaging dependencies, and a reporting scope
+    When the seam gate evaluates worldless modules
+    Then an in-scope module with one distinct caller receives an informational question at its declaration
+    And duplicate evidence from the same caller, internal stores, and unloaded dependencies do not inflate the caller count
+    And zero callers, multiple callers, and modules with a world side produce no question

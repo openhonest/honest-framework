@@ -112,7 +112,7 @@ def _walk(module, start, declarations, seen):
     return direct, through, unfollowed, coarse
 
 
-def reach(module, declarations) -> dict:
+def trace_reach(module, declarations) -> dict:
     """For each door of `module`, what its path touches.
 
     `direct` is the sides of the world declared on the path itself. `through` is what the path
@@ -132,3 +132,7 @@ def reach(module, declarations) -> dict:
             "without_a_door": coarse,
         }
     return answer
+
+
+def reach(module, declarations) -> dict:
+    return trace_reach(module, declarations)

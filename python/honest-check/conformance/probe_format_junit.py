@@ -75,4 +75,6 @@ def probe_format_junit():
         )
     elif match.find("failure") is None:
         bad.append("format_junit testcase for HC-P001 has no <failure> child")
+    elif match.find("failure").text != "if a:":
+        bad.append("format_junit failure should carry the diagnostic context")
     return bad

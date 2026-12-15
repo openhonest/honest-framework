@@ -62,7 +62,7 @@ AuthProvider = {
 }
 ```
 
-Every field is required and none has a default.
+Every field is required and none has a default. Registration validates the supplied value as a record, its name as a nonblank string, and its recognizer as a finite Set or callable predicate. It requires callable resolver, token generator and actor contract fields without executing them. The status tables must be mappings with HTTP failure statuses from 400 to 599 as integers. Malformed values return `invalid_provider` before registration, including when a value cannot be read as the expected record or mapping.
 
 An `AuthFault` is the `Fault` of `honest-type-architecture.md` §13.2 with one added required field:
 
@@ -228,7 +228,7 @@ For every class in `test_token_generator` except `valid`, resolution fails. The 
 
 ### 4.4 Deterministic under fixed state
 
-Given a fixed backing state and a fixed token, `resolve_actor` produces the same result every time. This is required for honest-test's determinism monitor (§4.5 of honest-test) and for honest-check's static analysis.
+Given a fixed backing state and a fixed token, `resolve_actor` produces the same result every time. The determinism probe compares the full returned value, including each field of an AuthFault. Equal fault categories alone do not establish determinism. The probe captures a mutable returned record before the next call can change it. This is required for honest-test's determinism monitor (§4.5 of honest-test) and for honest-check's static analysis.
 
 ### 4.5 Identity is never trusted from input
 

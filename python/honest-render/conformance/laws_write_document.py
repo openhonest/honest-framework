@@ -28,6 +28,7 @@ import tempfile
 from contextlib import redirect_stdout
 
 from honest_render import write_document
+from honest_render.render import _write_text
 
 
 # --- cases are data -------------------------------------------------------------------------------
@@ -135,7 +136,12 @@ def probe_write_document():
     """write_document, honest-render's output boundary, writes the document to exactly one side chosen
     by output.path (NOTHING -> stdout, a path -> that file) and reports a plain WriteOutcome: ok true
     empty detail on a clean write, ok false with the write error in detail on a failure, no Fault."""
-    return _probe_clean_write() + _probe_failed_write()
+    failures = _probe_clean_write() + _probe_failed_write()
+    with tempfile.TemporaryDirectory() as directory:
+        destination = os.path.join(directory, "written.md")
+        if _write_text("é", {"path": destination}) != 1:
+            failures.append("the raw writer must return the driver's character count")
+    return failures
 
 
 if __name__ == "__main__":

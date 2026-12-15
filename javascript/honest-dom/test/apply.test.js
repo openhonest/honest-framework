@@ -4,7 +4,7 @@
 // passed in, so apply is testable with plain-object elements and no real DOM.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { apply } from "../src/index.js";
+import { apply, collect } from "../src/index.js";
 
 const queryFrom = (matches) => (selector) => matches[selector] ?? [];
 
@@ -36,4 +36,41 @@ test("a custom function write is used directly", () => {
   const query = queryFrom({ "#el": [el] });
   apply({ n: { selector: "#el", write: (e, v) => (e.dataset.n = String(v)) } }, { n: 7 }, query);
   assert.equal(el.dataset.n, "7");
+});
+
+
+test("a collected array round-trips distinct values in query order", () => {
+  const elements = [{ value: "Grace" }, { value: "Ada" }];
+  const query = queryFrom({ ".name": elements });
+  const manifest = { names: { selector: ".name", read: "value", write: "value" } };
+  const snapshot = collect(manifest, query);
+  assert.deepEqual(snapshot, { names: ["Grace", "Ada"] });
+  apply(manifest, snapshot, query);
+  assert.deepEqual(collect(manifest, query), snapshot);
+  elements[0].value = "edited";
+  apply(manifest, snapshot, query);
+  assert.deepEqual(elements.map(({ value }) => value), snapshot.names);
+});
+
+test("arrays write only present entries with corresponding matches", () => {
+  const elements = [{ value: "left" }, { value: "middle" }, { value: "right" }];
+  const query = queryFrom({ ".values": elements });
+  const manifest = { values: { selector: ".values", write: "value" } };
+  const sparse = ["first"];
+  sparse[2] = "third";
+  sparse[3] = "extra";
+  apply(manifest, { values: sparse }, query);
+  apply(manifest, { values: ["second pass"] }, query);
+  apply(manifest, { values: [] }, query);
+  assert.deepEqual(elements.map(({ value }) => value), ["second pass", "middle", "third"]);
+});
+
+test("a single custom writer receives the original array value", () => {
+  const element = { value: ["Ada", "Grace"] };
+  const query = queryFrom({ "#only": [element] });
+  const manifest = { name: { selector: "#only", read: (el) => el.value, write: (el, value) => (el.value = value) } };
+  const snapshot = collect(manifest, query);
+  const previous = element.value;
+  apply(manifest, snapshot, query);
+  assert.strictEqual(element.value, previous);
 });

@@ -1,5 +1,5 @@
 # scenario: _is_dotted accepts only dotted names with nonempty components
-# inherits: hd=python/honest-alerts/honest-alerts.hd::_is_dotted -> feature=specs/features/honest-alerts.feature::_is_dotted accepts only dotted names with nonempty components
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_is_dotted -> feature=specs/features/honest-alerts.feature::_is_dotted accepts only dotted names with nonempty components
 """Check the exact shape of a declared dotted registration name."""
 
 from honest_alerts.pure import _is_dotted

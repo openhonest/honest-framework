@@ -4,6 +4,570 @@
   "note": "Per-rule test-of-record. Covers every rule check_source runs from a single source string with no declaration and no project context. Parse gate: HC-SYN. Construction (section 4.1): HC003/HC006/HC007/HC011, HC-SM01/HC-SM02/HC-SM05. Single-file static purity (section 4.2): HC-P001/P002/P003/P004/P005/P006/P007/P010/P011/P014/P015/P016/P019/P020, and the predicate rules HC009/HC011. Vocabulary-binding pairs are read from one file through a classify()/link() call with a bind= keyword, so these rules fire from a single source too: HC004 (dead base type), HC005 (unused binding key), HC-P013 (routing key bound to a predicate). Link purity and emission: HC008, HC010. State reachability: HC-SM03. Feature flags, read from a module-scope FEATURES dict literal and feature_state() call sites: HC-HF001, HC-HF002. Suppression directives: HC-SUP001 (dead directive), HC-SUP002 (directive with no reason). Deferred to the probes, because a single source string cannot carry the context they read: HC001/HC002 (route-derived boundary vocabulary), HC-REF001-012 (route map, template roots, stylesheet classes, format manifest, cross-module .hd seams), HC-R001-R006/HC-OR001/HC-OR003/HC-A002 (the .hd role map, which the runner passes as None), HC-A001 (project-wide AuthProvider), HC-P018 (dynamic-dispatch call graph), HC-ST001/HC-ST002 (persist and DOM manifest). HC-SM04 (dead state) reads the state-machine's terminal set; HC-SM05-100 now declares its sink state terminal so an HC-SM04 case and HC-SM05-100 both pass. HC-P017 (serializer not declared as a chain link) reads the declared return-type annotation: a function annotated with an HTTP response type must be a @link with an emits vocabulary. HC-SM04 and HC-P017 are not yet wired into check_source, so their firing cases (HC-SM04-001, HC-P017-001) are expected-RED until the rules land.",
   "cases": [
     {
+      "id": "HC-P018-008",
+      "description": "assigned reflective and imported callable targets",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def dispatch(obj, key):\n    target = getattr(obj, key)\n    return target()\ndef external(name):\n    mod = importlib.import_module(name)\n    return mod.run()\ndef alias(obj):\n    action = getattr(obj, unknown)\n    return action()\ndef library(key):\n    mod = __import__(key)\n    return mod.start()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 3
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 6
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "info",
+            "line": 9
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 12
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-009",
+      "description": "interpolated dynamic keys retain parameter and uncertain evidence",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def dispatch(obj, key): return getattr(obj, f\"run_{key}\")()\ndef invoke(name): return importlib.import_module(f\"pkg.{name}\").execute()\ndef unsure(obj): return getattr(obj, f\"{external}\")()\ndef mixed(obj, key): return getattr(obj, f\"{external}_{key}\")()\ndef fetch(obj): return getattr(obj, f\"{load()}\")()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 1
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 2
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "info",
+            "line": 3
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 4
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "info",
+            "line": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-104",
+      "description": "constant and finite keys, rebinding and scope boundaries",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def finite(obj, key: Literal[\"a\", \"b\"]):\n    action = getattr(obj, f\"prefix_{key}\")\n    return action()\ndef fixed(obj): return getattr(obj, f\"plain\")()\ndef stored(obj, key): return getattr(obj, key)\ndef shadow(obj, key):\n    target = getattr(obj, key)\n    target = obj.run\n    return target()\ndef namesake(target): return target()\ndef early(obj, key):\n    target()\n    target = getattr(obj, key)\n    return target\ndef bounded(obj):\n    action = getattr(obj, \"start\")\n    return action()\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "HC-P018-010",
+      "description": "uncertain conditional binding and direct eval have distinct call sites",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def select(obj, key, flag, target):\n    match flag:\n        case True:\n            target = getattr(obj, key)\n    return target()\ndef factory(source):\n    action = eval(source)\n    return action()\ndef sequential(obj, key):\n    fn = getattr(obj, key)\n    out = fn()\n    fn = obj.run\n    return out, fn()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "info",
+            "line": 5
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 7
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 11
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC001-002",
+      "description": "An inline lambda and an explicit None vocabulary cannot supply a chain vocabulary",
+      "category": "HC001",
+      "input": {
+        "language": "python",
+        "source": "@link(accepts=None, emits=None)\ndef empty(m): return m\npipeline = chain(lambda m: m, empty)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC001",
+            "severity": "error",
+            "line": 3
+          },
+          {
+            "rule": "HC001",
+            "severity": "error",
+            "line": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC001-100",
+      "description": "An emits-only declaration supplies vocabulary without an accepts declaration",
+      "category": "HC001",
+      "input": {
+        "language": "python",
+        "source": "v = vocabulary({\"item\": {1}})\n@link(emits=v)\ndef first(m): return m\npipeline = chain(first)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC010",
+            "severity": "warning",
+            "line": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC002-002",
+      "description": "Inline vocabularies and positional accepts participate in adjacent-link checks",
+      "category": "HC002",
+      "input": {
+        "language": "python",
+        "source": "@link(emits=vocabulary({\"source\": {1}}))\ndef first(m): return m\n@link(vocabulary({\"target\": {2}}))\ndef second(m): return m\npipeline = chain(first, second)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC002",
+            "severity": "error",
+            "line": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC002-101",
+      "description": "A non-vocabulary call and an unresolved link supply no adjacency evidence",
+      "category": "HC002",
+      "input": {
+        "language": "python",
+        "source": "up = vocabulary({\"source\": {1}})\ndown = vocabulary({\"target\": {2}})\n@link(emits=up)\ndef first(m): return m\n@link(accepts=down)\ndef last(m): return m\n@link(accepts=other({\"target\": {2}}))\ndef opaque(m): return m\na = chain(first, external, last)\nb = chain(first, opaque)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC010",
+            "severity": "warning",
+            "line": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC002-102",
+      "description": "An explicit keyword accepts vocabulary takes precedence over a positional argument",
+      "category": "HC002",
+      "input": {
+        "language": "python",
+        "source": "up = vocabulary({\"source\": {1}})\ndown = vocabulary({\"target\": {2}})\n@link(emits=up)\ndef first(m): return m\n@link(down, accepts=up)\ndef second(m): return m\npipeline = chain(first, second)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC010",
+            "severity": "warning",
+            "line": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-004",
+      "description": "Explicit exec and reflective calls through both import forms are checked",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def execute(code): return exec(code)\ndef direct(key): return __import__(key).run()\ndef library(key): return importlib.import_module(key).run()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 1
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 2
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-005",
+      "description": "An identifier without a matching parameter leaves the target undetermined",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def dispatch(obj): return getattr(obj, external_name)()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "info",
+            "line": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-006",
+      "description": "Nonliteral annotations and non-string literal members do not bound a target",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def open_key(obj, key: str): return getattr(obj, key)(obj)\ndef numeric_key(obj, key: Literal[1]): return (getattr(obj, key)(), obj)\ndef generic_key(obj, key: list[\"run\"]): return [getattr(obj, key)()]\ndef mixed_key(obj, key: Literal[\"run\", 1]): return getattr(obj, key)()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 1
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 2
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 3
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-102",
+      "description": "Qualified Literal string members bound reflective call targets",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def one(obj, key: typing.Literal[\"start\"]): return getattr(obj, key)()\ndef many(obj, key: typing . Literal[\"start\", # another permitted member\n \"stop\"]): return getattr(obj, key)(obj)\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "HC-P018-007",
+      "description": "A qualified subscript does not bound a target without only literal string members",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def mixed(obj, key: typing.Literal[\"read\", 1]): return getattr(obj, key)()\ndef other(obj, key: other.Literal[\"read\"]): return getattr(obj, key)(obj)\ndef formatted(obj, key: typing.Literal[f\"{name}\"]): return [getattr(obj, key)()]\ndef binary(obj, key: typing.Literal[b\"read\"]): return (obj, getattr(obj, key)())\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 1
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 2
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 3
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-103",
+      "description": "Raw strings are finite but raw bytes and raw formatted strings are not",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def raw(obj, key: typing.Literal[R\"read\"]): return getattr(obj, key)()\ndef raw_bytes(obj, key: typing.Literal[RB\"read\"]): return getattr(obj, key)(obj)\ndef raw_format(obj, key: typing.Literal[RF\"{name}\"]): return [getattr(obj, key)()]\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 2
+          },
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-101",
+      "description": "A Literal annotation establishes finite string targets",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def short(obj, key: Literal[\"start\", \"stop\"]): return getattr(obj, key)()\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "HC-ST002-002",
+      "description": "A legacy JavaScript var binding caches the declared DOM snapshot",
+      "category": "HC-ST002",
+      "input": {
+        "language": "javascript",
+        "source": "import {collect} from \"honest-dom\";\nvar cached = collect(manifest);\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-ST002",
+            "severity": "error",
+            "line": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC001-001",
+      "description": "Plain chain link has no declared vocabulary",
+      "category": "HC001",
+      "input": {
+        "language": "python",
+        "source": "def op(m): return m\npipeline = chain(op)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC001",
+            "severity": "error",
+            "line": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC002-001",
+      "description": "Adjacent accepted types missing from explicit emissions",
+      "category": "HC002",
+      "input": {
+        "language": "python",
+        "source": "up = vocabulary({\"source\": {1}})\ndown = vocabulary({\"target\": {2}})\n@link(accepts=up, emits=up)\ndef first(m): return m\n@link(accepts=down)\ndef second(m): return m\npipeline = chain(first, second)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC002",
+            "severity": "error",
+            "line": 7
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC002-100",
+      "description": "Adjacent compatible vocabularies pass",
+      "category": "HC002",
+      "input": {
+        "language": "python",
+        "source": "v = vocabulary({\"item\": {1}})\n@link(accepts=v, emits=v)\ndef first(m): return m\n@link(accepts=v)\ndef second(m): return m\npipeline = chain(first, second)\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "HC-OR001-001",
+      "description": "Direct orchestrator nesting",
+      "category": "HC-OR001",
+      "input": {
+        "language": "python",
+        "source": "@orchestrator\ndef inner(): return 1\n@orchestrator\ndef outer(): return inner()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-OR001",
+            "severity": "error",
+            "line": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-OR001-100",
+      "description": "Qualified target does not resolve to the local function",
+      "category": "HC-OR001",
+      "input": {
+        "language": "python",
+        "source": "@orchestrator\ndef inner(): return 1\n@orchestrator\ndef outer(other): return other.inner()\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "HC-P018-001",
+      "description": "Explicit eval makes dynamic call targets unbounded",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def run(code): return eval(code)\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-002",
+      "description": "Reflective method dispatch over an input name is unbounded",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def run(obj, method): return getattr(obj, method)()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "error",
+            "line": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-003",
+      "description": "Computed reflective method target is undetermined",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def run(obj): return getattr(obj, choose_method())()\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-P018",
+            "severity": "info",
+            "line": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-P018-100",
+      "description": "Known reflective target remains finite",
+      "category": "HC-P018",
+      "input": {
+        "language": "python",
+        "source": "def run(obj): return getattr(obj, \"read\")()\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "HC-ST002-001",
+      "description": "An exported module binding caches the aliased DOM snapshot",
+      "category": "HC-ST002",
+      "input": {
+        "language": "javascript",
+        "source": "import {collect as read} from \"honest-dom\";\nexport const saved = wrap(read(manifest));\n"
+      },
+      "expected": {
+        "diagnostics": [
+          {
+            "rule": "HC-ST002",
+            "severity": "error",
+            "line": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "HC-ST002-100",
+      "description": "Transient and same-named methods do not cache the DOM snapshot",
+      "category": "HC-ST002",
+      "input": {
+        "language": "javascript",
+        "source": "import {collect as read} from \"honest-dom\";\nconst saved = adapter.read(manifest);\nfunction send() {const state = read(manifest); return apply(state);}\n"
+      },
+      "expected": {
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "HC-SYN-002",
+      "description": "An intact branch beside damaged syntax still reports HC-P001 after HC-SYN",
+      "category": "HC-SYN",
+      "input": {"language": "python", "source": "if flag:\n    pass\nbroken =\n"},
+      "expected": {"diagnostics": [{"rule": "HC-SYN", "severity": "error"}, {"rule": "HC-P001", "severity": "error", "line": 1}]}
+    },
+    {
       "id": "HC-SYN-001",
       "description": "Source that does not parse fires HC-SYN and gates every other rule; the finding is file-level, so it carries no single line",
       "category": "HC-SYN",

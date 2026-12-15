@@ -1,0 +1,19 @@
+# Ownership: this declaration owns python/honest-gherkin/src/honest_gherkin/discovery.py.
+module honest-gherkin-discovery
+
+  layer tooling
+  note "Discovers the feature files named by one command-line filesystem path."
+
+  inputs = { "file" : "the requested path and files under it" }
+
+  type FeaturePath = foreign "pathlib.Path" note "A Python filesystem path."
+
+  boundary_in fn _discover_features : (path: str) -> list<FeaturePath> | NOTHING invokes _resolve_feature_paths note "Passes the requested discovery path to the filesystem operation."
+
+  orchestrator fn _resolve_feature_paths : (path: str) -> list<FeaturePath> | NOTHING invokes _read_feature_candidates, _ordered_feature_paths note "Reads the filesystem and resolves the result to ordered feature paths or an inadmissible path."
+
+  reader fn _read_feature_candidates : (root: FeaturePath) -> list<FeaturePath> | bool side_effect reads "file" note "Returns the directory snapshot or whether the requested path names a regular file."
+
+  fn _ordered_feature_paths : (root: FeaturePath, candidates: list<FeaturePath> | bool) -> list<FeaturePath> | NOTHING note "Orders directory candidates, accepts a single feature file, or returns NOTHING."
+
+  entry "call:_read_feature_paths" -> _discover_features

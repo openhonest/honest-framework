@@ -1,5 +1,5 @@
 # scenario: build_registered_type rejects malformed registration with a corrective message
-# inherits: hd=python/honest-alerts/honest-alerts.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type rejects malformed registration with a corrective message
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::build_registered_type -> feature=specs/features/honest-alerts.feature::build_registered_type rejects malformed registration with a corrective message
 """Invalid registration shape reports its problem and both input requirements."""
 
 from honest_alerts import build_registered_type
@@ -16,6 +16,7 @@ _CASES = [
 ]
 
 
+# inherits: hd=python/honest-alerts/honest-alerts-pure.hd::_shape_fault -> feature=specs/features/honest-alerts.feature::_shape_fault rejects the malformed registration with a corrective message
 def probe_build_registered_type_malformed_reason():
     failures = []
     for message_type, versions, existing in _CASES:

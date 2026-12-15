@@ -206,6 +206,15 @@ def _law_authenticate():
     actor = authenticate(p, "tok:valid")
     if is_fault(actor) or actor != _ACTOR:
         bad.append(f"a valid token must resolve to its Actor: {actor}")
+    with_set = _provider(actor_recognizer=frozenset({"tok:valid"}))
+    try:
+        if validate_provider(with_set) is not with_set or authenticate(with_set, "tok:valid") != _ACTOR:
+            bad.append("a Set recognizer must admit a member")
+        for token in ("garbage", [], None):
+            if authenticate(with_set, token).get("code") != _MALFORMED_CODE:
+                bad.append(f"a Set recognizer must reject nonmember {token!r}")
+    except TypeError as error:
+        bad.append(f"finite Set recognizer raised {error!s}")
     # A token that fails the recognizer is rejected before resolve_actor, as a recognizer-reject fault.
     out = authenticate(p, "garbage")
     if not is_fault(out):
@@ -274,6 +283,9 @@ def _law_authentication_honesty():
         bad.append(f"an honest provider must pass the honesty verifier unchanged: {out}")
     if out is not p:
         bad.append("the honesty verifier returns the provider unchanged on success")
+    finite = _provider(actor_recognizer=frozenset(filter(_recognizer, _TOKENS.values())))
+    if authentication_honesty(finite, {}) is not finite:
+        bad.append("the honesty verifier must use finite Set membership")
     # A provider whose resolver hands an Actor back for a revoked token is dishonest at that class.
     def _lying_resolver(token):
         if token == "tok:revoked":
@@ -292,11 +304,14 @@ def _law_authentication_honesty():
 def _law_resolve_actor_deterministic():
     bad = []
     p = _provider()
-    # Two Actors that match agree; two faults of the same category agree.
+    # Two Actors or Faults with equal values agree.
     if resolve_actor_deterministic(p, "tok:valid") is not True:
         bad.append("a deterministic resolver must agree on a valid token")
     if resolve_actor_deterministic(p, "tok:revoked") is not True:
-        bad.append("two faults of the same category must agree")
+        bad.append("two equal Faults must agree")
+    opaque_actor = object()
+    if resolve_actor_deterministic(_provider(resolve_actor=lambda _: opaque_actor), "tok:opaque") is not True:
+        bad.append("the same opaque Actor must retain its equality behavior")
     # A resolver that returns a different actor each call is not deterministic.
     seq = iter([{"user_id": "a"}, {"user_id": "b"}])
 
@@ -309,11 +324,21 @@ def _law_resolve_actor_deterministic():
 
     for label, results in (
         ("different Fault categories", [_fault("expired"), _fault("revoked")]),
+        ("different codes within one category", [_fault("expired", code="first"), _fault("expired", code="second")]),
+        ("different details within one category", [{**_fault("expired"), "detail": {"x": 1}}, {**_fault("expired"), "detail": {"x": 2}}]),
         ("Actor and Fault", [{"user_id": "a"}, _fault("revoked")]),
     ):
         pair = iter(results)
         if resolve_actor_deterministic(_provider(resolve_actor=lambda _: next(pair)), "tok:revoked") is not False:
             bad.append(f"{label} must be reported as non-deterministic")
+    shared = {**_fault("expired"), "detail": {"attempt": 0}}
+
+    def _reuse(_):
+        shared["detail"]["attempt"] += 1
+        return shared
+
+    if resolve_actor_deterministic(_provider(resolve_actor=_reuse), "tok:expired") is not False:
+        bad.append("reused mutable fault hid a changed detail")
     return bad
 
 

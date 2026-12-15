@@ -26,6 +26,23 @@ from honest_type import composed, maybe, predicate
 
 vocabulary = import_module("honest_type.vocabulary")
 
+# A fixed predicate just below the catch-all rejection arm. It accepts all other tokens.
+_DECLINED_AT_THRESHOLD = frozenset({
+    '\tqG', '\tqGX', '\tqGX/*kAR8{', '',
+    'EV', '9}f', 'ctJ0', 'GX/*k',
+    ',>hyO5', 'evL2?—p', 'IZ#ümCT.', '_+j Q7]du',
+    'gxN4(arHY@', 'K1!λoEV-=iz', "@élBS9}fwM3'", 'izP6[ctJ0:ñnD',
+    "M3'\tqGX/*kAR8{", ':ñnDU,>hyO5)bsI', 'kAR8{evL2?—pFW_+', 'O',
+    '?—', 'mCT', 'Q7]d', '(arHY',
+    'oEV-=i', 'S9}fwM3', '[ctJ0:ñn', 'qGX/*kAR8',
+    'U,>hyO5)bs', '{evL2?—pFW_', 'sIZ#ümCT.<gx', 'W_+j Q7]duK1!',
+    '<gxN4(arHY@élB', 'uK1!λoEV-=izP6[', "Y@élBS9}fwM3'\tqG", '=',
+    'wM', '0:ñ', '*kAR', 'yO5)b',
+    '2?—pFW', 'ümCT.<g', ' Q7]duK1', '4(arHY@él',
+    'λoEV-=izP6', "BS9}fwM3'\tq", '6[ctJ0:ñnDU,', '\tqGX/*kAR8{ev',
+    'DU,>hyO5)bsIZ#', '8{evL2?—pFW_+j ',
+})
+
 
 def _fault_fields(found, code, detail):
     return (found["is_err"], found["code"], found["category"], found["results"], found["detail"]) == (
@@ -83,4 +100,22 @@ def probe_vocabulary_helpers():
     overlapping = vocabulary._build_vocabulary({"c": {"first-value"}}, None)
     found = vocabulary._merge_checked(left, overlapping)
     assert _fault_fields(found, "vocabulary_overlap", {"type_a": "a", "type_b": "c", "shared": ["first-value"]}), found
+    empty = vocabulary.vocabulary({})
+    assert _fault_fields(empty, "empty_vocabulary", {}), empty
+    collision = vocabulary.merge(left, left_with_comp)
+    assert _fault_fields(collision, "vocabulary_name_collision", {"shared_names": ["a"]}), collision
+
+    sample = vocabulary._CATCH_ALL_SAMPLE
+    omitted = frozenset(sample[:50])
+    assert vocabulary._check_catch_all({"limit": predicate(lambda token: token not in omitted)}) == []
+    above = frozenset(sample[:49])
+    found, = vocabulary._check_catch_all({"above": predicate(lambda token: token not in above)})
+    assert _fault_fields(found, "catch_all_recognizer", {"type": "above", "accepted": 951, "sampled": 1000}), found
+
+    stable = vocabulary.vocabulary({"fixed": predicate(lambda token: token not in _DECLINED_AT_THRESHOLD)})
+    assert set(stable) == {"base_types", "composed_types"}, stable
+
+    same_requires = composed("same", {"mark": "m"}, "mark")
+    assert vocabulary._requires_subset(subset, same_requires)
+    assert vocabulary._requires_subset(same_requires, subset)
     return []
