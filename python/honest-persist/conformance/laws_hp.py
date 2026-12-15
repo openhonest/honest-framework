@@ -41,6 +41,7 @@ from probe_join_between_ab1c6a50bb51bc12e946 import probe_persist_no_join_detail
 from probe_refuse_a_read_da46ccb298df8dd6ec1a import probe_persist_named_read
 from probe_postgresql_alter_column import probe_postgresql_alter_column, probe_postgresql_migration
 from probe_view_registry import probe_turso_registry, run_view_registry_law
+from probe_sqlite_catalogue import run_sqlite_catalogue_law
 from probe_sqlite_migration import run_sqlite_migration_law
 import honest_persist as hp
 from fragments.probe_channel_push_bootstraps_schema import probe_channel_push_bootstraps_schema
@@ -3813,6 +3814,7 @@ _PROBES = [
     probe_postgresql_alter_column,
     _probe_postgresql_migration,
     run_sqlite_migration_law,
+    run_sqlite_catalogue_law,
     run_view_registry_law,
     _probe_turso_registry,
     _probe_dialect_edges,
