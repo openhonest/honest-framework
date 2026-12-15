@@ -68,3 +68,42 @@ def probe_postgresql_alter_column():
             if with_delta != without_delta or {"text": copy, "parameters": {}} not in with_delta:
                 failures.append(f"{engine} did not retain its reconstruction copy: {with_delta!r}")
     return failures
+
+
+async def probe_postgresql_migration(target):
+    """A serialized plan can arrive independently of the schema differ."""
+    import asyncpg
+    from honest_persist import apply, diff
+
+    live = {"ledger": {"columns": {"amount": {"type": "integer"}}}}
+    wanted = {"ledger": {"columns": {"net": {"type": "integer"}}}}
+    renamed = {"ledger": {"columns": {"net": {"type": "integer", "renamed_from": "amount"}}}}
+    async with asyncpg.create_pool(target, min_size=1, max_size=2) as pool:
+        await pool.execute("CREATE TABLE ledger (amount INTEGER)")
+        await pool.execute("INSERT INTO ledger VALUES (42)")
+        undecided = diff(live, wanted)
+        ambiguity, = undecided["ambiguities"]
+        assert (ambiguity["type"], ambiguity["from_column"], ambiguity["to_column"]) == (
+            "possible_rename", "amount", "net")
+        refused = await apply(undecided, wanted, pool, "postgresql")
+        assert is_fault(refused) and refused["code"] == "ambiguous_migration"
+        assert diff(live, wanted, {"ledger.amount": "drop"})["ambiguities"] == []
+
+        result = await apply(diff(live, renamed), renamed, pool, "postgresql")
+        assert result["operations_applied"] == 1
+        assert await pool.fetchval("SELECT net FROM ledger") == 42
+        unchanged = await apply(diff(wanted, wanted), wanted, pool, "postgresql")
+        assert unchanged["executed_sql"] == []
+
+        defaulted = {"ledger": {"columns": {"net": {"type": "integer", "default": 7}}}}
+        plan = diff(wanted, defaulted)
+        operation, = plan["operations"]
+        for delta in (None, {"from": [], "to": [7, 8]}):
+            invalid = {**operation, "changes": {**operation["changes"], "default": delta}}
+            result = await apply({**plan, "operations": [invalid]}, defaulted, pool, "postgresql")
+            assert is_fault(result) and result["code"] == "unsupported_column_alteration"
+        assert await pool.fetchval("INSERT INTO ledger DEFAULT VALUES RETURNING net") is None
+        result = await apply(plan, defaulted, pool, "postgresql")
+        assert result["operations_applied"] == 1
+        assert await pool.fetchval("INSERT INTO ledger DEFAULT VALUES RETURNING net") == 7
+    return []

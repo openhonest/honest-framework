@@ -39,8 +39,9 @@ from probe_answer_from_rows_88b0f522739d5ff18f40 import probe_persist_page_rows
 from probe_condition_from_narrowing_5726b299db1e519abdcb import probe_persist_all_operators
 from probe_join_between_ab1c6a50bb51bc12e946 import probe_persist_no_join_detail
 from probe_refuse_a_read_da46ccb298df8dd6ec1a import probe_persist_named_read
-from probe_postgresql_alter_column import probe_postgresql_alter_column
-from probe_view_registry import run_view_registry_law
+from probe_postgresql_alter_column import probe_postgresql_alter_column, probe_postgresql_migration
+from probe_view_registry import probe_turso_registry, run_view_registry_law
+from probe_sqlite_catalogue import run_sqlite_catalogue_law
 from probe_sqlite_migration import run_sqlite_migration_law
 import honest_persist as hp
 from fragments.probe_channel_push_bootstraps_schema import probe_channel_push_bootstraps_schema
@@ -3788,6 +3789,18 @@ def _probe_crew_driver_refusal():
     return probe_crew_run_write_driver_refusal(_note_skip)
 
 
+def _probe_turso_registry():
+    if not _TURSO_INSTALLED:
+        _note_skip("turso: pyturso is unavailable for the registry law")
+        return []
+    return asyncio.run(probe_turso_registry(":memory:"))
+
+
+def _probe_postgresql_migration():
+    return [failure for profile in _postgres_profile()
+            for failure in asyncio.run(probe_postgresql_migration(profile["target"]))]
+
+
 _PROBES = [
     probe_is_fault,
     probe_refused,
@@ -3799,8 +3812,11 @@ _PROBES = [
     _probe_schema_pure,
     _probe_schema_diff,
     probe_postgresql_alter_column,
+    _probe_postgresql_migration,
     run_sqlite_migration_law,
+    run_sqlite_catalogue_law,
     run_view_registry_law,
+    _probe_turso_registry,
     _probe_dialect_edges,
     _probe_spelling_dialects,
     _probe_query_compilation,
