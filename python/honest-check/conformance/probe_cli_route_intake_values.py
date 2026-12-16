@@ -5,11 +5,12 @@
 import contextlib
 import io
 import json
+from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from honest_check import crossing, run_check
+from honest_check import build_context, crossing, run_check
 from honest_parse import parse
 
 
@@ -55,7 +56,52 @@ def probe_cli_route_intake_values():
             ):
                 failures.append(f"{label}: status {status!r}, findings {messages!r}, expected {expected!r}")
         failures.extend(_provider_failures(route, template))
+    failures.extend(_get_intake_failures())
     return failures
+
+
+def probe_template_ancestor_progress():
+    template = build_context(b"<form><input name='name'/></form>", "page.html", {})
+    field = next(filter(lambda node: node.type == "element" and node.parent.type == "element", template["nodes"]))
+    actual = [node.type for node in islice(crossing._node_ancestors(field), 4)]
+    expected = ["element", "element", "document"]
+    match actual == expected:
+        case True:
+            return []
+        case False:
+            return [f"template ancestry: {actual!r}, expected {expected!r}"]
+
+
+def _get_intake_failures():
+    route = build_context(
+        b'def route_table():\n'
+        b'    return [{"method": "GET", "path": "/items/{id}", "chain": "items"},\n'
+        b'            {"method": "GET", "path": "/other/{id}", "chain": "other"}]\n',
+        "routes.py",
+        {},
+    )
+    markup = (
+        b'<form hx-get="/items/{{ id }}?sort=asc"><input name="name" disabled/></form>'
+        b'<form hx-get="/other/{{ id }}"><input name="page"/></form>'
+    )
+    expected = {
+        "items": {"fields": {"id", "sort", "name"}, "dynamic": False},
+        "other": {"fields": {"id", "page"}, "dynamic": False},
+    }
+    failures = []
+    ignored = {
+        "items": {"fields": {"id"}, "dynamic": False},
+        "other": {"fields": {"id"}, "dynamic": False},
+    }
+    for path, wanted in (("get.html", expected), ("get.htm", expected), ("get.txt", ignored)):
+        template = build_context(markup, "get.html", {})
+        template["path"] = path
+        actual = crossing._route_intake_vocabularies([route], [template])
+        match actual != wanted:
+            case True:
+                failures.append(f"{path}: intake vocabularies {actual!r}, expected {wanted!r}")
+    return failures
+
 
 def _provider_failures(route, template):
     script = b'const selected = {name: {selector: "#name"}};'
