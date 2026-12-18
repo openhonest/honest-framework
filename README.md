@@ -1,86 +1,178 @@
 # Honest Framework
 
-**Formal methods for Humans.** Engineered for AI to write, built for you to read.
+**Bounded-domain formal verification for ordinary host languages.**
 
-**Honest Framework isn't a framework you switch to. It's a discipline you switch on, inside the one you already use.**
+Honest Framework is a **language-independent architectural specification and live verification system** — not a linter, and not a static checker. It pairs structural contract enforcement (`.hd` declarations, `honest-check`, `honest-design`) with **live execution** (`honest-test`, conformance laws, 100% branch coverage, mutation adequacy, and apophatic fault-injection runs) and runtime boundary enforcement.
 
-Keep the framework you build on — Rails, Django, Spring. Move your business logic out of your models and into plain functions, drop the callbacks and signals that bite you at 3am, and let a checker keep you honest. Whole classes of bug stop happening, and your tests stop needing a database. Nothing new to learn — a few habits to unlearn.
+Keep the host language and web stack you already run — Python, JavaScript, Django, FastAPI, Rails, Node. Move business logic out of stateful models and unconstrained control flow into finite, one-way pipelines and closed decision tables, bind them 1-to-1 to human-readable `.hd` contracts, and let the verifier execute every declared path on closed domains.
 
-Language-agnostic framework specification for code that is correct by construction. The structural-correctness side of the Open Honest Foundation's three-standard portfolio.
+Governed as an open standard by the [Open Honest Foundation](https://openhonest.org) alongside [Slop Audit](https://github.com/openhonest/slop-audit) and MÉTRON. Authored by **Adam Zachary Wasserman** ([ORCID](https://orcid.org/0009-0002-8865-6583), [OSF](https://osf.io/user/8t64r)).
 
-**About.** The Honest Framework is an architectural standard for software that is correct by construction: no Big State, pure-function dispatch tables in place of classes, no hidden state, and named categories of defect eliminated by design. It is one of the three open standards governed by the Open Honest Foundation, alongside the Slop Audit and MÉTRON. It is not a tool for explainable or interpretable AI. By **Adam Zachary Wasserman** ([ORCID](https://orcid.org/0009-0002-8865-6583), [OSF](https://osf.io/user/8t64r)), founder of the [Open Honest Foundation](https://openhonest.org).
+---
 
-## The honesty gate
+## The core mechanism: why this is not a linter
 
-> **Any code that passes `honest-check` is, by definition, structurally Honest Code.**
+Ordinary imperative code suffers from combinatorial path explosion and hidden state. Because the reachable state space is unbounded, static linters can only check syntax, type checkers erase at runtime, and test suites (even property-based ones) can only sample.
 
-The checker is the operational definition of Honest Code. Code that passes cannot represent the bug categories the framework eliminates: hidden state via classes, if/elif/else value-dispatch, I/O off the boundary, catching exceptions in business logic, indiscriminate mutable state, recognizer reuse, and the rest. There is no "mostly honest." Code passes the gate, or it is rejected as dishonest.
+Honest Framework solves that by coupling **subtractive architecture** with **live exhaustive execution**:
 
-This is enforced at commit time: a pre-commit hook runs `honest-check` over every module, so **no dishonest code can land**. Enable it once per clone:
+1. **Subtract path explosion.** Pure modules forbid classes with hidden state, `if`/`elif`/`else` value-dispatch, `match`, loops over control choices, off-boundary I/O, and swallowed exceptions. Control flow is expressed as **finite, one-way pipelines** and **closed decision tables**. Every decision table ends with an explicit `no_match` clause that returns a verbose `Fault` (naming what was expected, what was received, and where it missed) — never a silent fallback.
+2. **Bind code 1-to-1 to a `.hd` contract (`honest-check`, `honest-design`).** Every module declares its closed vocabularies, record types, roles (`boundary_in`, `reader`, `orchestrator`, `fn`, `boundary_out`), side effects, faults, and call graph in a `.hd` file. `honest-check` verifies the source AST against those 58 rules and rejects drift or unmodeled paths before any code lands.
+3. **Execute every declared path live (`honest-test` + mutation adequacy).** Because every pure function is proven side-effect-free and every control vocabulary is closed and finite, live execution traverses **every declared path exhaustively** on closed domains ($\vdash_{\text{exhaust}}$). Open-ended numeric or string domains are never disguised as proved: they receive deterministic boundary, adversarial, unicode-confusable, and mutation probes and are reported honestly as `BOUNDED_PROBED`.
+4. **Enforce the live edge at runtime.** Boundary recognizers hold live production inputs to the same declared domain contracts, and `honest-observe` ties runtime events directly back to the verified functions.
+
+---
+
+## What it looks like in practice
+
+Below is a real module from this repository: [`python/honest-parse/`](python/honest-parse/), the framework's single tree-sitter parsing boundary.
+
+### 1. The `.hd` contract (`python/honest-parse/honest-parse.hd`)
+
+```hd
+module honest-parse
+  layer foundation
+  inputs  = { "process:tree-sitter" : "the in-process parser library" }
+  outputs = { }
+
+  set grammars = { "python", "javascript", "ruby", "php", "go", "elixir",
+                   "html", "jinja", "css", "hd" }
+  vocabulary Language = { grammars }
+
+  boundary_in  fn parse_source : (source: bytes, path: str) -> Tree | Fault
+  reader       fn parse        : (source: bytes, language: Language) -> Tree | Fault
+                                 side_effect reads "process:tree-sitter"
+  orchestrator fn place_source : (source: bytes, path: str) -> Tree | Fault
+                                 invokes language_of, parse, first_error_node, line_col
+  fn           language_of     : (path: str) -> Language | Fault
+
+  chain place = parse_source -> place_source
+```
+
+### 2. The pure closed table — zero `if`, zero silent fallbacks (`python/honest-parse/src/honest_parse/__init__.py`)
+
+```python
+_LANGUAGE_BY_SUFFIX = types.MappingProxyType({
+    ".py": "python", ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript",
+    ".rb": "ruby", ".php": "php", ".go": "go", ".ex": "elixir", ".exs": "elixir",
+    ".html": "html", ".htm": "html", ".jinja": "jinja", ".j2": "jinja",
+    ".css": "css", ".hd": "hd",
+})
+
+def language_of(path: str):
+    match = next(filter(lambda item: path.endswith(item[0]), _LANGUAGE_BY_SUFFIX.items()), None)
+    return _pick(
+        match is None,
+        lambda: {
+            "err": {
+                "code": "unplaceable_extension",
+                "message": f"no grammar is declared for the extension of {path!r}; the table carries "
+                           f"{', '.join(sorted(_LANGUAGE_BY_SUFFIX))}",
+                "category": "client",
+                "detail": {"path": path},
+            }
+        },
+        lambda: {"ok": match[1]},
+    )
+```
+
+### 3. Live verification (structural gate + conformance laws + generative runner + mutation adequacy)
+
+```text
+$ uv run --all-packages honest-check honest-parse/src/honest_parse/__init__.py
+honest-check: adoption level Declared — 58 of 58 rules enforced.
+Found 0 errors, 0 warnings.
+
+$ uv run --all-packages python honest-parse/conformance/run_conformance.py
+conformance: 33 passed, 0 failed, 33 total
+parse laws: 11 passed, 0 failed, 11 total
+
+$ uv run --all-packages python honest-test/conformance/run_conformance.py
+...
+honest-test conformance: 62 passed, 0 failed, 62 total
+```
+
+Every module is gated by structural checks (`honest-check`), live behavioral conformance and law execution (`honest-test` / `run_conformance.py`), 100% line+branch coverage, and source mutation adequacy (`mutate.py` — surviving mutants fail the gate unless formally declared equivalent in `mutants_setaside.json`).
+
+---
+
+## How this compares to standard tools and theorem provers
+
+A common question is: *"Why not just combine Ruff, mypy, and Hypothesis?"* Because none of those tools closes the control domain, proves purity across the call graph, binds an architectural model to the AST, or eliminates imperative path explosion — so even together they remain **static checks plus random sampling**.
+
+| Capability | Ruff + mypy + Hypothesis | Lean / Rocq / TLA+ | Honest Framework |
+|---|---|---|---|
+| **Role** | AST linter + erased type checker + random PBT | Proof assistant / model checker (separate language) | Coupled structural contract + **live exhaustive verifier** in host languages |
+| **Control-flow & state model** | Open imperative Python; hidden state & `if/match` allowed | Formal math / state specs | Subtractive subset: finite one-way pipelines, closed decision tables, zero silent fallbacks |
+| **Purity & I/O containment** | Not enforced | Enforced in formal model; erased at FFI boundary | Enforced structurally by role (`boundary_in`, `reader`, `orchestrator`, `fn`, `boundary_out`) + monitored live |
+| **Closed-domain proof** | Random sampling only (Hypothesis) | Symbolic proof / explicit-state model checking | **Exhaustive live path execution** ($\vdash_{\text{exhaust}}$) over every declared path |
+| **Open-domain honesty** | Silent partial coverage | Manual inductive proof required | Explicitly reported as `BOUNDED_PROBED` with deterministic boundary & adversarial probes |
+| **Oracle tautology check** | None built-in | Tautological specs prove trivially | **Mutation adequacy** (`mutate.py`): surviving mutants fail the gate |
+| **Runtime boundary check** | Types erased at runtime | Proofs erased after extraction/compilation | Runtime boundary recognizers + `honest-observe` event lineage |
+| **Host ecosystem** | Native Python | Requires proof-assistant authoring / extraction | Native Python & JS (Ruby planned); drop into Django, FastAPI, Rails, Node |
+
+---
+
+## The formal basis — and its honest bounds
+
+Under the Curry-Howard view, a `.hd` declaration is a rich behavioral type (stating roles, closed domains, effects, faults, boundaries, and call graph), the module implementation is its inhabitant, and `honest-check` + `honest-test` discharge the structural and behavioral obligations together.
+
+Why exhaustive execution on a closed domain is a **deductive proof** rather than empirical sampling: once structural verification proves a function $f$ is pure ($\text{Pure}(f)$, no hidden state, no I/O, no input mutation) and its input vocabulary $D$ is closed and finite, running $f(x)$ on every $x \in D$ against an independent, mutation-tested oracle $P$ is **finite case elimination** — the exact same inference rule Lean's `decide` tactic uses over a `Fintype`:
+
+$$\frac{\text{Pure}(f) \qquad \forall x \in D,\; f(x) \Downarrow v_x \;\wedge\; P(x, v_x) = \text{true}}{\vdash \forall x \in D,\; f(x) \Downarrow \;\wedge\; P(x, f(x))}$$
+
+This also subsumes both **model-based testing (MBT)** and **property-based testing (PBT)**:
+- **Drift-free exhaustive MBT:** `.hd` is the behavioral model, checked 1-to-1 against the source AST so it cannot drift, with exhaustive path traversal replacing sampled traversal on closed domains.
+- **Upgraded PBT:** Declared vocabularies replace random hand-written generators with complete case elimination on closed domains and deterministic boundary, adversarial, purity, and mutation probes on open domains.
+
+**Stated bounds (what this does *not* claim):**
+- **Infinite inductive domains:** Honest Framework does not prove universal theorems over unbounded $\mathbb{N}$, arbitrary inductive trees, cryptographic fields, or compiler preservation. Use Lean, Rocq, or TLA+ for those.
+- **Open domains:** Functions taking unbounded strings or numerics are labeled `BOUNDED_PROBED`, never `PROVED`.
+- **Trusted Computing Base (TCB):** Unlike Lean's small kernel, Honest Framework verifies relative to the host runtime (CPython/Node), `honest-parse`, and `honest-check` — the same runtime your application already trusts in production.
+
+---
+
+## Commit-time enforcement (the honesty gate)
+
+Enable the local structural + behavioral pre-commit gates once per clone:
 
 ```sh
 ./bootstrap.sh
 ```
 
-It points git at the in-repo hooks, verifies `uv`, and syncs the workspace. Idempotent.
+`bootstrap.sh` (idempotent) wires git to `.githooks/`, verifies `uv`, and syncs the workspace. On staged changes, the gate runs parser verification, `honest-check` (58 structural rules), conformance suites, 100% coverage, feature traceability, Slop Audit L1 checks, and file-scoped mutation adequacy.
 
-**The scope, stated honestly.** The gate enforces the *structural* half of Honest Code: what is decidable from source. Behavioural honesty (purity, idempotency, correctness over every bounded input) is verified by `honest-test`'s auto-generated suite. Full honesty is `honest-check` **and** `honest-test` together.
+Applications consuming the published packages do not need to run the framework's own conformance gates unless they opt into declaration-level checking.
 
-## Is this really a formal method? Yes. A complete one, not a lightweight one.
+---
 
-A formal method is a specification language with defined semantics, plus a mechanical procedure that checks a system against it. Honest Framework has both. The `.hd` declaration is the specification. It is a type, and under the Curry-Howard correspondence a type is a proposition. It is a far richer type than a conventional signature: it states a function's role, its effects, its faults, its boundaries, and its call graph. The function of that type is its proof. `honest-check` is the proof-checker. It discharges the structural obligations statically, at commit time, the way a type checker discharges a type, and the boundary recognizers discharge them again at runtime, holding live input to the same declared domain. Behaviour is proved by exhaustion over the closed, finite input space the boundaries define. That is a proof, not a sample. An explicit-state model checker proves a property the same way, by exploring every reachable state.
+## Repository structure
 
-This places it in the model-checking family of formal methods, alongside TLA+, Alloy, and SPIN. It is not in the interactive-theorem-proving family of Lean, Coq, and Agda. Both are formal methods. The difference is what you have to write. A proof assistant makes you write the proof yourself, in mathematics. Honest Framework requires only a human-readable specification with no mathematics in it, and generates the proof and the validation from it.
+- [`specs/`](specs/) — Language-agnostic normative specifications (start with [`specs/READING-ORDER.md`](specs/READING-ORDER.md)):
+  - [`specs/01-framework/`](specs/01-framework/) — core framework specification, event modules, and conformance suite
+  - [`specs/02-code-quality/`](specs/02-code-quality/) — `honest-parse`, `honest-type`, `honest-design`, `honest-check`, `honest-test`, `honest-persist`, `honest-errors`, `honest-observe`, `honest-state`, `honest-estimate`, `honest-gherkin`
+  - [`specs/03-application-production/`](specs/03-application-production/) — `honest-alerts`, `honest-boot`, `honest-format`, `honest-page`
+- [`python/`](python/) — Python reference implementation (`uv` workspace, 18 packages: `honest-parse`, `honest-type`, `honest-design`, `honest-check`, `honest-check_cli`, `honest-test`, `honest-persist`, `honest-errors`, `honest-observe`, `honest-alerts`, `honest-auth`, `honest-estimate`, `honest-features`, `honest-gherkin`, `honest-page`, `honest-rca`, `honest-state`, `honest-utilities`, plus `mutate.py` and coverage/traceability gates)
+- [`javascript/`](javascript/) — JavaScript reference implementation (`honest-boot`, `honest-components`, `honest-dom`, `honest-format`, `honest-state`, plus `gate.sh`, `feature-gate.sh`, and `js_mutate.py`)
+- [`ruby/`](ruby/) — Ruby Phase 2 bootstrapping on-ramp
+- [`principles/`](principles/) — Foundational philosophy (`poka-yoke.md`, `honest-code-principles.md`)
+- [`methodology/`](methodology/) — Contract testing, declaration review cycle, and apophatic root-cause analysis
+- [`articles/`](articles/) — Canonical explanatory essays (`honest-advantages`, `honest-testing`, `honest-type-magic`, `finite-testability-explained`)
+- [`INSTRUMENT_CONE_SYNTHESIS.md`](INSTRUMENT_CONE_SYNTHESIS.md) — Epistemic anchor linking the framework to measurement visibility
+- [`integration-test-challenge.md`](integration-test-challenge.md) — Public unbreakable-todo-app verification challenge
 
-It is not lightweight. Lightweight formal methods apply formal techniques to selected, critical fragments. Honest Framework specifies the whole module and verifies the whole module. It needs no proof-assistant mathematics because of the proof technique, exhaustion over a closed boundary, not because it verifies less.
+---
 
-It also verifies where a proof assistant cannot. At commit time it does everything a compiler's type checker does, and more, because it also runs the code, which is a behavioural proof a static checker never executes. At runtime the boundary recognizers enforce the specified domain on live input, and the event log ties what happened back to the function that was proved. A proof assistant verifies once, at compile time, and then erases. This verifies the interior at commit and the live edge at runtime.
+## Companion standards under the Open Honest Foundation
 
-This also subsumes model-based testing (MBT) and property-based testing (PBT). Classic MBT generates tests from an external behavioral model that drifts out of sync with code and suffers path explosion on imperative branches; here, `.hd` is the model, `honest-check` binds it 1-to-1 to the source AST so it cannot drift, and finite one-way pipelines with closed decision tables make model-based execution exhaustive rather than sampled. Classic PBT (QuickCheck, Hypothesis, fast-check) samples random inputs using hand-written generators; here, `honest-test` derives inputs directly from declared vocabularies, upgrading random sampling to complete case elimination on closed domains while running deterministic boundary, adversarial, purity, and mutation checks on open domains.
+- **[Slop Audit](https://github.com/openhonest/slop-audit)** — measurement instrument for software verifiability and code quality (try Layer 1 live at [try.slopaudit.org](https://try.slopaudit.org))
 
-The honest bound: this is a proof wherever the boundary is genuinely closed and its vocabulary partitions the input into sound equivalence classes. Where a boundary stays open to unbounded input, that function is bounded-probed rather than proved, and the framework tells you which is which.
+**Slop Audit is the same discipline pointed the other way.** Honest Framework governs how code is constructed so that every declared path on closed domains can be verified exhaustively. Slop Audit measures whether an existing codebase *can* be exhaustively verified — combining structural indicators (such as L1.18 mutable-state ratio, L1.19 finite decision space, and L1.20 order-independent tests) with live test and mutation runs. Code written to Honest Framework scores cleanly on Slop Audit because the audit measures the exact failure modes the framework removes.
 
-## Using and maintaining the framework
+---
 
-Framework maintainers author the declarations for framework modules and run the structural, behavioral, and provenance gates in this repository. An application can use the published packages without writing `.hd` files or running the framework's own conformance suite. Application teams can adopt the checks appropriate to their project. Declaration-based checks apply when their project supplies declarations under the selected policy.
+## Documentation site & license
 
-## What's here
-
-- `specs/READING-ORDER.md` — start here. Four reading tracks by what you came for, a one-line key per document, and which passages are superseded.
-- `specs/` — Honest Framework specifications, tiered:
-  - `specs/01-framework/` — core framework spec + conformance suite   - `specs/02-code-quality/` — code-quality dimension, including `honest-code-principles.md`, the Honest Code practices   - `specs/03-application-production/` — application-production dimension
-- `articles/` — three canonical articles (honest-advantages, honest-testing, honest-type-magic)
-- `principles/` — foundational philosophy
-  - `poka-yoke.md` — velocity-multiplier manifesto: which categories of bug each design decision eliminates structurally
-- `methodology/` — verification approach
-  - `contract-testing.md` — user-journey-to-function contract mapping methodology
-- `python/` — Python reference implementation (in active development)
-- `javascript/`, `ruby/` — placeholders for additional language implementations
-- `integration-test-challenge.md` — public unbreakable-todo-app challenge (a marketing activity for the framework whose results feed back into research)
-- `INSTRUMENT_CONE_SYNTHESIS.md` — epistemic anchor: the instrument defines what is visible. A reminder that current code-quality metrics can't find what they aren't looking for; the framework's value is partly about expanding the cone of what's visible.
-- `bootstrap.sh` — one-time setup after clone (idempotent): enables the git hooks, verifies uv, syncs the workspace. Turns on the honesty gate (see above).
-- `.githooks/` — the tracked source of `pre-commit` (the **honesty gate**: on the modules with staged changes it runs `honest-check` (structural) **and** their conformance suite (behavioral), blocking either failure) and `commit-msg` (enforces commit-message prefixes for research instrumentation). Git runs whatever `core.hooksPath` points at, which is not always this directory: tools that manage hooks (beads, for one) repoint it, here at `.beads/hooks`. The hook there **sources** `.githooks/pre-commit` rather than copying it, so this file stays the single source of truth and an edit to it takes effect with nothing to re-sync; beads' own section rides on top between its markers. A copy, by contrast, silently drifts — editing `.githooks/pre-commit` would change nothing that runs. `./bootstrap.sh` reads the configured path, checks the hook git will actually execute really invokes the gate (by carrying its body or by sourcing it), fails if it does not, and warns if it is a drifted copy — run it after any change to the hook.
-- `python/check-affected.sh` / `python/check-all.sh` — structural gate: `honest-check` over the changed modules (pre-commit) / every module (CI).
-- `python/test-affected.sh` / `python/test-all.sh` — behavioral gate: the conformance suite over the changed modules (pre-commit) / every module (CI).
-- `python/honest-check/conformance/suite.json` — honest-check's conformance suite (section 9.2): each case is source-as-data plus the diagnostics it must produce. `run_conformance.py` runs it. The test-of-record, with no hand-coded per-rule tests.
-
-The architectural-diagram renderer (honest-design) is out of scope for this repo; rendered output for FOSS modules is published at `~/dev/open-honest/honestframework-website/explorer/`. The `ui-audit` reference tool lives at `~/dev/open-honest/slop-audit/tools/ui-audit/` since it instruments one aspect of Slop Audit dimension 4.18.
-
-## Companion standards under the Foundation
-
-- [Slop Audit](https://github.com/openhonest/slop-audit) — measurement instrument for software quality
-
-**The Slop Audit is the same idea pointed the other way.** This framework governs how code is written. The audit measures whether code can be exhaustively verified, which is a property of construction: it is fixed at the moment of writing, and no amount of later review repairs it. Can this be verified and has this been verified are different questions, and the audit answers the first. It reads that off the commit history, so the same panel also measures the development practice that produced the code, not only the artifact it produced. The link is mechanical, not thematic. Three of the audit's twenty Layer 1 indicators measure finite testability. The tightest is L1.18, the mutable-state ratio: the share of functions whose behavior depends on state outside their parameter list. That is the direct measure of what the no-Big-State and no-hidden-state rules forbid here. L1.19 measures the decision space those rules keep finite. L1.20 measures whether a test suite is order-independent, which pure functions are by construction. A codebase built to this framework scores well on the audit because the audit measures what the framework eliminates.
-
-A draft survey of 200 repositories put the median mutable-state ratio at 61.1% for Python, 53.0% for Java, 40.0% for C# and 14.8% for TypeScript. Those four figures are not a published result. They came from the analyzer's strict mode, the amendment that changed what the ratio counts has not been rerun over that corpus, and the pre-registered 300-repository study is not finished. The spread is the case for the discipline. The default sits a long way from it, and the distance differs by language. Layer 1 ships as a tool covering nine languages. You can run it against a public repository at [try.slopaudit.org](https://try.slopaudit.org) without installing anything. Read this framework first if you are writing a codebase and want to avoid needing the audit; read the audit first if you inherited one and need to know what you have.
-
-## Documentation site
-
-The persona-aware reading guide lives at [honestframework.software](https://honestframework.software) (source: [openhonest/honestframework-website](https://github.com/openhonest/honestframework-website)).
-
-## License
-
-- Code: Apache-2.0
-- Documentation content: CC-BY-NC-4.0
-
-Foundation-governed. Will be flipped public when the framework reaches v1 reference implementation.
+- Documentation & architecture explorer: [honestframework.software](https://honestframework.software) (source: [openhonest/honestframework-website](https://github.com/openhonest/honestframework-website))
+- Code license: **Apache-2.0** ([`LICENSE`](LICENSE))
+- Documentation license: **CC-BY-NC-4.0** ([`LICENSE-DOCS`](LICENSE-DOCS))
