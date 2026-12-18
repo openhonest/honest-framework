@@ -12,7 +12,7 @@ A programming language consists of an abstract specification:
 2. **Static semantics** — well-formedness rules for types, scopes, declarations, and bindings.
 3. **Dynamic semantics** — what legal programs do when executed.
 
-What engineers install and run — CPython, PyPy, V8, GCC, Clang, HotSpot, `rustc` — are **implementations** of those specifications, not the languages themselves.
+What programmers install and run — CPython, PyPy, V8, GCC, Clang, HotSpot, `rustc` — are **implementations** of those specifications, not the languages themselves.
 
 Real-world languages sit on a spectrum of how cleanly the specification is separated from its implementations:
 
@@ -56,9 +56,9 @@ The Honest Framework extends this subtractive tradition in a specific direction:
 
 ## 4. Why we deliver it as a framework specification
 
-Even though the Honest Framework functions formally as a host-embedded sublanguage, positioning and shipping it as a **framework specification** is a deliberate engineering choice:
+Even though the Honest Framework functions formally as a host-embedded sublanguage, positioning and shipping it as a **framework specification** is a deliberate design choice:
 
-- **Zero toolchain cliff.** Practitioners keep their host language, runtime, package ecosystem, debugger, and web framework (Django, FastAPI, Rails, Node). Nothing new must be compiled or hosted; teams switch on a discipline inside what they already run.
+- **Zero toolchain cliff.** Programmers keep their host language, runtime, package ecosystem, debugger, and web framework (Django, FastAPI, Rails, Node). Nothing new must be compiled or hosted; teams switch on a discipline inside what they already run.
 - **LLM fluency.** Modern coding models have orders of magnitude more training data in Python and JavaScript than in any bespoke formal language. Embedding the formal subset inside mainstream host languages lets AI generate idiomatic host code that the framework then constrains structurally and verifies by live execution.
 - **Cross-language portability.** Because the specification is host-independent and verified by a portable conformance suite and bootstrapped build order, each host implementation enforces the same semantics across runtimes without fragmenting the standard.
 
