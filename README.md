@@ -151,7 +151,7 @@ What runs across the workspace:
 - **Python workspace (`python/`, 21 packages, ~19,000+ LOC across 122+ source files):** `honest-parse` (shared tree-sitter boundary across 10 grammars, including custom `.hd` and Jinja grammars), `honest-type`, `honest-design`, `honest-check`, `honest-check_cli`, `honest-test`, `honest-dispatch`, `honest-mutation`, `honest-persist`, `honest-errors`, `honest-observe`, `honest-alerts`, `honest-auth`, `honest-estimate`, `honest-features`, `honest-gherkin`, `honest-page`, `honest-rca`, `honest-render`, `honest-state`, `honest-utilities`, plus `mutate.py` and coverage/traceability gates.
 - **Portable conformance suites:** 16 `suite.json` files containing 472 language-independent contract test cases.
 - **JavaScript workspace (`javascript/`, 4 packages):** `honest-boot`, `honest-components`, `honest-dom`, `honest-format`, plus `gate.sh`, `feature-gate.sh`, and `js_mutate.py`.
-- **Specifications (`specs/`):** Language-agnostic normative specs (start with [`specs/READING-ORDER.md`](specs/READING-ORDER.md)) and a Ruby Phase 2 bootstrapping on-ramp (`ruby/`).
+- **Specifications (`specs/`):** Language-agnostic normative specs (start with [`specs/READING-ORDER.md`](specs/READING-ORDER.md); see [`specs/01-framework/honest-formal-method.md`](specs/01-framework/honest-formal-method.md) for the formal $(V, A, R)$ specification and `FormalAttestation` bounds) and a Ruby Phase 2 bootstrapping on-ramp (`ruby/`).
 - **Local git hooks (`./bootstrap.sh`):** Optional idempotent setup wiring `.githooks/` for contributors. Applications using the published packages do not need to install the repo's internal hooks.
 
 ---
