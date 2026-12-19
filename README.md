@@ -101,14 +101,19 @@ That is the strongest practical alternative in Python, and for teams that want o
 | **Open vs. closed honesty** | Easy to assume 100% line coverage means every domain case was covered | Closed finite vocabularies are executed exhaustively; open-ended strings/numbers are explicitly labeled `BOUNDED_PROBED` |
 | **Coupled mutation & conformance gate** | Separate tools with separate configs; mutation testing rarely wired into the contract gate | Single pre-commit/CI gate combining `honest-check` + portable `suite.json` oracles + 100% branch coverage + `mutate.py` |
 
-And compared to **Lean / Rocq / TLA+**: those tools prove universal theorems over infinite inductive domains, cryptographic algorithms, verified kernels, and distributed concurrency/liveness — things Honest Framework does **not** attempt. Honest Framework trades infinite-domain induction for zero proof-assistant math inside ordinary Python and JavaScript codebases.
+### Where it sits in formal methods
+
+A formal method consists of three parts (Wing 1990; Clarke & Wing 1996): a specification language with defined semantics (`.hd`), an implementation, and a mechanical checker that establishes conformance between them. Formal verification has two classical branches: **symbolic/inductive theorem proving** (Lean, Rocq) over infinite domains, and **explicit-state verification** (SPIN, TLC for TLA+, Murphi), which proves finite state spaces by exhaustively exploring every reachable state.
+
+Honest Framework belongs to the explicit-state branch, applied directly to executable pure host code so the model and implementation cannot drift. `honest-check` acts as a subset soundness/effect checker (analogous to SPARK's subset examiner, not a style linter), and `honest-test` + `mutate.py` discharge closed-domain obligations by live exhaustion and mutation adequacy. For unbounded inductive math, cryptographic algorithms, verified kernels, or distributed concurrency/liveness, use Lean, Rocq, or TLA+.
 
 ---
 
-## Trade-offs and current status (read before adopting)
+## Trade-offs, lock-in, and current status (read before adopting)
 
-- **High ergonomic strictness:** Banning `if`/`match`/loops/classes inside pure modules fights idiomatic OO Python on purpose. It pays off most on pure business-logic cores, workflow state machines, compliance/financial decision tables, and constraining LLM-generated code — not on ad-hoc scripts.
-- **Explicit scope limits:** Does not prove properties over unbounded integers/strings, arbitrary recursive trees, or concurrent/distributed interleavings. Does not replace Hypothesis's random shrinking on complex recursive inputs. Verification is relative to the host runtime (CPython/Node), `honest-parse`, and `honest-check` (not a tiny proof kernel).
+- **Ergonomics (AI-written, human-audited) & self-hosted proof of scale:** Banning `if`/`match`/loops/classes inside pure modules fights idiomatic OO Python on purpose. That trade-off shifts when AI coding agents generate the closed dispatch tables and `.hd` contracts deterministically while humans audit flat tables and explicit `Fault` clauses. Nor is it limited to toy rule engines: the entire ~19,000-LOC Python workspace itself (`honest-parse`, `honest-type`, `honest-check`, `honest-test`, `honest-persist`, `honest-observe`, `honest-errors`, `honest-alerts`, and sibling packages) is written in Honest Code and passes its own 58-rule gate.
+- **Zero runtime lock-in:** Honest Code is plain stock Python and JavaScript — pure functions, `frozenset`, `MappingProxyType`, and dicts, with no custom compiler, no proprietary runtime, and no framework base classes. If this repository disappeared tomorrow, every module you wrote keeps running unmodified on stock CPython or Node, and disabling the gate requires zero code changes.
+- **Explicit scope limits:** Does not prove properties over unbounded integers/strings, arbitrary recursive trees, or concurrent/distributed interleavings. Does not replace Hypothesis's random shrinking on complex recursive inputs. Verification is relative to the host runtime (CPython/Node), `honest-parse`, and `honest-check` (not a minimal proof kernel).
 - **Early-stage, single-maintainer project:** Built and maintained under the [Open Honest Foundation](https://openhonest.org) by Adam Zachary Wasserman ([ORCID](https://orcid.org/0009-0002-8865-6583)). Today the repo ships active reference implementations in **Python** (18 packages on this branch, 16 portable `suite.json` suites, 470+ contract cases) and **JavaScript** (5 packages + gates + `js_mutate.py`), with **Ruby** as a planned Phase 2 on-ramp. Production adoption outside the author's own systems is still early.
 
 ---
