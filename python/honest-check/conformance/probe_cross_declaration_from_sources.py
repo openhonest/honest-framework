@@ -27,7 +27,7 @@ def probe_cross_declaration_from_sources() -> list[str]:
     sources = [
         {"path": "pkg/first.py", "text": b"pass\n"},
         {
-            "path": "pkg/worker",
+            "path": "pkg/worker.py",
             "text": b"# caf\xc3\xa9\ndef combine(left, right): return left + right\nbroken =\n",
         },
     ]
@@ -47,7 +47,7 @@ def probe_cross_declaration_from_sources() -> list[str]:
     arity = {
         "rule_id": "HC-REF005",
         "severity": "error",
-        "source_location": "pkg/worker:2:1",
+        "source_location": "pkg/worker.py:2:1",
         "message": "'combine' is declared with 1 parameters and defined with 2",
         "context": "def combine(left, right): return left + right",
         "fixable": False,
@@ -90,7 +90,40 @@ def probe_cross_declaration_from_sources() -> list[str]:
             [f"{label}: expected {expected!r}, got {observed!r}"],
             [observed_counts != expected_counts],
         ))
-    return failures + _probe_initializer_preparation(empty_declaration)
+    return (
+        failures
+        + _probe_fail_closed_grammar(declaration)
+        + _probe_initializer_preparation(empty_declaration)
+    )
+
+
+def _probe_fail_closed_grammar(declaration):
+    """An unrecognized ordinary source fails closed, returning grammar_for_path's ParseFailure by identity."""
+    failures = []
+    extensionless = [{"path": "pkg/worker", "text": b"pass\n"}]
+    recognized = [{"path": "pkg/worker.py", "text": b"pass\n"}]
+
+    # Concrete refusal: the real route surfaces the unplaceable_extension ParseFailure, not a finding list.
+    refusal = crossing.cross_declaration_from_sources(extensionless, declaration, b"", ["HC-REF005"])
+    match refusal:
+        case {"err": {"is_err": True, "code": "unplaceable_extension",
+                      "category": "client", "detail": {"path": "pkg/worker"}}}:
+            pass
+        case _:
+            failures.append(f"extensionless source: expected an unplaceable_extension ParseFailure, got {refusal!r}")
+
+    # Neighbor control: a recognized .py path is not rejected; the route produces a finding list.
+    accepted = crossing.cross_declaration_from_sources(recognized, declaration, b"", ["HC-REF005"])
+    if not isinstance(accepted, list):
+        failures.append(f"recognized .py source should not fail closed, got {accepted!r}")
+
+    # Identity: the route returns grammar_for_path's own ParseFailure object unchanged.
+    sentinel = crossing.grammar_for_path("pkg/worker")
+    with patch.object(crossing, "grammar_for_path", return_value=sentinel):
+        routed = crossing.cross_declaration_from_sources(extensionless, declaration, b"", ["HC-REF005"])
+    if routed is not sentinel:
+        failures.append(f"fail-closed ParseFailure not returned by identity: {routed!r}")
+    return failures
 
 
 def _probe_initializer_preparation(declaration):

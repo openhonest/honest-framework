@@ -23,7 +23,7 @@ from .thin_doors import thin_door_findings
 _CROSSING_RULES = {"HC-R002", "HC-R003", "HC-R004", "HC-R005", "HC-REF005"}
 _ROLE_DECORATORS = {"link", "recognizer", "boundary", "helper", "orchestrator"}
 _CALL_TYPES = {"call", "call_expression"}
-_CODE_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".rb", ".go")
+_CODE_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".rb", ".go")
 
 # The three-valued reading of a function's absence behaviour (§HC-R004).
 _RETURNS_NOTHING = "RETURNS_NOTHING"
@@ -321,7 +321,12 @@ def cross_declaration_from_sources(sources, declaration, export_source, rule_ids
     invalid_list_location = None
     for source in sources:
         path, raw = source["path"], source["text"]
-        parsed = read_parsed_tree(raw, grammar_for_path(path))
+        source_grammar = grammar_for_path(path)
+        match source_grammar:
+            case {"err": _}:
+                parsed = source_grammar
+            case _:
+                parsed = read_parsed_tree(raw, source_grammar)
         progress = advance_parse(parsed, raw, path, rule_config)
         match progress["ready"]:
             case []:
@@ -944,7 +949,12 @@ def check_roles_from_sources(sources, declaration):
     eligible = iter(sources)
     for source in eligible:
         path, raw = source["path"], source["text"]
-        parsed = read_parsed_tree(raw, grammar_for_path(path))
+        source_grammar = grammar_for_path(path)
+        match source_grammar:
+            case {"err": _}:
+                parsed = source_grammar
+            case _:
+                parsed = read_parsed_tree(raw, source_grammar)
         progress = advance_parse(parsed, raw, path, rule_config)
         match progress["ready"]:
             case []:

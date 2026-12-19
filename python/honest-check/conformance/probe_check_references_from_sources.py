@@ -14,7 +14,7 @@ def probe_check_references_from_sources() -> list[str]:
 
     sources = [
         {
-            "path": "routes.ts",
+            "path": "routes.py",
             "text": b'def route_table():\n'
             b'    return [{"method": "GET", "path": "/items/{id}"}]\nbroken =\n',
         },
@@ -24,8 +24,11 @@ def probe_check_references_from_sources() -> list[str]:
             b'<button hx-post="/items/{{item.id}}" hf-format="bogus">Save</button>\n',
         },
         {"path": "assets/card.css", "text": b".card { color: black; }\n"},
+        # negative control: a .ts route table is present but NOT admitted under
+        # fail-closed grammar selection, so its POST route contributes no evidence
+        # and the POST template action below stays unmounted.
         {
-            "path": "routes",
+            "path": "routes.ts",
             "text": b'def route_table(): return [{"method": "POST", "path": "/items/{id}"}]\n',
         },
     ]

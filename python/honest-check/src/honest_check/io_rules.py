@@ -44,7 +44,7 @@ def _call_target_watched(ctx, call, watch):
 # hd: _hc_p004
 def _hc_p004(ctx):
     """Report each watched operation inside its nearest non-boundary named function."""
-    language = read_or(language_of(ctx["path"]), "ok", "python")
+    language = language_of(ctx["path"])["ok"]
     watch = read_or(_IO_WATCH, language, set())
     operations = filter(
         lambda node: node.type in _OPERATIONS and _call_target_watched(ctx, node, watch),

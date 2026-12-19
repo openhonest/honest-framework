@@ -75,7 +75,7 @@ def _calls_named(ctx, name):
 
 
 def _language(ctx):
-    return read_or(language_of(ctx["path"]), "ok", "python")
+    return language_of(ctx["path"])["ok"]
 
 
 # ---- construction-time rules (§4.1) ----------------------------------------

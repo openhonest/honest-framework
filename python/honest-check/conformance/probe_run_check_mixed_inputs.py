@@ -44,59 +44,44 @@ _FLAGS = [
     "--rule", "HC-REF001", "--rule", "HC-REF004",
     "--rule", "HC-R001", "--rule", "HC-A002",
 ]
-_DIAGNOSTICS = [
-    {
-        'file': 'pages/item.htm',
-        'line': None,
-        'col': None,
-        'rule': 'HC-REF001',
-        'severity': 'error',
-        'message': "template action targets POST '/items/{{item.id}}', which no route mounts",
-        'context': '',
-        'fixable': False,
-    },
-    {
-        'file': 'pages/item.htm',
-        'line': None,
-        'col': None,
-        'rule': 'HC-REF004',
-        'severity': 'error',
-        'message': "attribute hf-format='bogus' names no member of the declared format vocabulary",
-        'context': '',
-        'fixable': False,
-    },
-    {
-        'file': 'pkg/work.py',
-        'line': 3,
-        'col': 1,
-        'rule': 'HC-R001',
-        'severity': 'error',
-        'message': 'orphan function: no role, not reachable',
-        'context': 'def stranded(): pass',
-        'fixable': False,
-    },
-    {
-        'file': 'svc/links.py',
-        'line': 5,
-        'col': 1,
-        'rule': 'HC-A002',
-        'severity': 'error',
-        'message': 'actor trusted from request input instead of the boundary',
-        'context': 'def gated(request): return "actor"',
-        'fixable': False,
-    },
-]
+# Under fail-closed grammar selection _recognized admits only the declared
+# suffixes; .ts and .tsx are dropped, so routes.ts and svc/provider.tsx are
+# never parsed as Python and the HC-REF001 "no route mounts" and HC-A002
+# "actor trusted from request" records they used to seed no longer fire.
+_HC_REF004 = {
+    'file': 'pages/item.htm',
+    'line': None,
+    'col': None,
+    'rule': 'HC-REF004',
+    'severity': 'error',
+    'message': "attribute hf-format='bogus' names no member of the declared format vocabulary",
+    'context': '',
+    'fixable': False,
+}
+_HC_R001 = {
+    'file': 'pkg/work.py',
+    'line': 3,
+    'col': 1,
+    'rule': 'HC-R001',
+    'severity': 'error',
+    'message': 'orphan function: no role, not reachable',
+    'context': 'def stranded(): pass',
+    'fixable': False,
+}
 _CASES = [
     (
         "mixed inputs",
+        # routes.ts and svc/provider.tsx are present as inputs but excluded by
+        # _recognized, so they contribute no findings.
         [
             "routes.ts", "pages/item.htm", "assets/card.css", "pkg/root.py",
             "pkg/work.py", "svc/provider.tsx", "svc/links.py",
         ],
-        _DIAGNOSTICS,
+        [_HC_REF004, _HC_R001],
     ),
+    # .php is a recognized suffix and is unaffected by fail-closed selection.
     ("HTML/PHP control", ["pages/item.html", "routes.php"],
-     [{**_DIAGNOSTICS[1], "file": "pages/item.html"}]),
+     [{**_HC_REF004, "file": "pages/item.html"}]),
 ]
 
 

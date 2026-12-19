@@ -10,7 +10,7 @@ from honest_check.crossing import empty_rule_config
 
 
 def probe__whole_program() -> list[str]:
-    """Exercise both TypeScript suffixes, raw assets, and excluded PHP evidence."""
+    """Exercise recognized code suffixes, raw assets, and excluded PHP evidence."""
     check = orchestrate._whole_program
     parameters = tuple(signature(check).parameters)
     match parameters != ("sources", "contexts", "format_vocabulary", "seam_evidence"):
@@ -35,12 +35,12 @@ def probe__whole_program() -> list[str]:
     )
     # Give the composed fixture role roots while preserving the approved orphan anchor.
     fixtures = [
-        ("routes.ts", b"@helper\n" + routes, "python", True),
+        ("routes.py", b"@helper\n" + routes, "python", True),
         ("pages/item.htm", template, "html", False),
         ("assets/card.css", b".card { color: black; }\n", "css", False),
         ("pkg/root.py", b"@helper\n" + entry, "python", False),
         ("pkg/work.py", work, "python", True),
-        ("svc/provider.tsx", provider, "python", True),
+        ("svc/provider.py", provider, "python", True),
         ("svc/links.py", links, "python", True),
         ("pages/item.html", button, "html", False),
         ("routes.php", b"<?php function route_table() { return []; }\n", "php", False),
@@ -107,15 +107,15 @@ def probe__whole_program() -> list[str]:
     }
     vocabulary = {"hf-format": ["currency"]}
     combined_paths = (
-        "routes.ts", "pages/item.htm", "assets/card.css", "pkg/root.py",
-        "pkg/work.py", "svc/provider.tsx", "svc/links.py",
+        "routes.py", "pages/item.htm", "assets/card.css", "pkg/root.py",
+        "pkg/work.py", "svc/provider.py", "svc/links.py",
     )
     role_paths = ("pkg/entry.py", "pkg/work.py")
     link_paths = ("svc/links.py", "a/links.py")
     cases = [
         (
             "combined", combined_paths,
-            ("routes.ts", "pkg/root.py", "pkg/work.py", "svc/provider.tsx", "svc/links.py"),
+            ("routes.py", "pkg/root.py", "pkg/work.py", "svc/provider.py", "svc/links.py"),
             vocabulary,
             [missing_post, bad_format, orphan, untrusted_actor],
         ),
@@ -125,7 +125,7 @@ def probe__whole_program() -> list[str]:
             [{**bad_format, "source_location": "pages/item.html"}],
         ),
         (
-            "existing contexts in discovery order", ("svc/provider.tsx", *link_paths),
+            "existing contexts in discovery order", ("svc/provider.py", *link_paths),
             link_paths, None, [missing_provider],
         ),
         ("absent role declaration", role_paths, role_paths, None, []),

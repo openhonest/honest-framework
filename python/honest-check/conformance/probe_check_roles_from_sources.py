@@ -1,6 +1,6 @@
 # scenario: check_roles_from_sources reaches a recovered function through a cross-file dispatch table
 # inherits: hd=python/honest-check/honest-check.hd::check_roles_from_sources -> feature=specs/features/honest-check.feature::check_roles_from_sources reaches a recovered function through a cross-file dispatch table
-"""Check raw role analysis across an extensionless entry and a recovered Python file."""
+"""Check raw role analysis across a recognized Python entry and a recovered Python file."""
 
 from itertools import compress
 
@@ -17,7 +17,7 @@ def probe_check_roles_from_sources() -> list[str]:
             return ["cannot import name 'check_roles_from_sources' from 'honest_check.crossing'"]
 
     sources = [
-        pair_source(path="pkg/entry", text=b"def run(kind): return handlers[kind]\n"),
+        pair_source(path="pkg/entry.py", text=b"def run(kind): return handlers[kind]\n"),
         pair_source(
             path="pkg/work.py",
             text=(

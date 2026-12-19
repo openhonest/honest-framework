@@ -5,6 +5,9 @@ from honest_check import build_context, check_per_file
 
 
 def probe_check_per_file_javascript_lifecycle():
+    """Each qualified or bare JavaScript lifecycle call yields one located HC-P011 error
+    naming the hook and directing the caller to HTMX attributes or server-rendered HTML,
+    while a non-lifecycle call such as view.render() yields none."""
     source = b"view.componentDidMount();\n  componentDidMount();\nview.render();\n"
     ctx = build_context(source, "case.js", {})
     findings = [item for item in check_per_file(ctx) if item["rule_id"] == "HC-P011"]
@@ -27,7 +30,7 @@ def probe_check_per_file_javascript_lifecycle():
     failures = []
     for path, names in (
         ("extended.js", ("componentWillUnmount", "componentDidUpdate")),
-        ("extended.ts", ("ngOnInit", "ngOnDestroy")),
+        ("angular.js", ("ngOnInit", "ngOnDestroy")),
     ):
         source = "".join(f"view.{hook}();\n" for hook in names).encode()
         findings = [

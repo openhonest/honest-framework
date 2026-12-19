@@ -20,7 +20,6 @@ from ._util import choose, pick, read_or
 _READ_ERRORS = (OSError, UnicodeDecodeError)
 _CONFIG_ERRORS = (OSError, ValueError)
 _METADATA_ERRORS = (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError)
-_EXTRA_SOURCE_SUFFIXES = (".ts", ".tsx")
 _ADOPTION_LEVELS = {"Structural", "Boundary", "Typed", "Declared"}
 
 
@@ -84,7 +83,7 @@ def resolve_project_config(data):
 
 
 def _recognized(path):
-    return bool("ok" in language_of(path) or path.endswith(_EXTRA_SOURCE_SUFFIXES))
+    return "ok" in language_of(path)
 
 
 def _excluded(path, exclude):

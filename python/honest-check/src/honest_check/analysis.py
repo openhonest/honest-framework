@@ -196,7 +196,7 @@ def link_is_impure(ctx, fdef, watch, mutable_globals):
     calls = filter(lambda n: n.type in _CALL_TYPES, body)
     hits_watch = any(_calls_watched(ctx, c, watch) for c in calls)
     reads_global = any(_reads_global(ctx, n, mutable_globals) for n in body)
-    language = read_or(language_of(ctx["path"]), "ok", "python")
+    language = language_of(ctx["path"])["ok"]
     read_entries = {"python": _PYTHON_WATCHED_READS, "javascript": _JAVASCRIPT_WATCHED_READS}
     read_nodes = {"python": {"attribute", "identifier"}, "javascript": {"member_expression"}}
     watched_reads = watch & read_or(read_entries, language, set())

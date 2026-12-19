@@ -93,6 +93,9 @@ def build_context(source, path, rule_config):
 # hd: context_from_source
 def context_from_source(source, path, rule_config):
     grammar = grammar_for_path(path)
+    match grammar:
+        case {"err": _}:
+            return grammar
     parsed = read_parsed_tree(source, grammar)
     return advance_parse(parsed, source, path, rule_config)["value"]
 
@@ -121,7 +124,7 @@ def grammar_for_path(path):
     language = language_of(path)
     match language:
         case {"err": _}:
-            return "python"
+            return language
     return language["ok"]
 
 

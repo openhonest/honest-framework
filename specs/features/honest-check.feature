@@ -1,4 +1,4 @@
-Feature: honest-check — 167 declared functions, 295 scenarios
+Feature: honest-check — 167 declared functions, 297 scenarios
 
   The checker and command declarations describe one distribution. Each scenario names
   the HD file that owns its function. The source-taking entries hand caller buffers to
@@ -81,6 +81,16 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     Given the parser reader supplies the original envelope from parsing the exact bytes of broken.py with explicit grammar "zzz"
     When check_paths is called with paths naming broken.py alone and severity "error"
     Then it returns that envelope by identity with empty stdout and stderr
+
+  # hd: python/honest-check/honest-check.hd::check_paths
+  Scenario: check_paths fails closed on an unplaceable startup path
+    Given paths: list<str> is a single unrecognized-suffix path, a single extensionless path, and a single recognized .py path in separate calls, and severity: str is error
+    When check_paths is called
+    Then for the unrecognized-suffix path and (separately) the extensionless path, _run_startup selects the grammar through grammar_for_path, which fails closed by surfacing language_of's unplaceable_extension fault as a ParseFailure, and _run_startup leaves that err envelope as the answer by identity with an empty agenda rather than reading or parsing the file as Python
+    And each such call returns that ParseFailure by identity, whose err has is_err true, code "unplaceable_extension" and category "client" with detail.path equal to the supplied path, asserting the fault by code, category and detail.path only and never by the suffix-table message text
+    And neither call returns a StartupFindings {"all", "blocking"} record
+    And the recognized .py path is placed, so _run_startup reads and parses its bytes once and runs the startup checks normally, returning the StartupFindings record with its all and blocking lists
+    And every call returns normally with empty stdout and stderr
 
   # hd: python/honest-check/honest-check.hd::blocking_findings
   Scenario: blocking_findings
@@ -422,6 +432,15 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     When check_roles is called
     Then it passes the supplied paths and exact byte buffers, along with any supplied crossing options, to check_roles_from_sources in the existing argument order. It returns the ordinary result or the unchanged ParseFailure.
 
+  # hd: python/honest-check/honest-check.hd::check_roles_from_sources
+  Scenario: check_roles_from_sources fails closed on an unplaceable path
+    Given sources: list<SourceFile> is a single source with an unrecognized suffix, a single source with an extensionless path, and a recognized .py source set in separate calls, and declaration: Declaration | NOTHING is the declaration evidence for the scan
+    When check_roles_from_sources is called
+    Then for the unrecognized-suffix source and (separately) the extensionless source, it selects the grammar through grammar_for_path, which fails closed by surfacing language_of's unplaceable_extension fault as a ParseFailure, and this route returns that err value by identity rather than parsing the bytes as Python
+    And each such returned ParseFailure has err with is_err true, code "unplaceable_extension" and category "client" with detail.path equal to the supplied path, asserting the fault by code, category and detail.path only and never by the suffix-table message text
+    And neither call produces an ordinary diagnostics list
+    And the recognized .py source set is placed, so the route parses it, reaches check_parsed_roles on ordinary completion, and yields the ordinary list of Diagnostics, such as an HC-R001 orphan finding
+
   # hd: python/honest-check/honest-check.hd::check_auth
   Scenario: check_auth
     Given sources: list<SourceFile>
@@ -480,22 +499,28 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     And the exact bytes of honest-check.toml in a fresh temporary working directory are b'[check]\nadoption = "Declared"\nformat_manifest = "manifest.json"\n'
     And the exact bytes of manifest.json are b'{"hf-format":["currency"]}\n'
     And the project contains the following relative paths and exact bytes
+    # 'routes.ts' is present as an input but, under fail-closed grammar selection, is NOT admitted:
+    # _recognized drops the .ts suffix, so it is never parsed as Python and contributes no findings.
     And the file at 'routes.ts' has bytes b'@helper\ndef route_table():\n    return [{"method": "GET", "path": "/items/{id}"}]\nbroken =\n'
     And the file at 'pages/item.htm' has bytes b'<a class="card" hx-get="/items/{{item.id}}">Item</a><button hx-post="/items/{{item.id}}" hf-format="bogus">Save</button>\n'
     And the file at 'assets/card.css' has bytes b'.card { color: black; }\n'
     And the file at 'pkg/root.py' has bytes b'@helper\ndef run(kind): return handlers[kind]\n'
     And the file at 'pkg/work.py' has bytes b'# caf\xc3\xa9\ndef picked(): pass\ndef stranded(): pass\nhandlers = {"only": picked, "literal": 1}\nunused = {"x": stranded}\nbroken =\n'
+    # 'svc/provider.tsx' is present as an input but, under fail-closed grammar selection, is NOT admitted:
+    # _recognized drops the .tsx suffix, so it is never parsed as Python and contributes no findings.
     And the file at 'svc/provider.tsx' has bytes b'register_auth_provider(provider)\nbroken =\n'
     And the file at 'svc/links.py' has bytes b'# caf\xc3\xa9\n@link(authorizes=True)\ndef clean(actor): return actor\n@link(authorizes=True)\ndef gated(request): return "actor"\n@link(authorizes=False)\ndef ordinary(request): return request\nbroken =\n'
     And the file at 'pages/item.html' has bytes b'<button hx-post="/items/{{item.id}}" hf-format="bogus">Save</button>\n'
     And the file at 'routes.php' has bytes b'<?php function route_table() { return []; }\n'
     And the flags are ["--format", "json", "--severity", "error", "--rule", "HC-REF001", "--rule", "HC-REF004", "--rule", "HC-R001", "--rule", "HC-A002"]
     And the mixed invocation uses ["routes.ts", "pages/item.htm", "assets/card.css", "pkg/root.py", "pkg/work.py", "svc/provider.tsx", "svc/links.py"] followed by those flags
+    And of that invocation list "routes.ts" and "svc/provider.tsx" are present as inputs but excluded from parsing by _recognized, so they contribute no findings
     When run_check is called
-    Then it resolves project settings and discovers inputs. It reads the source bytes, uses _recognized to select code for parsing, and assembles each context from its root, exact bytes, original path and rule settings. It supplies the legacy declaration, split discovery evidence, or NOTHING from discover_declaration to the per-file pass. It supplies raw reference sources, eligible parsed code contexts and the configured format vocabulary to the whole-program pass. Recovered roots remain available, and the per-file pass emits HC-SYN before ordinary findings. Raw template and stylesheet bytes supply reference evidence independently of their per-file roots. It folds the findings, renders and writes the selected report to stdout, and returns the resolved exit code.
+    Then it resolves project settings and discovers inputs. It reads the source bytes, uses _recognized to select code for parsing, and assembles each context from its root, exact bytes, original path and rule settings. It supplies the legacy declaration, split discovery evidence, or NOTHING from discover_declaration to the per-file pass. It supplies raw reference sources, eligible parsed code contexts and the configured format vocabulary to the whole-program pass. Recovered roots remain available, and the per-file pass emits HC-SYN before ordinary findings. Raw template and stylesheet bytes supply reference evidence independently of their per-file roots. The .ts and .tsx inputs are excluded by _recognized under fail-closed grammar selection, so they are neither parsed as Python nor contribute any reference evidence. It folds the findings, renders and writes the selected report to stdout, and returns the resolved exit code.
     And for the mixed invocation of the real honest_check.orchestrate.run_check, status is the string "1" and stderr is empty
-    And the decoded stdout report has summary.errors equal to 4, summary.warnings equal to 0, and summary.infos equal to 0
-    And its complete diagnostics array is exactly this ordered list [ {"file":"pages/item.htm","line":null,"col":null,"rule":"HC-REF001","severity":"error","message":"template action targets POST '/items/{{item.id}}', which no route mounts","context":"","fixable":false}, {"file":"pages/item.htm","line":null,"col":null,"rule":"HC-REF004","severity":"error","message":"attribute hf-format='bogus' names no member of the declared format vocabulary","context":"","fixable":false}, {"file":"pkg/work.py","line":3,"col":1,"rule":"HC-R001","severity":"error","message":"orphan function: no role, not reachable","context":"def stranded(): pass","fixable":false}, {"file":"svc/links.py","line":5,"col":1,"rule":"HC-A002","severity":"error","message":"actor trusted from request input instead of the boundary","context":"def gated(request): return \"actor\"","fixable":false} ]
+    And the decoded stdout report has summary.errors equal to 2, summary.warnings equal to 0, and summary.infos equal to 0
+    And its complete diagnostics array is exactly this ordered list [ {"file":"pages/item.htm","line":null,"col":null,"rule":"HC-REF004","severity":"error","message":"attribute hf-format='bogus' names no member of the declared format vocabulary","context":"","fixable":false}, {"file":"pkg/work.py","line":3,"col":1,"rule":"HC-R001","severity":"error","message":"orphan function: no role, not reachable","context":"def stranded(): pass","fixable":false} ]
+    And the HC-REF001 "no route mounts" record and the HC-A002 "actor trusted from request input" record no longer fire, because their evidence (the route_table from routes.ts and the auth provider from svc/provider.tsx) came from inputs _recognized now excludes
     When run_check is called with ["pages/item.html", "routes.php"] followed by the same flags in the same configured directory
     Then status is the string "1" and stderr is empty
     And the decoded stdout report contains exactly one diagnostic, identical to the HC-REF004 record above with file set to "pages/item.html"
@@ -561,6 +586,17 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     And Invalid list means exactly [{"file": "exports.js", "line": null, "col": null, "rule": "HC-REF005", "severity": "error", "message": "the package initializer requires one literal export list in __all__", "context": "", "fixable": false}]
     # Mutation discriminator for the first export case. Inverting the existing-context grammar equality
     # reuses the JavaScript root for the Python export list and yields "1" with Invalid list.
+
+  # hd: python/honest-check/honest-check-command.hd::run_check
+  Scenario: run_check reuses an already-parsed context for the export stage
+    Given argv: list<str> selects two ordinary positional Python sources, the package initializer src/pkg/__init__.py and the sibling src/pkg/worker.py, and names only src/pkg/__init__.py in --exports, with --declaration demo.hd, --rule HC-REF005, --format json, and --severity error
+    And demo.hd contains b'module demo\n\n  layer correctness\n\n  fn read : () -> int note "returns one"\n', declaring the one exported public binding read
+    And src/pkg/__init__.py contains b'def read():\n    return 1\n\n__all__ = ["read"]\n', one module-level literal __all__ export list naming only the defined-and-declared binding read, discovered and read once in the ordinary pass with the Python grammar
+    And src/pkg/worker.py contains b'def work():\n    return 2\n', a second distinct Python source that is discovered, read and crossed alongside the initializer but carries no __all__ and no binding named by it
+    When run_check is called
+    Then because --exports names the absolute path of src/pkg/__init__.py, the export stage reuses the already-read bytes only for that matching absolute export path and retains that initializer's own already-parsed ordinary Python context when its exact byte buffer and Python grammar match, rather than reading or parsing the provider again, and that reuse stage records the context and advances to the next eligible stage or ordinary completion without reading the provider
+    And so HC-REF005 is judged against the --exports module's own reused context, reflecting src/pkg/__init__.py's literal __all__ independent of the other discovered source src/pkg/worker.py
+    And it reports the correct HC-REF005 outcome for the valid literal __all__ export list that names only declared and defined bindings: the completed JSON report written to stdout carries no diagnostics, and resolve_exit_code returns the ExitCode "0" because no error survived
 
   # hd: python/honest-check/honest-check-command.hd::run_check
   Scenario: run_check returns a fault when the configured declaration cannot be read
@@ -1619,7 +1655,8 @@ Feature: honest-check — 167 declared functions, 295 scenarios
     Then each componentDidMount call produces one HC-P011 error at its call location naming the lifecycle hook
     And the message directs the caller to HTMX attributes or server-rendered HTML
     And view.render() produces no HC-P011 finding
-    And qualified componentWillUnmount and componentDidUpdate calls in JavaScript and qualified ngOnInit and ngOnDestroy calls in TypeScript each produce the same error naming their own hook
+    And qualified componentWillUnmount and componentDidUpdate calls in JavaScript each produce the same error naming their own hook
+    And TypeScript ('.ts' and '.tsx') sources are no longer admitted under fail-closed grammar selection, so qualified ngOnInit and ngOnDestroy calls in a TypeScript source are never parsed and produce no HC-P011 lifecycle finding
 
   # spec: HC-P017 and Honest Page template rendering
   # hd: python/honest-check/honest-check.hd::check_per_file

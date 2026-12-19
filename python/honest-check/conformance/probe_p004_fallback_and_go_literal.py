@@ -5,22 +5,46 @@ from honest_check import build_context
 from honest_check.rules import _hc_p004
 
 
+def _error(source_location, context):
+    return {
+        "rule_id": "HC-P004",
+        "severity": "error",
+        "message": "I/O inside a non-boundary function",
+        "source_location": source_location,
+        "context": context,
+        "fixable": False,
+    }
+
+
 def probe_p004_fallback_and_go_literal():
-    """Distinguish watched calls, host-language fallback, and anonymous Go owners."""
+    """A watched operation is owned by its nearest named callable and exempted only by that owner's own boundary evidence, on recognized-suffix sources."""
     cases = (
+        # Positive control: a watched call in a named, unmarked JavaScript
+        # function fires exactly once, at the call.
         (
-            "entry.ts",
-            b'def read():\n    open("file")\n    print("logged")\n',
-            "entry.ts:2:5",
-            '    open("file")',
-        ),
-        (
+            "js named non-boundary fires",
             "entry.js",
-            b'// ordinary comment\nfunction named() { fetch("/path"); }\n',
-            "entry.js:2:20",
-            'function named() { fetch("/path"); }',
+            b'// ordinary comment\n'
+            b'function named() { fetch("/path"); }\n',
+            [_error("entry.js:2:20", 'function named() { fetch("/path"); }')],
         ),
+        # Boundary control: the same function carrying its own
+        # `// honest: boundary` comment immediately above is exempt, so the
+        # identical watched call produces no finding.
         (
+            "js boundary comment exempts its own function",
+            "entry.js",
+            b'// honest: boundary\n'
+            b'function marked() { fetch("/path"); }\n',
+            [],
+        ),
+        # Nearest-owner control on Go: the only finding is the os.Open directly
+        # inside the named function. The module-scope os.Open sits outside any
+        # named callable, and the os.Open inside the anonymous function literal
+        # has that literal -- not the enclosing named function -- as its nearest
+        # callable owner, so neither fires.
+        (
+            "go reports only the nearest named owner",
             "entry.go",
             b'package fixture\n'
             b'var file, err = os.Open("module")\n'
@@ -28,23 +52,16 @@ def probe_p004_fallback_and_go_literal():
             b'  fn := func() { os.Open("inside") }\n'
             b'  os.Open("outside")\n'
             b'}\n',
-            "entry.go:5:3",
-            '  os.Open("outside")',
+            [_error("entry.go:5:3", '  os.Open("outside")')],
         ),
     )
     failures = []
-    for path, source, location, line in cases:
+    for name, path, source, expected in cases:
         context = build_context(source, path, {})
-        expected = [{
-            "rule_id": "HC-P004",
-            "severity": "error",
-            "message": "I/O inside a non-boundary function",
-            "source_location": location,
-            "context": line,
-            "fixable": False,
-        }]
+        if context["root"].has_error:
+            failures.append(f"{name}: context for {path} failed to parse: {context['root']!r}")
+            continue
         actual = _hc_p004(context)
-        match actual == expected:
-            case False:
-                failures.append(f"{path}: got {actual!r}, expected {expected!r}")
+        if actual != expected:
+            failures.append(f"{name}: _hc_p004({path}) -> {actual!r}, expected {expected!r}")
     return failures
