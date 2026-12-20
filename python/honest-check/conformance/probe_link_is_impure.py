@@ -113,7 +113,7 @@ def probe_link_is_impure():
             "watch": {"__file__"},
             "mutable_globals": set(),
             "expect": True,
-            "path": "fixture.unknown",
+            "path": "case.py",
         },
         {
             "source": "def f\n  puts('path')\nend\n",

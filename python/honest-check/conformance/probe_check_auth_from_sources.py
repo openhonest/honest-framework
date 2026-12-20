@@ -12,7 +12,7 @@ def probe_check_auth_from_sources() -> list[str]:
             return ["cannot import name 'check_auth_from_sources' from 'honest_check.crossing'"]
 
     provider = {
-        "path": "svc/provider.ts",
+        "path": "svc/provider.py",
         "text": b"register_auth_provider(provider)\nbroken =\n",
     }
     links = {
@@ -46,7 +46,7 @@ def probe_check_auth_from_sources() -> list[str]:
     }
     cases = [
         (
-            "recovered .ts provider and string-literal actor",
+            "recovered .py provider and string-literal actor",
             [provider, links, ignored_provider],
             [missing_actor],
         ),
@@ -63,7 +63,7 @@ def probe_check_auth_from_sources() -> list[str]:
             }],
         ),
         (
-            "recovered .ts provider and parameter-only actor",
+            "recovered .py provider and parameter-only actor",
             [provider, parameter_only, ignored_provider],
             [{**missing_actor, "context": "def gated(actor): return request"}],
         ),

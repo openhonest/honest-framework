@@ -21,7 +21,7 @@ def probe_check_each_file_noncanonical_ownership() -> list[str]:
         (backslash, backslash, backslash, [("HC-P002", "error", r"src/bad\name.py:2:5")]),
         ("src/bound.py", "src/bound.py", "src/bound.py", []),
         ("src/bound.py", "src/bound", "src/bound", [("HC-P002", "error", "src/bound.py:2:5")]),
-        ("src/bound.ts", "src/bound.py", "src/bound.py", [("HC-P002", "error", "src/bound.ts:2:5")]),
+        (boundary, boundary, "/src/boundary.py", rejected),
     )
     failures = []
     for path, discovered_path, row_source, expected in cases:

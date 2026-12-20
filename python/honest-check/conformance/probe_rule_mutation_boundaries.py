@@ -71,7 +71,12 @@ def probe_rule_mutation_boundaries():
         ("missing string", _string_value(None), None),
         ("non-string", _string_value(integer), None),
         ("index equal to length", _at(["present"], 1), None),
-        ("extensionless source", _language(build_context(b"pass", "fixture", {})), "python"),
+        ("recognized python source", _language(build_context(b"pass", "fixture.py", {})), "python"),
+        (
+            "extensionless path fails closed",
+            build_context(b"pass", "fixture", {}).get("err", {}).get("code"),
+            "unplaceable_extension",
+        ),
     ))
     return [
         f"{label!r}: got {actual!r}, expected {expected!r}"

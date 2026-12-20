@@ -60,7 +60,7 @@ from .report import (
 from .rules import check_chain_intake, check_source
 from .seams import check_seams
 
-_CODE_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".rb", ".go")
+_CODE_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".rb", ".go")
 _PREVIEW_RULES = {"HC-P018"}
 
 _BY_FORMAT = {
@@ -127,7 +127,12 @@ def _run_startup(paths, severity, on_error):
     findings = []
     for path in paths:
         source = read_source(path)
-        parsed = read_parsed_tree(source, grammar_for_path(path))
+        grammar = grammar_for_path(path)
+        match grammar:
+            case {"err": _}:
+                parsed = grammar
+            case _:
+                parsed = read_parsed_tree(source, grammar)
         progress = advance_parse(parsed, source, path, rule_config)
         result = progress["value"]
         match progress["ready"]:

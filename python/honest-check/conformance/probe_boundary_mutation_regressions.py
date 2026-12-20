@@ -53,7 +53,7 @@ def probe_boundary_mutation_regressions() -> list[str]:
         ],
         [
             actual_levels != expected_levels,
-            recognized != (True, True, True, False),
+            recognized != (False, False, True, False),
             discovered != [str(kept)],
             reason != expected_reason,
         ],
