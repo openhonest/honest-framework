@@ -1,0 +1,14 @@
+module honest-forms
+  layer domain
+  note "Pure declarative form specification validation, field dirtiness, submission validation, and outcome-based workflow routing."
+  type Fault = { code: str message: str }
+  fn _no_match_field_kind : (kind: str) -> Fault note "Return field_kind_invalid Fault for validate_form_spec."
+  fn _no_match_save_status : (status: str) -> Fault note "Return save_status_invalid Fault for resolve_submit_outcome."
+  fn _validate_one_field : (state: dict<str, any>, field: dict<str, any>) -> dict<str, any> | Fault invokes _no_match_field_kind pure_call "honest-type.is_fault" note "Add field to state or return Fault."
+  fn validate_form_spec : (spec: dict<str, any>) -> dict<str, any> | Fault invokes _validate_one_field pure_call "honest-type.is_fault" note "Validate form_id and fields, returning Fault on any issue."
+  fn compute_dirty_fields : (initial_values: dict<str, any>, current_values: dict<str, any>) -> list<str> note "Return sorted changed field names."
+  fn _validate_field_value : (acc: dict<str, any>, field: dict<str, any>) -> dict<str, any> note "Purely accumulate first field validation error."
+  fn validate_submission : (spec: dict<str, any>, values: dict<str, any>) -> dict<str, any> | Fault invokes validate_form_spec, _validate_field_value pure_call "honest-type.is_fault" note "Combine form spec validation and value validations."
+  fn resolve_submit_outcome : (validation_result: dict<str, any>, save_outcome: dict<str, any>) -> dict<str, any> | Fault invokes _no_match_save_status note "Route save outcome to workflow outcome."
+  fn evaluate_form_workflow : (request: dict<str, any>) -> dict<str, any> | Fault invokes validate_submission, compute_dirty_fields, resolve_submit_outcome pure_call "honest-type.is_fault" note "Combine validation, dirtiness, and outcome routing."
+  entry "run honest-forms" -> evaluate_form_workflow

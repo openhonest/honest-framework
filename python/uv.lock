@@ -17,6 +17,7 @@ members = [
     "honest-errors",
     "honest-estimate",
     "honest-features",
+    "honest-forms",
     "honest-gherkin",
     "honest-mutation",
     "honest-notify",
@@ -315,6 +316,25 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "honest-type", editable = "honest-type" }]
+
+[[package]]
+name = "honest-forms"
+version = "0.1.0"
+source = { editable = "honest-forms" }
+dependencies = [
+    { name = "honest-type" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "honest-page" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "honest-type", editable = "honest-type" }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "honest-page", editable = "honest-page" }]
 
 [[package]]
 name = "honest-gherkin"

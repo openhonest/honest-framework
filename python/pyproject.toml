@@ -23,6 +23,7 @@ members = [
   "honest-errors",
   "honest-estimate",
   "honest-features",
+  "honest-forms",
   "honest-gherkin",
   "honest-mutation",
   "honest-notify",
