@@ -1,0 +1,11 @@
+{
+  "honest-forms/src/honest_forms/__init__.py:constant_replace \"\"\"honest-forms \u2014 pure declarative form validation, dirty tracking, and submission outcome routing.\"\"\"->\"\"@Point(row=0, column=0)-Point(row=0, column=104)": "Module docstring only; executable statements and exports are identical.",
+  "honest-forms/src/honest_forms/domain.py:constant_replace ''->\"\"@Point(row=38, column=124)-Point(row=38, column=126)": "Syntactic quote-style change only; '' and \"\" evaluate to the identical empty string.",
+  "honest-forms/src/honest_forms/domain.py:constant_replace ''->\"\"@Point(row=54, column=41)-Point(row=54, column=43)": "Syntactic quote-style change only; '' and \"\" evaluate to the identical empty string.",
+  "honest-forms/src/honest_forms/domain.py:constant_replace 'fields'->\"\"@Point(row=61, column=50)-Point(row=61, column=58)": "Mathematically equivalent: validate_form_spec rejects empty fields before reduce(_validate_one_field, fields, {'fields': []}) runs; on the first step _validate_one_field computes list(state.get('fields') or []) + [field] (yielding [field] whether the initial key is 'fields' or '') and sets 'fields', and validate_form_spec reads only folded.get('fields'), never exposing any other key of the initial accumulator.",
+  "honest-forms/src/honest_forms/domain.py:constant_replace ''->\"\"@Point(row=83, column=36)-Point(row=83, column=38)": "Syntactic quote-style change only; '' and \"\" evaluate to the identical empty string.",
+  "honest-forms/src/honest_forms/domain.py:constant_replace ''->\"\"@Point(row=84, column=36)-Point(row=84, column=38)": "Syntactic quote-style change only; '' and \"\" evaluate to the identical empty string.",
+  "honest-forms/src/honest_forms/domain.py:constant_replace ''->\"\"@Point(row=88, column=18)-Point(row=88, column=20)": "Syntactic quote-style change only; '' and \"\" evaluate to the identical empty string.",
+  "honest-forms/src/honest_forms/domain.py:constant_replace ''->\"\"@Point(row=92, column=85)-Point(row=92, column=87)": "Syntactic quote-style change only; '' and \"\" evaluate to the identical empty string.",
+  "honest-forms/src/honest_forms/domain.py:constant_replace ''->\"\"@Point(row=121, column=47)-Point(row=121, column=49)": "Syntactic quote-style change only; '' and \"\" evaluate to the identical empty string."
+}
