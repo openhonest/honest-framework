@@ -25,6 +25,7 @@ members = [
   "honest-features",
   "honest-gherkin",
   "honest-mutation",
+  "honest-notify",
   "honest-observe",
   "honest-page",
   "honest-parse",

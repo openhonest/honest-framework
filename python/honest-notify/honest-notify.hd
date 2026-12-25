@@ -1,0 +1,18 @@
+module honest-notify
+  layer domain
+  note "Product-level user notification policy composed above honest-alerts."
+  type Fault = { code: str message: str }
+  fn _no_match_channel : (channel: str) -> Fault note "Return channel_invalid Fault for plan_user_notification."
+  fn _no_match_category : (category: str) -> Fault note "Return category_invalid Fault for plan_user_notification."
+  fn _no_match_cadence : (cadence: str) -> Fault note "Return cadence_invalid Fault for _apply_pref_event."
+  fn _no_match_signal : (signal: str) -> Fault note "Return signal_invalid Fault for normalize_provider_feedback."
+  fn normalize_provider_feedback : (feedback: dict<str, any>) -> dict<str, any> | Fault invokes _no_match_signal note "Map provider signal to canonical preference event."
+  fn _apply_pref_event : (state: dict<str, any>, event: dict<str, any>) -> dict<str, any> | Fault invokes _no_match_cadence pure_call "honest-type.is_fault" note "Apply one preference event to current state."
+  fn project_preferences : (events: list<dict<str, any>>) -> dict<str, any> | Fault invokes _apply_pref_event pure_call "honest-type.is_fault" note "Fold events through _apply_pref_event reducer."
+  fn _check_suppression : (category: str, channel: str, prefs: dict<str, any>) -> dict<str, any> note "Pure compliance & suppression gate."
+  fn resolve_delivery_timing : (category: str, local_hour: int, prefs: dict<str, any>) -> dict<str, any> note "Pure quiet-hours & digest-batching timing policy."
+  fn _build_notify_plan : (user_id: str, template_key: str, channel: str, category: str, locale: str, local_hour: int, prefs: dict<str, any>) -> dict<str, any> invokes _check_suppression, resolve_delivery_timing note "Combine suppression and delivery timing policy."
+  fn plan_user_notification : (request: dict<str, any>, prefs: dict<str, any>) -> dict<str, any> | Fault invokes _no_match_channel, _no_match_category, _build_notify_plan note "Compose user notification plan from request and preferences."
+  fn evaluate_notify_workflow : (payload: dict<str, any>) -> dict<str, any> | Fault invokes project_preferences, plan_user_notification pure_call "honest-type.is_fault" note "Combine preference projection and user notification plan."
+  entry "plan honest-notify" -> evaluate_notify_workflow
+  entry "feedback honest-notify" -> normalize_provider_feedback

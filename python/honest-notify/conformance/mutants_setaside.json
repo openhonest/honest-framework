@@ -1,0 +1,8 @@
+{
+  "honest-notify/src/honest_notify/__init__.py:constant_replace \"\"\"honest-notify \u2014 product-level user notification policy composed above honest-alerts.\"\"\"->\"\"@Point(row=0, column=0)-Point(row=0, column=92)": "Module docstring only; executable statements and exports are identical.",
+  "honest-notify/src/honest_notify/domain.py:constant_replace ''->\"\"@Point(row=122, column=55)-Point(row=122, column=57)": "Syntactic quote-style change only; '' and \"\" evaluate to the identical empty string.",
+  "honest-notify/src/honest_notify/domain.py:constant_replace ''->\"\"@Point(row=130, column=42)-Point(row=130, column=44)": "Syntactic quote-style change only; '' and \"\" evaluate to the identical empty string.",
+  "honest-notify/src/honest_notify/domain.py:comparison_swap <-><=@Point(row=134, column=93)-Point(row=134, column=94)": "Mathematically equivalent: when local_hour == quiet_end_hour, ((quiet_end_hour - local_hour) % 24) * 3600 == 0, returning the identical {action: 'send_via_alerts', cadence: 'immediate', delay_seconds: 0} dict as the False arm.",
+  "honest-notify/src/honest_notify/domain.py:comparison_swap <-><=@Point(row=135, column=29)-Point(row=135, column=30)": "Mathematically equivalent: when quiet_start_hour == quiet_end_hour (s == e), the inner conjunct s <= local_hour < e is s <= local_hour < s, which is identically False for every integer local_hour.",
+  "honest-notify/src/honest_notify/domain.py:comparison_swap <-><=@Point(row=135, column=82)-Point(row=135, column=83)": "Mathematically equivalent: when local_hour == quiet_end_hour, ((quiet_end_hour - local_hour) % 24) * 3600 == 0, returning the identical {action: 'send_via_alerts', cadence: 'immediate', delay_seconds: 0} dict as the False arm."
+}
