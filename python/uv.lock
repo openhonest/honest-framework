@@ -19,6 +19,7 @@ members = [
     "honest-features",
     "honest-gherkin",
     "honest-mutation",
+    "honest-notify",
     "honest-observe",
     "honest-page",
     "honest-parse",
@@ -340,6 +341,25 @@ requires-dist = [
     { name = "honest-parse", editable = "honest-parse" },
     { name = "honest-test", editable = "honest-test" },
 ]
+
+[[package]]
+name = "honest-notify"
+version = "0.1.0"
+source = { editable = "honest-notify" }
+dependencies = [
+    { name = "honest-type" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "honest-alerts" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "honest-type", editable = "honest-type" }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "honest-alerts", editable = "honest-alerts" }]
 
 [[package]]
 name = "honest-observe"
