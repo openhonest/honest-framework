@@ -1,0 +1,28 @@
+module honest-a11y
+  layer domain
+  note "Declarative WCAG 2.1 AA and ARIA accessibility projection, audit validation, and pure ha-* attribute patch production."
+  type Fault = { code: str message: str }
+  fn _no_match_landmark : (role: str) -> Fault note 'Return landmark_invalid Fault naming patchLandmark, expected roles, and received role.'
+  fn patchLandmark : (role: str, label: str) -> dict<str, any> | Fault invokes _no_match_landmark note 'Closed WCAG landmark roles main, navigation, complementary, banner, contentinfo, region, search returning frozen role and aria-label patch; unknown role calls _no_match_landmark.'
+  fn patchSkipLink : (target: str, text: str) -> dict<str, any> | Fault note 'Validate target starts with # and length > 1 else skip_target_invalid Fault; return frozen href, text, className ha-skip-link.'
+  fn patchSrOnly : (text: str) -> dict<str, any> | Fault note 'Reject empty trimmed text with sr_text_empty Fault; return frozen text and className ha-sr-only.'
+  fn _no_match_live_priority : (priority: str) -> Fault note 'Return live_priority_invalid Fault naming patchLiveRegion, expected priorities polite, assertive, off, and received priority.'
+  fn _no_match_live_mode : (mode: str) -> Fault note 'Return live_mode_invalid Fault naming patchLiveRegion, expected modes status, alert, log, none, and received mode.'
+  fn _resolveLiveRegion : (priority: str, mode: str, atomic: bool) -> dict<str, any> | Fault invokes _no_match_live_mode note 'Validate mode in status, alert, log, none and return frozen aria-live, aria-atomic, role patch; unknown mode calls _no_match_live_mode.'
+  fn patchLiveRegion : (priority: str, mode: str, atomic: bool) -> dict<str, any> | Fault invokes _no_match_live_priority, _resolveLiveRegion note 'Validate priority in polite, assertive, off then delegate to _resolveLiveRegion; unknown priority calls _no_match_live_priority.'
+  fn _no_match_pressed : (pressed: str) -> Fault note 'Return pressed_invalid Fault naming patchButtonA11y, expected pressed states true, false, mixed, none, and received pressed.'
+  fn _buildInformativeImage : (alt: str, describedBy: str) -> dict<str, any> | Fault note 'Reject empty trimmed alt with missing_alt Fault; return frozen alt and aria-describedby patch.'
+  fn patchImageA11y : (alt: str, decorative: bool, describedBy: str) -> dict<str, any> | Fault invokes _buildInformativeImage note 'Return decorative presentation patch when decorative is true else delegate to _buildInformativeImage.'
+  fn patchButtonA11y : (pressed: str, loading: bool, nativeButton: bool) -> dict<str, any> | Fault invokes _no_match_pressed note 'Validate pressed in true, false, mixed, none and project aria-pressed, aria-busy, aria-disabled, role, tabindex; unknown pressed calls _no_match_pressed.'
+  fn patchFieldA11y : (required: bool, invalid: bool, describedBy: str, errorId: str, currentLen: int, maxLen: int) -> dict<str, any> note 'Project aria-required, aria-invalid, aria-describedby, aria-errormessage, and charCountText for form fields.'
+  fn _no_match_tag : (tag: str) -> Fault note 'Return tag_invalid Fault naming auditElementA11y, expected tags img, input, button, a, and received tag.'
+  fn _auditLinkName : (hasName: bool) -> dict<str, any> note 'Return accessible audit result when link has accessible name else link_unnamed error.'
+  fn auditElementA11y : (tag: str, attrs: dict<str, any>) -> dict<str, any> | Fault invokes _no_match_tag, _auditLinkName note 'Closed WCAG element audit over img, input, button, a returning frozen valid, severity, code, detail; unknown tag calls _no_match_tag.'
+  entry 'export patchLandmark' -> patchLandmark
+  entry 'export patchSkipLink' -> patchSkipLink
+  entry 'export patchSrOnly' -> patchSrOnly
+  entry 'export patchLiveRegion' -> patchLiveRegion
+  entry 'export patchImageA11y' -> patchImageA11y
+  entry 'export patchButtonA11y' -> patchButtonA11y
+  entry 'export patchFieldA11y' -> patchFieldA11y
+  entry 'export auditElementA11y' -> auditElementA11y

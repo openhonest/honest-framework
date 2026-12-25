@@ -1,0 +1,55 @@
+{
+  "note": "honest-a11y declared ha-* accessibility vocabulary as data for HC-REF004.",
+  "attributes": [
+    "ha-alt",
+    "ha-atomic",
+    "ha-audit",
+    "ha-decorative",
+    "ha-describedby",
+    "ha-errormessage",
+    "ha-invalid",
+    "ha-label",
+    "ha-landmark",
+    "ha-live",
+    "ha-live-mode",
+    "ha-loading",
+    "ha-pressed",
+    "ha-required",
+    "ha-skip-target",
+    "ha-sr-only"
+  ],
+  "options": {
+    "ha-landmark": [
+      "banner",
+      "complementary",
+      "contentinfo",
+      "main",
+      "navigation",
+      "region",
+      "search"
+    ],
+    "ha-live": [
+      "assertive",
+      "off",
+      "polite"
+    ],
+    "ha-live-mode": [
+      "alert",
+      "log",
+      "none",
+      "status"
+    ],
+    "ha-pressed": [
+      "false",
+      "mixed",
+      "none",
+      "true"
+    ],
+    "ha-audit-tag": [
+      "a",
+      "button",
+      "img",
+      "input"
+    ]
+  }
+}
