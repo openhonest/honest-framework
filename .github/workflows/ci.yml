@@ -229,7 +229,7 @@ jobs:
       - name: Run JavaScript gates
         run: |
           status=0
-          for package in honest-boot honest-components honest-dom honest-format; do
+          for package in honest-a11y honest-boot honest-components honest-dom honest-format; do
             ./javascript/gate.sh "$package" || status=1
           done
           exit "$status"

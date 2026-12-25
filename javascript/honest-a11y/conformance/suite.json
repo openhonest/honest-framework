@@ -1,0 +1,280 @@
+{
+  "module": "honest-a11y",
+  "note": "Portable honest-a11y conformance suite covering WCAG 2.1 AA landmarks, skip links, screen-reader-only annotations, live regions, images, buttons, form fields, element audits, and explicit Fault paths.",
+  "cases": [
+    {
+      "id": "landmark-main-default",
+      "function": "patchLandmark",
+      "args": ["main", ""],
+      "expected": { "role": "main", "aria-label": "Main content" }
+    },
+    {
+      "id": "landmark-navigation-custom",
+      "function": "patchLandmark",
+      "args": ["navigation", "  Site links  "],
+      "expected": { "role": "navigation", "aria-label": "Site links" }
+    },
+    {
+      "id": "landmark-search-default",
+      "function": "patchLandmark",
+      "args": ["search", ""],
+      "expected": { "role": "search", "aria-label": "Search" }
+    },
+    {
+      "id": "landmark-invalid",
+      "function": "patchLandmark",
+      "args": ["footer", ""],
+      "expected": {
+        "code": "landmark_invalid",
+        "message": "patchLandmark: expected role in [main, navigation, complementary, banner, contentinfo, region, search], received footer"
+      }
+    },
+    {
+      "id": "skip-link-custom",
+      "function": "patchSkipLink",
+      "args": ["#content", "Jump to content"],
+      "expected": { "href": "#content", "text": "Jump to content", "className": "ha-skip-link" }
+    },
+    {
+      "id": "skip-link-default-text",
+      "function": "patchSkipLink",
+      "args": ["#main", ""],
+      "expected": { "href": "#main", "text": "Skip to main content", "className": "ha-skip-link" }
+    },
+    {
+      "id": "skip-link-invalid-no-hash",
+      "function": "patchSkipLink",
+      "args": ["main", "Skip"],
+      "expected": {
+        "code": "skip_target_invalid",
+        "message": "patchSkipLink: expected target starting with '#', received main"
+      }
+    },
+    {
+      "id": "skip-link-invalid-bare-hash",
+      "function": "patchSkipLink",
+      "args": ["#", "Skip"],
+      "expected": {
+        "code": "skip_target_invalid",
+        "message": "patchSkipLink: expected target starting with '#', received #"
+      }
+    },
+    {
+      "id": "sr-only-valid",
+      "function": "patchSrOnly",
+      "args": ["  Opens in a new tab  "],
+      "expected": { "text": "Opens in a new tab", "className": "ha-sr-only" }
+    },
+    {
+      "id": "sr-only-empty-fault",
+      "function": "patchSrOnly",
+      "args": ["   "],
+      "expected": {
+        "code": "sr_text_empty",
+        "message": "patchSrOnly: expected non-empty screen-reader text, received empty"
+      }
+    },
+    {
+      "id": "live-polite-status-atomic",
+      "function": "patchLiveRegion",
+      "args": ["polite", "status", true],
+      "expected": { "aria-live": "polite", "aria-atomic": "true", "role": "status" }
+    },
+    {
+      "id": "live-assertive-alert",
+      "function": "patchLiveRegion",
+      "args": ["assertive", "alert", false],
+      "expected": { "aria-live": "assertive", "aria-atomic": "false", "role": "alert" }
+    },
+    {
+      "id": "live-off-none",
+      "function": "patchLiveRegion",
+      "args": ["off", "none", false],
+      "expected": { "aria-live": "off", "aria-atomic": "false", "role": "" }
+    },
+    {
+      "id": "live-invalid-priority",
+      "function": "patchLiveRegion",
+      "args": ["urgent", "alert", true],
+      "expected": {
+        "code": "live_priority_invalid",
+        "message": "patchLiveRegion: expected priority in [polite, assertive, off], received urgent"
+      }
+    },
+    {
+      "id": "live-invalid-mode",
+      "function": "patchLiveRegion",
+      "args": ["polite", "banner", true],
+      "expected": {
+        "code": "live_mode_invalid",
+        "message": "patchLiveRegion: expected mode in [status, alert, log, none], received banner"
+      }
+    },
+    {
+      "id": "image-decorative",
+      "function": "patchImageA11y",
+      "args": ["ignored", true, "desc-1"],
+      "expected": { "alt": "", "aria-hidden": "true", "role": "presentation" }
+    },
+    {
+      "id": "image-informative",
+      "function": "patchImageA11y",
+      "args": ["Quarterly chart", false, "chart-notes"],
+      "expected": { "alt": "Quarterly chart", "aria-describedby": "chart-notes" }
+    },
+    {
+      "id": "image-missing-alt-fault",
+      "function": "patchImageA11y",
+      "args": ["   ", false, ""],
+      "expected": {
+        "code": "missing_alt",
+        "message": "patchImageA11y: expected non-empty alt text for informative image, received empty"
+      }
+    },
+    {
+      "id": "button-custom-loading-mixed",
+      "function": "patchButtonA11y",
+      "args": ["mixed", true, false],
+      "expected": {
+        "aria-pressed": "mixed",
+        "aria-busy": "true",
+        "aria-disabled": "true",
+        "role": "button",
+        "tabindex": "0"
+      }
+    },
+    {
+      "id": "button-native-idle-none",
+      "function": "patchButtonA11y",
+      "args": ["none", false, true],
+      "expected": {
+        "aria-pressed": "",
+        "aria-busy": "false",
+        "aria-disabled": "false",
+        "role": "",
+        "tabindex": ""
+      }
+    },
+    {
+      "id": "button-invalid-pressed",
+      "function": "patchButtonA11y",
+      "args": ["toggled", false, true],
+      "expected": {
+        "code": "pressed_invalid",
+        "message": "patchButtonA11y: expected pressed in [true, false, mixed, none], received toggled"
+      }
+    },
+    {
+      "id": "field-invalid-with-count",
+      "function": "patchFieldA11y",
+      "args": [true, true, "bio-help", "bio-err", 42, 160],
+      "expected": {
+        "aria-required": "true",
+        "aria-invalid": "true",
+        "aria-describedby": "bio-help",
+        "aria-errormessage": "bio-err",
+        "charCountText": "42 of 160 characters"
+      }
+    },
+    {
+      "id": "field-valid-no-limit",
+      "function": "patchFieldA11y",
+      "args": [false, false, "note-help", "note-err", 0, 0],
+      "expected": {
+        "aria-required": "false",
+        "aria-invalid": "false",
+        "aria-describedby": "note-help",
+        "aria-errormessage": "",
+        "charCountText": ""
+      }
+    },
+    {
+      "id": "audit-img-ok",
+      "function": "auditElementA11y",
+      "args": ["img", { "decorative": false, "alt": "Logo" }],
+      "expected": { "valid": true, "severity": "none", "code": "ok", "detail": "img accessible" }
+    },
+    {
+      "id": "audit-img-missing-alt",
+      "function": "auditElementA11y",
+      "args": ["img", { "decorative": false, "alt": "" }],
+      "expected": {
+        "valid": false,
+        "severity": "error",
+        "code": "img_missing_alt",
+        "detail": "img element requires alt text or decorative flag"
+      }
+    },
+    {
+      "id": "audit-input-ok",
+      "function": "auditElementA11y",
+      "args": ["input", { "label": "", "ariaLabel": "Email" }],
+      "expected": { "valid": true, "severity": "none", "code": "ok", "detail": "input accessible" }
+    },
+    {
+      "id": "audit-input-unlabeled",
+      "function": "auditElementA11y",
+      "args": ["input", { "label": "", "ariaLabel": "" }],
+      "expected": {
+        "valid": false,
+        "severity": "error",
+        "code": "input_unlabeled",
+        "detail": "input element requires label or ariaLabel"
+      }
+    },
+    {
+      "id": "audit-button-ok",
+      "function": "auditElementA11y",
+      "args": ["button", { "text": "Save", "ariaLabel": "" }],
+      "expected": { "valid": true, "severity": "none", "code": "ok", "detail": "button accessible" }
+    },
+    {
+      "id": "audit-button-unnamed",
+      "function": "auditElementA11y",
+      "args": ["button", { "text": "", "ariaLabel": "" }],
+      "expected": {
+        "valid": false,
+        "severity": "error",
+        "code": "button_unnamed",
+        "detail": "button element requires text or ariaLabel"
+      }
+    },
+    {
+      "id": "audit-link-ok",
+      "function": "auditElementA11y",
+      "args": ["a", { "href": "/docs", "text": "Docs", "ariaLabel": "" }],
+      "expected": { "valid": true, "severity": "none", "code": "ok", "detail": "a accessible" }
+    },
+    {
+      "id": "audit-link-missing-href",
+      "function": "auditElementA11y",
+      "args": ["a", { "href": "", "text": "Docs", "ariaLabel": "" }],
+      "expected": {
+        "valid": false,
+        "severity": "error",
+        "code": "link_missing_href",
+        "detail": "a element requires non-empty href"
+      }
+    },
+    {
+      "id": "audit-link-unnamed",
+      "function": "auditElementA11y",
+      "args": ["a", { "href": "/docs", "text": "", "ariaLabel": "" }],
+      "expected": {
+        "valid": false,
+        "severity": "error",
+        "code": "link_unnamed",
+        "detail": "a element requires text or ariaLabel"
+      }
+    },
+    {
+      "id": "audit-invalid-tag",
+      "function": "auditElementA11y",
+      "args": ["div", {}],
+      "expected": {
+        "code": "tag_invalid",
+        "message": "auditElementA11y: expected tag in [img, input, button, a], received div"
+      }
+    }
+  ]
+}
