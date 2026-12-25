@@ -1,136 +1,132 @@
 # honest-state: Architecture Specification
 
-**Date:** June 2026 **Status:** Active **Author:** Adam Zachary Wasserman
+**Date:** June 2026 | **Status:** Active | **Author:** Adam Zachary Wasserman
 
 ---
 
-honest-state is a small module. It does one thing: it states the law that governs every kind of state in the framework, and it names the single mutator and the home module for each kind. The mechanics of each kind live in that home module — honest-state does not re-describe them. What has no other home, and is the reason honest-state exists, is the law itself and the checks that enforce it.
+`honest-state` defines the single-mutator law governing every kind of state in the framework, maps each kind to its single mutator and home module, and specifies the `honest-check` rules enforcing that law. Each home module specifies the mechanics of its own state kind without duplication here.
 
 ## 1. There Is No "The State"
 
-Two ground truths govern everything.
+We govern state management in the framework with two core rules:
 
-**1. There is no such thing as "the state."** There are many *kinds* of state, and each kind deserves its own treatment, store, and handling. The DOM is the store for *individual user* state — one kind among many, not "the" store. Login/session state that must be visible to every instance in a horizontally-scaled deployment lives in a shared store. Persisted domain state lives in the database. Conflating these — the mistake every general-purpose "state manager" makes — is the disease.
+1. **Partition state into distinct kinds:** Each kind needs its own store, ownership boundary, and lifecycle. The browser DOM stores individual user state, a shared store holds login and session records across horizontally scaled instances, and the database holds persisted domain records. When programmers lump these incompatible stores into one generic "state manager," they conflate unrelated ownership models.
+2. **Bound mutation so we can verify every path:** When arbitrary code paths can mutate data from anywhere, the reachable state space grows beyond exhaustive verification. We enforce one invariant to keep that space bounded:
 
-**2. Freely changeable state is the enemy.** When anything can change state from anywhere, the number of states the program can reach explodes beyond what anyone can follow, and that is exactly what makes software impossible to check — the very thing this framework exists to defeat. Hence the law:
+> **Every declared region of state has exactly one mutator** — one actor or code boundary allowed to modify it.
 
-> **Every declared piece of state has exactly one mutator** — one piece of code allowed to change it.
-
-One mutator means one place to look; the set of changes stays small; small is what makes checking every case possible. This is not a rule bolted on — it is the spine that the ordinary boundary write (stored state), the DOM-as-single-store (user state), HC-P016 (closures), and the HC-P004 global-read clause (module state) are each a part of.
+When you restrict each declared state region to a single mutator, you keep the transition surface small enough for exhaustive checking. This single law unifies boundary writes for stored records (`HC-ST001`), the DOM-as-single-store rule for user inputs (`HC-ST002`), checks on closure mutations (`HC-P016`), and module-global read restrictions (`HC-P004`).
 
 ### 1.1 The single-mutator law, precisely
 
-The unit of ownership is the **declared piece of state**, not the physical store. A *declaration* (e.g. the DATAOS manifest) carves a store into owned regions — which is what lets more than one writer touch the same physical store without contention.
+We assign ownership to each **declared region of state** rather than to the whole physical store. A manifest (such as the DATAOS manifest) partitions one physical store into separate owned regions so multiple writers can operate without contention.
 
-A second mutator of a store is legitimate **if and only if** it is:
+We permit a second writer on the same physical store **if and only if** it is:
 
-- **honest** — it does not *hide* the state it mutates, and
-- **disjoint** — it does not *touch* any state another mutator already owns.
+- **honest**, meaning it declares every region it writes; and
+- **disjoint**, meaning it never writes to a region owned by another writer.
 
-Two honest, disjoint mutators of one store are not a synchronization problem; they never write the same declared state. Two mutators of the *same* declared state always are. And "shared across N instances" never means "N mutators": a shared store with a single authoritative writer keeps the law intact under horizontal scaling — **share the store, keep the writer singular.**
+Two honest, disjoint writers on one physical store never contend because they write to separate regions. Two writers sharing the *same* region always contend. Horizontal scaling across `N` instances preserves this law when you share the store behind one authoritative writer: **share the store, keep the writer singular.**
 
 ### 1.2 The taxonomy of state kinds
 
-Every piece of state belongs to exactly one kind, and every kind names exactly one mutator:
+You must assign every mutable record to one row in this table, and each row names one mutator:
 
 | Kind of state | Lives in | Single mutator |
 |---|---|---|
 | Individual user state | manifest-declared regions of the DOM | the user (any user-initiated action) |
-| Server (SSE) state | non-declared regions of the DOM (alerts/notifications) | the server / alert source (honest-alerts) |
+| Server (SSE) state | non-declared regions of the DOM (alerts/notifications) | the server / alert source (`honest-alerts`) |
 | Shared session / login | a shared store (scale-out) | the auth provider |
-| Persisted domain state | the database | a declared honest-persist write boundary |
+| Persisted domain state | the database | a declared `honest-persist` write boundary |
 | Cache | at / preferably across an I/O boundary | refresh-from-source (only write) |
 | Transient request state | the chain (the manifest), in-memory | a link's return value (functional threading) |
 | Static config | process memory, frozen at startup | startup (then read-only) |
 | Dynamic config (flags, A/B) | an external flag store | the flag service (app only reads) |
 | Contended writes (db write / mutex / flag) | on the other side of a queue | the queue's single consumer |
-| A conceptual value built across several pure functions | held by the orchestrator in memory, persisted when it must survive a restart | the orchestrator (it applies each pure function's return) |
+| Conceptual record built across pure steps | held by the orchestrator in memory, persisted when it must survive a restart | the orchestrator (applies each pure step's return) |
 
-The acceptance test for a row: **can you name exactly one mutator?** If a candidate kind seems to need two, it is really two kinds — or one is a derived view, not state. (That test is how static and dynamic config separated, and how the non-declared DOM resolved to a side effect rather than state.)
+Every row must pass one acceptance test: you must be able to name exactly one mutator. Whenever a candidate kind appears to need two mutators, you actually have either two distinct kinds of state or one mutable store plus a derived view. Using that test, we separated static config from dynamic config and classified non-declared DOM nodes as derived projections.
 
-**When several pure functions contribute to one value, the orchestrator is that value's single mutator.** A pure function cannot mutate: it computes and returns. So a value built up across several pure functions has exactly one place it changes, the orchestrator that invokes them and applies each return. This is the single-mutator law read from the orchestrator's side, and `honest-design-architecture.md` states it as part of the orchestrator's declared responsibility. When that value is state the module encapsulates and must keep across a restart, it persists in the module's home store rather than living only in memory.
+When multiple pure steps contribute to one conceptual record, **the orchestrator acts as its single mutator**. Because each pure function computes and returns without mutating arguments, the orchestrator becomes the sole place where that record updates as it invokes each step and applies each return (`honest-design-architecture.md`). Whenever the module must preserve that record across restarts, the orchestrator persists it in the module's home store instead of keeping it only in memory.
 
 ### 1.3 The DOM, fully decomposed
 
-"The DOM is the state store" is imprecise; this is the exact statement. The DOM is not state — *part* of it is:
+Only declared regions of the DOM hold mutable state. We partition the DOM into three roles:
 
-- **manifest-declared regions** are **user state**; the single mutator is the user. A server round-trip (HTMX swap) and an in-browser JS change are two *mechanisms* of that one mutator, not two mutators.
-- **server/SSE-driven regions** are **server state** (honest-alerts); the single mutator is the server/alert source — a legitimate *second* mutator of the DOM because it is honest (non-hiding) and disjoint (it never touches a manifest slot).
-- **everything else** is a **side effect** — a derived projection of the two above, with no mutator of its own. It is re-derived, never written (the cache pattern).
+- **Manifest-declared regions** hold **user state**, mutated solely by the user. A server round-trip (HTMX swap) and an in-browser JavaScript update are two mechanisms for that single user mutator.
+- **Server/SSE-driven regions** hold **server state** (`honest-alerts`), mutated solely by the server or alert source. The server qualifies as a second DOM mutator because it declares what it writes and never touches a manifest slot.
+- **All other DOM regions** act as **derived projections** of the two regions above, with no mutator of their own; the browser re-derives them rather than writing them directly.
 
-So every part of the DOM is either declared state with exactly one mutator, or a pure projection of state. No hidden, unowned, indiscriminately-mutable corner remains.
+Every DOM node is therefore either declared state with one mutator or a pure projection, leaving no unowned mutable corner.
 
 ---
 
 ## 2. Where Each Kind Lives
 
-honest-state names each kind's home; the mechanics live there. Two of these homes are **canonical and normative for every language and framework** — they are patterns, not Python or HTMX details:
+`honest-state` maps each kind of state to its home module, where the mechanics live. Two homes are **canonical and normative across every language and framework**:
 
-- **User / on-screen state → DATAOS, in honest-DOM.** The DOM is the store; the user is the single mutator; the state is the manifest-declared subset. The manifest, and the read/apply/observe primitives that operate on it, are specified in `honest-DOM-architecture.md`. DATAOS is the canonical model for user state across all implementations.
-- **Domain state → a honest-type state machine.** A piece of domain state that moves through named conditions (an order: pending → paid → shipped) is a `state_machine` in honest-type; its single mutator is `transition()`, a pure function from (state, event) to the next state or a fault. The machine, its data shape, and its transition semantics are specified in `honest-type-architecture.md` §9. The honest-type state machine is the canonical model for domain-state transitions across all implementations. The *stored value* of that state lives in the database and is written by an ordinary honest-persist boundary write.
-- **Server (SSE) state → honest-alerts.** The alert source is the single mutator; it writes only non-declared DOM regions (see §1.3).
-- **Shared session / login state → a shared store** visible to all instances, with one authoritative writer (the auth provider; see `honest-auth-architecture.md`).
-- **Persisted domain value, cache, transient request state, config, contended writes** → as the taxonomy (§1.2) names them; each is written only by its single mutator, in its home module.
+- **User / on-screen state → DATAOS, in `honest-DOM`:** The browser DOM is the store, the user is the single mutator, and the DATAOS manifest names the owned subset. `honest-DOM-architecture.md` specifies the manifest and the `collect`/`apply`/`observe` primitives.
+- **Domain transitions → an `honest-type` state machine:** Domain records moving through named lifecycle states (such as an order moving `pending → paid → shipped`) use a `state_machine` in `honest-type`, whose single mutator is the pure `transition(state, event)` function (`honest-type-architecture.md` §9). The database holds the persisted snapshot, updated through an `honest-persist` write boundary.
+- **Server (SSE) state → `honest-alerts`:** The alert source acts as the single mutator and writes only to non-declared DOM regions (§1.3).
+- **Shared session / login → a shared store:** All instances read the shared store while the auth provider serves as its single authoritative writer (`honest-auth-architecture.md`).
+- **Persisted domain records, cache, transient request data, config, and contended writes:** Each kind lives in the home module named in §1.2 and updates only through its declared mutator.
 
-honest-state itself defines no primitives. If you are looking for `collect`/`apply`/`observe`, they are honest-DOM; if you are looking for `state_machine`/`transition`, they are honest-type.
+`honest-state` defines no runtime primitives of its own. Use `honest-DOM` for `collect`/`apply`/`observe` and `honest-type` for `state_machine`/`transition`.
 
 ---
 
 ## 3. honest-check Integration — enforcing one mutator
 
-The single-mutator law is not asserted and hoped for; it is enforced by honest-check rules, each covering one way a second mutator could appear:
+`honest-check` enforces the single-mutator law through four rules, each blocking a distinct way an unauthorized second mutator can appear:
 
 | Rule | What it stops |
 |---|---|
-| HC-P004 (global-read clause) | module-level mutable state read inside a non-boundary function — hidden process-wide state with no declared mutator |
-| HC-P016 | a closure that mutates a captured variable via `nonlocal` — hidden state carried across calls |
-| HC-ST001 (boundary-write) | a write to persisted state anywhere but an I/O-boundary function; honest-persist is itself the boundary layer and is not policed |
-| HC-ST002 (DOM-as-single-store) | a shadow copy of user state outside the manifest-declared DOM |
+| `HC-P004` (global-read clause) | module-level mutable globals read inside a non-boundary function |
+| `HC-P016` | closures mutating captured variables via `nonlocal` |
+| `HC-ST001` (boundary-write) | writes to persisted storage outside an I/O-boundary function (`honest-persist` itself is the boundary layer) |
+| `HC-ST002` (DOM-as-single-store) | shadow copies of user state cached outside the manifest-declared DOM |
 
-State machines are honest-type vocabularies, so the HC-SM rules apply to every honest-type `state_machine`:
+Because state machines use `honest-type` vocabularies, `honest-check` also applies the `HC-SM` rules to every `state_machine`:
 
 | Rule | Description |
 |---|---|
-| HC-SM01 | State referenced in the transition table not in the states vocabulary |
-| HC-SM02 | Event referenced in the transition table not in the events vocabulary |
-| HC-SM03 | State is unreachable (no transition leads to it and it is not initial) |
-| HC-SM04 | Non-terminal state has no outgoing transitions (dead state) |
-| HC-SM05 | Initial state not in the states vocabulary |
+| `HC-SM01` | State referenced in the transition table is absent from the states vocabulary |
+| `HC-SM02` | Event referenced in the transition table is absent from the events vocabulary |
+| `HC-SM03` | State is unreachable (neither initial nor targeted by any transition) |
+| `HC-SM04` | Non-terminal state has no outgoing transitions (dead state) |
+| `HC-SM05` | Initial state is absent from the states vocabulary |
 
-Because states and events are honest-type vocabularies, these checks reuse the Set-intersection and reachability algorithms in `honest-check-architecture.md`. No new machinery is required.
+`honest-check` reuses its existing set-intersection and reachability routines (`honest-check-architecture.md`) to evaluate these `HC-SM` rules with no new engine machinery.
 
-**The DOM-as-single-store rule is a static check, not a runtime one — do not conclude otherwise.** It is natural to think "a tool can't know which data is *user state* without running the app." That is wrong. User state is declared in the templates: the DATAOS manifest and the elements its selectors point at say exactly which parts of the page hold user state and how each is read. Code generation from the templates is deterministic, so nothing about user state is discovered at runtime — it is fixed by the templates and knowable before the code runs. honest-check reads the templates through the shared parser (the same one it uses for Python and JavaScript), takes the declared user-state keys from the manifest, and flags any second copy kept elsewhere. If you find yourself deferring this rule as "runtime-only," re-read this paragraph: **it is in the templates, and generation is deterministic.**
+**`honest-check` verifies the DOM-as-single-store rule directly from source files and templates before execution.** Programmers declare user state explicitly in templates through the DATAOS manifest and its selectors, and template code generation is deterministic. `honest-check` parses templates alongside Python and JavaScript through `honest-parse`, reads the declared keys from the manifest, and flags any shadow copy stored elsewhere.
 
 ### 3.1 HC-ST001 detection, precisely
 
-HC-ST001 fires on one shape: a call that writes persisted state, sitting inside a function that is not a boundary. The rule reuses the boundary machinery HC-P004 already uses, so the two questions it answers are the same two HC-P004 answers, with one substitution.
+`HC-ST001` triggers whenever a non-boundary function invokes a persisted-state writer. It reuses `HC-P004`'s boundary classification and checks two sets:
 
-**Which call writes persisted state.** The writer set is the functions honest-persist declares with `side_effect writes "database"`. A call writes persisted state when the file’s own imports resolve it to a function in that declared set, whether through the module namespace, a direct import, or a local alias. Unbound names and calls outside that set do not count as writes. A new declaration immediately joins the set.
+- **Persisted-state writers:** `honest-check` collects every function in `honest-persist` declared with `side_effect writes "database"`. Whenever a file's imports resolve a call to one of those functions—through a module namespace, direct import, or local alias—`honest-check` classifies it as a persisted-state write. Unbound names and calls outside that set never trigger `HC-ST001`, and newly declared writers join the set automatically.
+- **Boundary functions:** Following `HC-P004`, `honest-check` treats any function decorated with `@boundary` or `@link(boundary=True)` as a boundary. On the error path, `honest-check` also inspects the module's `.hd` file and clears findings inside any function marked `boundary_in`, `boundary_out`, or `reader`. Writes inside boundaries pass; writes inside interior functions fail `HC-ST001`. Module-scope writes outside any function do not fire, matching `HC-P004`.
 
-**Which function is a boundary.** The same test as HC-P004: a function carrying `@boundary` or `@link(boundary=True)` is a boundary, and on the error path the module's `.hd` is consulted — a function the `.hd` marks `boundary_in`, `boundary_out` or `reader` is a boundary too, and the finding is dropped. A write inside such a function is the legitimate boundary write the taxonomy names; a write inside an interior function is the violation. A write at module scope, inside no function, does not fire, exactly as a module-scope I/O call does not fire HC-P004.
-
-**honest-persist is not policed, and this needs no special case.** Its database writes sit inside its declared output boundaries. Calls to those locally defined functions do not arrive through an import from `honest_persist`, so the writer-resolution step finds nothing to flag inside that package.
+`honest-persist` needs no special exemption. Its database writes live inside its own declared output boundaries, and local calls inside `honest-persist` never arrive via an import from `honest_persist`, so `HC-ST001` flags nothing there.
 
 ### 3.2 HC-ST002 detection, precisely
 
-A shadow copy of user state is hard to recognize in the general case, so HC-ST002 names the one shape that creates it in honest-framework code: a program caches the result of `collect`. honest-dom's `collect(manifest)` reads the current user state fresh off the DOM every time a program calls it, which is what keeps the DOM the single store. A program that calls `collect` once and keeps the result in a lasting place reads from that stale copy afterward, and the page and the copy drift apart — the exact second store DATAOS forbids.
+`HC-ST002` detects shadow copies of user state by targeting the pattern that creates them in Honest Framework code: caching the return value of `collect`. Whenever code calls `honest-dom`'s `collect(manifest)`, it reads fresh user state from the DOM. If you save that return value in a lasting binding, later reads see stale data that drifts from the page.
 
-**The one shape that fires.** A JavaScript file binds the result of a `collect` call to a variable at module top level, as in `const state = collect(manifest)` or `export let rows = collect(manifest)`. A module-level binding outlives the call and becomes a store of its own, which is the same violation the client-state rule names when it says user state never lives in a module variable. The rule resolves `collect` through the file's own import from honest-dom — `import { collect } from "honest-dom"`, or an aliased `import { collect as read } from "honest-dom"` — so a `collect` that no honest-dom import binds is a different function and does not fire. The call may sit anywhere inside the bound value: `collect(m)`, `collect(m).filter(keep)`, and `wrap(collect(m))` each cache what `collect` read, so each fires.
-
-**What does not fire.** A `collect` call inside a function, whose result the function hands straight to `send` or `apply` and then drops, keeps no copy and does not fire — that is the honest transient read the primitive is built for. A `collect` bound at module scope that no honest-dom import resolves does not fire, and the rule runs only over JavaScript, because `collect` is a client-side primitive.
-
-**Dormant until honest-dom ships.** No honest-dom package exists yet, so no file imports `collect`, and the rule reports nothing across the framework today, exactly as HC-REF004 reports nothing while no honest-format manifest is configured. The rule is written and tested against planted sources, and it gains teeth the day honest-dom ships `collect` and application code imports it. An adapter that routes `collect`'s result into a host framework's own state, such as React `useState`, commits the same violation, but that check belongs to the adapter, because core honest-check does not model React or Vue.
+- **Firing pattern:** `HC-ST002` flags any JavaScript file binding `collect` output to a module-level variable (for example, `const state = collect(manifest)` or `export let rows = collect(manifest)`), because module bindings outlive the call and form a second store. `honest-check` resolves `collect` through the file's `honest-dom` import (`import { collect } from "honest-dom"` or an alias like `import { collect as read } from "honest-dom"`), ignoring unrelated functions named `collect`. Expressions wrapping the call at module top level—such as `collect(m)`, `collect(m).filter(keep)`, or `wrap(collect(m))`—all fire.
+- **Permitted patterns:** Functions calling `collect` locally, handing the result directly to `send` or `apply`, and discarding it keep no shadow copy and pass cleanly. Unresolved module-level `collect` calls also pass, and `honest-check` runs `HC-ST002` only on JavaScript files because `collect` is a client-side primitive.
+- **Activation status:** Until `honest-dom` ships and client code imports `collect`, `HC-ST002` emits no findings on existing framework code (just as `HC-REF004` stays quiet without an `honest-format` manifest). We test `HC-ST002` against planted violations today, and it activates automatically once application code imports `collect` from `honest-dom`. Framework adapters handle checking whether code copies `collect` output into host UI state (such as React `useState`), because core `honest-check` does not model third-party UI frameworks.
 
 ---
 
 ## 4. honest-test Integration
 
-Because states and events are honest-type vocabularies, honest-test generates exhaustive tests for every honest-type state machine automatically: every declared transition is exercised; every (state, event) pair absent from the table is verified to produce a `no_transition` fault; adversarial neighbours of every state and event name are verified to produce `invalid_state` / `invalid_event` faults; and terminal-state enforcement is verified for every declared terminal state. No developer input is required beyond the machine definition. The cross-kind single-mutator law is verified by the honest-check rules in §3.
+Because states and events are `honest-type` vocabularies, `honest-test` generates exhaustive tests automatically for every `honest-type` state machine. The test suite exercises every declared transition, verifies that every undeclared `(state, event)` pair returns a `no_transition` fault, tests adversarial neighbors of state and event names for `invalid_state` and `invalid_event` faults, and confirms terminal-state enforcement for every terminal state. Programmers supply only the machine definition, while `honest-check` enforces the cross-kind single-mutator law (§3).
 
 ---
 
 ## 5. Conformance
 
-honest-state's own conformance is the law and its enforcement: every declared piece of state names exactly one mutator, and the honest-check rules in §3 fire on each way a second mutator could appear. The mechanics of each kind are conformed in their home modules — DATAOS in `honest-DOM`, the state machine in `honest-type`, server state in `honest-alerts`.
+`honest-state` achieves conformance through the single-mutator law and its enforcement: every declared state kind names one mutator, and the `honest-check` rules in §3 block every unauthorized second mutator. Each home module conforms its own mechanics—DATAOS in `honest-DOM`, state machines in `honest-type`, and server alerts in `honest-alerts`.
 
-The conformance suite is `python/honest-state/conformance/suite.json`, beside the module and run by its gate. Its cases are language-agnostic data — input and expected output — so a second-language implementation proves conformance by running the same file. Its cases assert: each taxonomy row names exactly one mutator; a second mutator of a declared region is flagged unless it is honest and disjoint; and each §3 honest-check rule fires on a planted violation and stays silent on the honest form.
+The module's verification gate runs `python/honest-state/conformance/suite.json` as language-agnostic test data (inputs and expected outputs), so implementations in any language prove conformance against the same file. The suite verifies that each taxonomy row names one mutator, flags any non-disjoint or undeclared second mutator on a declared region, and confirms that every §3 `honest-check` rule fires on planted violations while passing valid code.

@@ -1,172 +1,165 @@
 # Reading Order and Document Key
 
-**Date:** October 6, 2026 **Status:** Active **Scope:** every specification and prose document in this repository
+We maintain this guide as the active index for every specification and prose document in the repository.
 
-The repository holds 17,671 lines of Markdown across 52 files, plus 2,745 lines of Gherkin in `specs/features/` and two machine-readable files, `specs/rules.json` and `specs/finite-testability-vectors.json`. The build order in the framework spec is the nearest thing to a front door, and it answers a different question.
+The repository holds roughly 19,400 lines of Markdown across 67 files, 12,900 lines of Gherkin across 23 feature files in `specs/features/`, and two machine-readable definitions (`specs/rules.json` and `specs/finite-testability-vectors.json`).
 
-This document answers three questions. Which documents are canonical. What each document assumes you have already read. Which order to read them in, for each of four reasons someone picks up the repository.
+Use this guide to find which documents are canonical, what background each one assumes, and which reading path matches your goal.
 
-## The build order is not a reading order
+## Why the build order makes a poor reading order
 
-The framework spec, "Bootstrapping a New Language Implementation," lines 333 to 448, gives a dependency order for building an implementation. It is correct for that purpose and wrong for reading.
+In `specs/01-framework/honest-framework-spec.md`, the section **"Bootstrapping a New Language Implementation"** (lines 335–460) lists modules in dependency order so you can implement the toolchain from scratch. Following that same order when reading the specs works backwards for human understanding.
 
-`parse` is first to build and has a short architecture spec that carries none of the vocabulary. `design` is second to build and introduces the `.hd` declaration format, which almost nothing else can be understood without. `type` is third and carries the concepts every other module assumes: manifest, recognizer, vocabulary, slot, binding, link, chain, fault, and rejection. A reader who follows the build order starts with the thinnest module spec in the tree and reaches the vocabulary on the third stop.
+When you build from scratch, you implement `parse` first, `design` second, and `type` third. As a reader, starting with `parse` gives you a tiny 51-line spec without any core vocabulary, and you would only meet the fundamental concepts (`manifest`, `recognizer`, `vocabulary`, `slot`, `binding`, `link`, `chain`, `fault`, and `rejection`) on your third stop.
 
-Reading order runs the other way. Concepts first, then the gate that enforces them, then the modules that use them, then the research apparatus that measures them.
+Instead, read the concepts first, move to the gate enforcing them, continue through the modules building on them, and finish with the empirical research setup.
 
-## Track 1: evaluating the claim (about 1,400 lines)
+## Track 1: Evaluating the framework (~1,500 lines)
 
-For a reader deciding whether the framework is worth more time. Four documents, in this order.
+Start here if you are deciding whether Honest Framework is worth a deeper look. Read these five documents in order:
 
-1. `README.md`, all 66 lines. The gate is the definition: code that passes `honest-check` is Honest Code, and there is no partial credit.
-2. `specs/GLOSSARY.md`, 68 lines. Every coined word in one table. Read it before any spec, not as a lookup afterward. The specs do not re-define their terms.
-3. `specs/01-framework/honest-framework-spec.md`, lines 9 to 70 and 226 to 331. The definition, the origin, apophasis, the comparison with Haskell and Elixir, and the verification model. Skip the rest of this document on a first pass.
-4. `specs/01-framework/honest-formal-method.md`. The formal system $(V, A, R)$, Trusted Computing Base, four mechanical rules of inference, and the explicit soundness/bound statement for the `Formal` adoption tier.
-5. `principles/poka-yoke.md`, 173 lines. Why each rule exists: a design decision earns its place by making a named category of bug impossible to write.
+1. Read `README.md` (~175 lines) to see concrete code passing linters and unit tests, failing `honest-check`, and clearing the full structural, live execution, and mutation gate.
+2. Read `specs/GLOSSARY.md` (~90 lines) before opening any spec, because the specs use coined framework terms without re-defining them.
+3. Read the opening sections of `specs/01-framework/honest-framework-spec.md` (*Definition*, *Origin*, *Vision*, *Apophasis*, lines 9–70) plus *Comparison with Compiler-Enforced and Language-Level Purity* and *The Verification Model* (lines 226–334). You can skip the rest on a first pass.
+4. Read `specs/01-framework/honest-formal-method.md` (~106 lines) for the formal $(V, A, R)$ model, the Trusted Computing Base, the four mechanical rules of inference, and the explicit soundness bounds for the `Formal` adoption tier.
+5. Read `principles/poka-yoke.md` (~173 lines) to see the concrete bug category each rule prevents, such as silent fallbacks or hidden mutable state.
 
-A reader who stops here has the argument and none of the machinery.
+If you stop after these five files, you will understand the core argument, architecture, and trade-offs without getting buried in implementation details.
 
-## Track 2: implementing the framework in a new language (about 8,100 lines)
+## Track 2: Implementing the framework in a new language (~8,500 lines)
 
-The longest track, and the one the build order was written for. Read in this order, which is the build order with the two documents that explain the vocabulary moved to the front.
+Follow this track if you plan to port Honest Framework to another language. We keep the dependency build order after putting the core vocabulary and type model up front:
 
-1. `specs/GLOSSARY.md`, 68 lines.
-2. `specs/02-code-quality/honest-type-architecture.md`, all 1,786 lines, read in order. This is the concept core: `classify()`, composed types, Maybe, the manifest, state machines, the chain execution model, fault and rejection semantics, and the conformance suite. Sections 14 and 15 are one-paragraph pointers to honest-check and honest-test and take a minute each.
-3. `specs/02-code-quality/honest-design-architecture.md`, 293 lines. The `.hd` format, the four-column model, the intermediate representation, and the reader. Every module below declares itself in `.hd`, so this precedes the rest. `methodology/declaration-review-cycle.md`, 277 lines, is the companion: how a `.hd` is brought into agreement with its code, stated as checks over the reader's output. Read it when you start authoring declarations, not before.
-4. `specs/02-code-quality/honest-parse-architecture.md`, 39 lines. The one parser: one reader that touches tree-sitter, one orchestrator that places source by its path, the closed grammar set, and the pure tree helpers. Short, and it grounds every "source is parsed" claim below.
-5. `specs/02-code-quality/honest-check-architecture.md`, all 1,737 lines. The canonical rule set, 52 rules in 12 families, with the algorithm for each. Section 9.4, adoption levels, is the part an adopter will ask about first.
-6. `specs/02-code-quality/honest-test-architecture.md`, 1,080 lines. Generation, honesty tests, mutation adequacy, and coverage.
-7. `specs/honest-conformance-suite.md`, 775 lines. The 45 laws an implementation is measured against, by module.
-8. `specs/finite-testability.md`, 94 lines. The shared predicate that `honest-check` enforces as a gate and the Slop Audit measures as an instrument. Short, and it settles what "testable" means for both.
-9. The remaining code-quality specs, in build order: `honest-errors` (237), `honest-gherkin` (385), `honest-observe` (1,653), `honest-rca` (165), `honest-persist` (1,306), `honest-auth` (301), `honest-state` (113), `honest-features` (583).
-10. The application-production specs, in build order: `honest-page` (483), `honest-DOM` (377), `honest-format` (250), `honest-components` (489), `honest-alerts` (694), the proposed `honest-dispatch` (322) as its last-mile companion, `honest-boot` (87). Read `honest-alerts` sections 1 and 2 before `honest-page` section 4, for the reason given under Known defects.
+1. Start with `specs/GLOSSARY.md` (~90 lines) for core terminology.
+2. Read `specs/02-code-quality/honest-type-architecture.md` (~1,491 lines) straight through. It defines the concept core: `classify()`, composed types, `Maybe`, the manifest, state machines, chain execution, fault and rejection semantics, and the conformance suite. You can skim sections 14 and 15 quickly, since they point to `honest-check` and `honest-test`.
+3. Read `specs/02-code-quality/honest-design-architecture.md` (~385 lines) for the `.hd` declaration format, the four-column model, the intermediate representation (IR), and the reader. Every module below declares itself in `.hd`, so read this file first. Keep `methodology/declaration-review-cycle.md` (~277 lines) handy once you start writing `.hd` files; it explains how to reconcile a `.hd` file with its source code.
+4. Read `specs/02-code-quality/honest-parse-architecture.md` (~51 lines) for the single tree-sitter parser boundary, the path-to-grammar orchestrator, the closed grammar set, and the pure tree helpers. It is short and grounds every parsing claim in the later specs.
+5. Read `specs/02-code-quality/honest-check-architecture.md` (~1,649 lines) for the rule catalog (60 rules enforced at `Declared`, 61 with opt-in `HC-R006`, and 70 cataloged in `specs/rules.json` including `Formal`-tier and test-time rules) along with each rule's detection algorithm. Read section 9.4 (*Adoption Levels*) first if you want to see how teams adopt rules incrementally.
+6. Read `specs/02-code-quality/honest-test-architecture.md` (~1,096 lines) for live exhaustive test generation, runtime honesty monitors, mutation adequacy, and 100% coverage rules.
+7. Read `specs/honest-conformance-suite.md` (~796 lines) for the cross-language conformance laws by module.
+8. Read `specs/finite-testability.md` (~94 lines) for the shared testability predicate used by both `honest-check` (as a gate) and Slop Audit (as a measurement tool). It is short and defines what "finitely testable" means for both tools.
+9. Read the remaining code-quality specs in build order: `honest-errors` (243), `honest-gherkin` (391), `honest-observe` (1,755), `honest-rca` (163), `honest-persist` (1,048), `honest-auth` (370), `honest-state` (136), and `honest-features` (390).
+10. Read the application-production specs in build order: `honest-page` (459), `honest-DOM` (361), `honest-format` (252), `honest-components` (481), `honest-alerts` (748), the draft `honest-dispatch` (322), and `honest-boot` (87). Read sections 1 and 2 of `honest-alerts` before section 4 of `honest-page` to avoid forward references (see *Known defects still open* below).
 
-`honest-estimate` (194 lines) is not in this track. It is authoring tooling that reads the `.hd` intermediate representation, and nothing depends on it.
+You can skip `honest-estimate` (~201 lines) during a language port. It is standalone tooling reading the `.hd` IR, and no other module depends on it.
 
-## Track 3: writing application code (about 900 lines)
+## Track 3: Writing application code (~1,000 lines)
 
-For a programmer who has to work inside the discipline, not build it.
+Start here if you are writing application code under Honest Framework rather than building the toolchain itself:
 
-1. `specs/02-code-quality/honest-code-principles.md`, 65 lines, twenty practices. `python/honest-check/PRINCIPLES-COVERAGE.md` maps each one to the rule that enforces it, and names the two that no rule enforces yet.
-2. `specs/GLOSSARY.md`, 68 lines.
-3. `specs/02-code-quality/honest-check-architecture.md`, sections 4.2, 5, 7, and 9.4. The rules that fire on application code, their form in each language, how to suppress one honestly, and what an adoption level commits to.
-4. `methodology/contract-testing.md`, 152 lines, and `methodology/root-cause-analysis.md`, 43 lines.
-5. `articles/honest-type-magic-article.md`, 256 lines, for the declarative attribute surface, and `articles/honest-testing-article.md`, 218 lines, for why nobody writes the tests.
+1. Read `specs/02-code-quality/honest-code-principles.md` (~63 lines) for twenty everyday coding practices, and pair it with `python/honest-check/PRINCIPLES-COVERAGE.md` to see which rules enforce each practice.
+2. Read `specs/GLOSSARY.md` (~90 lines) for plain-English definitions of the core terms.
+3. Read sections 4.2, 5, 7, and 9.4 of `specs/02-code-quality/honest-check-architecture.md` to see which rules fire on application code, how they map to each language, how you document suppressions, and what each adoption tier enforces.
+4. Read `methodology/contract-testing.md` (~152 lines) and `methodology/root-cause-analysis.md` (~43 lines) for practical guides on contract tests and evidence-based debugging.
+5. Read `articles/honest-type-magic-article.md` (~256 lines) for the declarative HTML attribute syntax, and `articles/honest-testing-article.md` (~218 lines) for how generated live tests replace hand-written boilerplate.
 
-## Track 4: reviewing the research (about 1,100 lines)
+## Track 4: Reviewing the research (~1,100 lines)
 
-For a reviewer, a board member, or anyone judging the empirical claims.
+Read these documents if you are reviewing the methodology, empirical claims, or conformance audit:
 
-1. `specs/research-protocol.md`, 264 lines. The study design, the instrumentation, and the arm's-length team requirement.
-2. `specs/finite-testability.md`, 94 lines, in particular section 5, the gate and meter asymmetry, and section 9, governance and independence.
-3. `specs/honest-conformance-suite.md`, "Conformance Levels" and the appendix on laws not testable by property-based testing.
-4. `specs/02-code-quality/honest-test-architecture.md`, section 9.6, mutation adequacy.
-5. `SPEC-CONFORMANCE-AUDIT.md`, 148 lines. What is built against what is specified, module by module.
-6. `INSTRUMENT_CONE_SYNTHESIS.md`, 87 lines, flagged in its own first line as a placeholder.
+1. Read `specs/research-protocol.md` (~264 lines) for the study design, instrumentation, and arm's-length team requirements.
+2. Read `specs/finite-testability.md` (~94 lines), focusing on section 5 (how the gate differs from the measurement tool) and section 9 (governance and independence).
+3. Read *Conformance Levels* and the appendix in `specs/honest-conformance-suite.md` covering laws requiring verification outside property-based tests.
+4. Read section 9.6 of `specs/02-code-quality/honest-test-architecture.md` on source mutation adequacy.
+5. Read `SPEC-CONFORMANCE-AUDIT.md` (~148 lines) to compare built packages against their specs module by module.
+6. Read `INSTRUMENT_CONE_SYNTHESIS.md` (~87 lines), an exploratory epistemic note marked as a placeholder on its first line.
 
 ## Document key
 
-One line per document. "Assumes" names what a reader needs first. "Canonical" means no other document overrides it.
+The tables below summarize every document in the repository, its approximate line count, what it decides, and what you should read beforehand. We mark the authoritative source for each topic as **Canonical**.
 
 ### Root
 
 | Document | Lines | What it decides | Assumes |
 |---|---|---|---|
-| `specs/READING-ORDER.md` | this file | Four reading tracks, the document key, and the editorial defects still open. | nothing |
-| `README.md` | 66 | The gate is the definition of Honest Code. Repository map, hook setup, relationship to the Slop Audit. | nothing |
-| `SPEC-CONFORMANCE-AUDIT.md` | 148 | Built against specified, per module, as of July 8, 2026. | the module specs |
-| `PLAN-GENX-SUBSUMPTION.md` | 55 | Approved, partly executed. `honest-format` landed; the other genX spokes unstarted. | honest-format |
-| `integration-test-challenge.md` | 150 | The public challenge. Opens at the M2 milestone, bounties contingent on grant funding. | the gate |
-| `INSTRUMENT_CONE_SYNTHESIS.md` | 87 | Placeholder, says so in line 1. The epistemic argument, not a spec. | nothing |
+| `specs/READING-ORDER.md` | this file | Lists the four reading tracks, the document key, and open documentation discrepancies. | nothing |
+| `README.md` | ~175 | Gives the front-door overview, 60-second gate reproduction, repo map, trade-offs, and limits. | nothing |
+| `SPEC-CONFORMANCE-AUDIT.md` | 148 | Compares built code against specs per module (snapshot as of July 8, 2026). | the module specs |
+| `PLAN-GENX-SUBSUMPTION.md` | 55 | Tracks the migration plan; `honest-format` landed while other genX spokes remain unstarted. | `honest-format` |
+| `integration-test-challenge.md` | 150 | Describes the public verification challenge opening at milestone M2 (bounties depend on grant funding). | the verification gate |
+| `INSTRUMENT_CONE_SYNTHESIS.md` | 87 | Serves as a draft placeholder (noted on line 1) sketching the epistemic argument rather than a formal spec. | nothing |
 
 ### Principles and methodology
 
 | Document | Lines | What it decides | Assumes |
 |---|---|---|---|
-| `specs/02-code-quality/honest-code-principles.md` | 65 | **Canonical and only.** Twenty practices at the level of daily decisions. | nothing |
-| `principles/poka-yoke.md` | 173 | Why a rule earns its place: it eliminates a named bug category or it does not ship. | nothing |
-| `methodology/contract-testing.md` | 152 | How to map a user journey to functions and write tests that mean something. | the vocabulary |
-| `methodology/root-cause-analysis.md` | 43 | Apophasis applied to debugging: attest the negative under a stated evidence set. | the framework spec on apophasis |
-| `methodology/declaration-review-cycle.md` | 277 | How a module's `.hd` is brought into agreement with its code, as a loop of propose, review, remediate, with the reviewer's checks stated as predicates over the reader's output. | honest-design |
+| `specs/02-code-quality/honest-code-principles.md` | 63 | **Canonical.** Lists twenty daily coding practices for Honest Code. | nothing |
+| `principles/poka-yoke.md` | 173 | Explains why we ship a rule only when it eliminates a named category of bug. | nothing |
+| `methodology/contract-testing.md` | 152 | Shows how to map user journeys to functions and write meaningful contract tests. | the glossary |
+| `methodology/root-cause-analysis.md` | 43 | Applies apophatic reasoning to debugging by attesting what evidence rules out. | the framework spec on apophasis |
+| `methodology/declaration-review-cycle.md` | 277 | Defines the propose-review-remediate loop keeping a module's `.hd` declaration aligned with its code. | `honest-design` |
 
 ### Framework tier
 
 | Document | Lines | What it decides | Assumes |
 |---|---|---|---|
-| `specs/GLOSSARY.md` | 68 | **Canonical.** Every coined term, in plain words. A term absent here does not belong in a spec. | nothing |
-| `specs/01-framework/honest-framework-spec.md` | 1,198 | **Canonical** for the vision, apophasis, the verification model, the build order, the architecture overview, the naming conventions, and the HTML attribute prefix registry. The `honest-py`, `honest-js`, and `honest-rails` sections are the only place those three layers are described. | the glossary |
-| `specs/finite-testability.md` | 94 | **Canonical.** The predicate shared by the gate and the audit, its verdicts, and the governance separating them. | nothing |
-| `specs/honest-conformance-suite.md` | 775 | **Canonical** for the 45 laws, by module, with property-based skeletons. | honest-type §1 to §11 |
-| `specs/research-protocol.md` | 264 | The study design and the function-point mapping. | the conformance suite |
-| `specs/01-framework/event-modules-spec.md` | 373 | `honest-publish`, `honest-queue`, `honest-itil`, and `honest-forecast`. Proposed, not in the build order. | honest-observe |
-| `specs/01-framework/event-modules-possibilities.md` | 157 | Exploratory notes behind the above. | the above |
-| `specs/features/*.feature` | 2,745 | Executable Gherkin for 14 modules. The behavioural contract in the form the engine runs. | the module's spec |
+| `specs/GLOSSARY.md` | ~90 | **Canonical.** Defines every coined term used in the specs in plain English. | nothing |
+| `specs/01-framework/honest-framework-spec.md` | 1,042 | **Canonical** for the vision, apophasis, verification model, build order, architecture overview, naming conventions, and HTML attribute prefix registry; also covers `honest-py`, `honest-js`, and `honest-rails`. | the glossary |
+| `specs/01-framework/honest-formal-method.md` | 106 | **Canonical** for the formal $(V, A, R)$ specification, TCB, inference rules, and `FormalAttestation` bounds. | the glossary |
+| `specs/finite-testability.md` | 94 | **Canonical.** Defines the finite-testability predicate shared by `honest-check` and Slop Audit, its verdicts, and governance boundaries. | nothing |
+| `specs/honest-conformance-suite.md` | 796 | **Canonical** for the cross-language conformance laws by module, with property-based test skeletons. | `honest-type` §1–§11 |
+| `specs/research-protocol.md` | 264 | Defines the empirical study design and the mapping to function points. | the conformance suite |
+| `specs/01-framework/event-modules-spec.md` | 303 | Proposes `honest-publish`, `honest-queue`, `honest-itil`, and `honest-forecast` (outside the current build order). | `honest-observe` |
+| `specs/01-framework/event-modules-possibilities.md` | 157 | Captures exploratory design notes behind `event-modules-spec.md`. | `event-modules-spec.md` |
+| `specs/features/*.feature` | 12,904 | Provides executable Gherkin specs across 23 feature files run directly by the BDD engine. | the corresponding module spec |
 
 ### Code-quality tier
 
 | Document | Lines | What it decides | Assumes |
 |---|---|---|---|
-| `honest-type-architecture.md` | 1,786 | **Canonical** for `classify()`, composed types, Maybe, the manifest, state machines (§9), chains, and fault semantics. Read in order; nothing in it is superseded. | the glossary |
-| `honest-design-architecture.md` | 293 | **Canonical** for `.hd`, the four-column model, the intermediate representation, and the validator. | honest-type §1 to §7 |
-| `honest-parse-architecture.md` | 39 | **Canonical** for the one parser: one reader onto tree-sitter, one orchestrator that places source by path, the closed grammar set, and the pure tree helpers. | honest-design |
-| `honest-check-architecture.md` | 1,737 | **Canonical** for all 52 rules, the three invocation surfaces, suppression policy, and adoption levels. | honest-type, honest-design |
-| `honest-test-architecture.md` | 1,080 | **Canonical** for generation, honesty tests, mutation adequacy, and coverage. | honest-check, honest-gherkin |
-| `honest-gherkin-architecture.md` | 385 | **Canonical** for the BDD engine. Built before `test`, which runs on it. | honest-type |
-| `honest-errors-architecture.md` | 237 | **Canonical** for the report intermediate representation, normalization, behaviour policy, and the rate limiter. Normalizes a browser error object and a Python exception into one report. | honest-type |
-| `honest-observe-architecture.md` | 1,653 | **Canonical** for the event envelope, projections, OpenTelemetry export, browser instrumentation, and threshold feedback. | honest-type, honest-errors |
-| `honest-rca-architecture.md` | 165 | **Canonical** for the causal intermediate representation, the fixpoint traversal, and the attestation. | honest-observe, methodology/root-cause-analysis |
-| `honest-persist-architecture.md` | 1,306 | **Canonical** for schema, query, pool, and migration. Section 10 is the forbidden list. | honest-type, honest-observe |
-| `honest-auth-architecture.md` | 301 | **Canonical** for the `AuthProvider` contract and boundary actor resolution. Authorization is ordinary business logic, not this module. | honest-type |
-| `honest-state-architecture.md` | 113 | **Canonical** for the six kinds of state and the single-mutator law. Defines no primitives of its own; the state machine is honest-type §9. | honest-type, honest-DOM |
-| `honest-features-architecture.md` | 583 | **Canonical** for flags as a bounded vocabulary, the handler table, and the A/B middleware. | honest-type, honest-check, honest-test, honest-observe |
-| `honest-estimate-architecture.md` | 194 | Size, cost, and duration from the `.hd` surface. Section 15 lists what must be locked before it is load-bearing. Not in the build order. | honest-design |
+| `honest-type-architecture.md` | 1,491 | **Canonical** for `classify()`, composed types, `Maybe`, the manifest, state machines (§9), chains, and fault semantics. | the glossary |
+| `honest-design-architecture.md` | 385 | **Canonical** for `.hd` syntax, the four-column model, the IR, and the declaration validator. | `honest-type` §1–§7 |
+| `honest-parse-architecture.md` | 51 | **Canonical** for the single tree-sitter parser boundary, path-based grammar dispatch, closed grammar set, and pure tree helpers. | `honest-design` |
+| `honest-check-architecture.md` | 1,649 | **Canonical** for the rule catalog, invocation surfaces, suppression policy, and adoption levels (`Structural` through `Formal`). | `honest-type`, `honest-design` |
+| `honest-test-architecture.md` | 1,096 | **Canonical** for exhaustive test generation, live honesty monitors, mutation adequacy, and 100% coverage checks. | `honest-check`, `honest-gherkin` |
+| `honest-gherkin-architecture.md` | 391 | **Canonical** for the pure BDD execution engine `honest-test` runs on. | `honest-type` |
+| `honest-errors-architecture.md` | 243 | **Canonical** for normalizing browser errors and server exceptions into one `ExceptionReport`, policy dispatch, and rate limiting. | `honest-type` |
+| `honest-observe-architecture.md` | 1,755 | **Canonical** for the append-only event envelope, pure projections, OpenTelemetry export, browser instrumentation, and threshold feedback. | `honest-type`, `honest-errors` |
+| `honest-rca-architecture.md` | 163 | **Canonical** for the causal IR, fixpoint traversal, and apophatic root-cause attestation. | `honest-observe`, `methodology/root-cause-analysis` |
+| `honest-persist-architecture.md` | 1,048 | **Canonical** for schema-as-data, pure diff migrations, query data structures, pooling, and the forbidden-patterns list (§10). | `honest-type`, `honest-observe` |
+| `honest-auth-architecture.md` | 370 | **Canonical** for the `AuthProvider` contract and boundary actor resolution (authorization stays in ordinary business logic). | `honest-type` |
+| `honest-state-architecture.md` | 136 | **Canonical** for the six kinds of state and the single-mutator law (state-machine mechanics live in `honest-type` §9). | `honest-type`, `honest-DOM` |
+| `honest-features-architecture.md` | 390 | **Canonical** for bounded feature-flag vocabularies, handler tables, and A/B middleware. | `honest-type`, `honest-check`, `honest-test`, `honest-observe` |
+| `honest-estimate-architecture.md` | 201 | Estimates size, cost, and duration from the `.hd` IR (standalone tooling outside the build order). | `honest-design` |
 
 ### Application-production tier
 
 | Document | Lines | What it decides | Assumes |
 |---|---|---|---|
-| `honest-page-architecture.md` | 483 | **Canonical** for the six required surfaces, the bootstrap sequence, the token set, and the route map. | honest-type, honest-alerts §1 to §2 |
-| `honest-DOM-architecture.md` | 377 | **Canonical** for DATAOS: `collect()`, `apply()`, `observe()`. | honest-state §1 |
-| `honest-format-architecture.md` | 250 | **Canonical** for the `hf-*` attribute grammar, the format vocabulary, and the declared manifest HC-REF004 resolves against. | honest-DOM |
-| `honest-components-architecture.md` | 489 | **Canonical** for atoms, molecules, organisms, and the CSS namespace contract. Its own orientation section comes first. | honest-page, honest-format |
-| `honest-alerts-architecture.md` | 694 | **Canonical** for actors, the mailbox as projection, the routing table, and `send_and_wait()`. | honest-observe, honest-persist, honest-auth |
-| [`honest-dispatch-architecture.md`](03-application-production/honest-dispatch-architecture.md) | 322 | **Draft** contract for delivery packets, channel adapters, and typed delivery outcomes. | honest-alerts |
-| `honest-boot-architecture.md` | 87 | **Canonical** for the client bootloader. Last in the build order, shortest document in the tier. | honest-DOM, honest-format, honest-components |
+| `honest-page-architecture.md` | 459 | **Canonical** for the six required page surfaces, bootstrap sequence, token set, and route map. | `honest-type`, `honest-alerts` §1–§2 |
+| `honest-DOM-architecture.md` | 361 | **Canonical** for DATAOS (`collect()`, `apply()`, `observe()`). | `honest-state` §1 |
+| `honest-format-architecture.md` | 252 | **Canonical** for the `hf-*` attribute grammar, format vocabulary, and declared manifest checked by `HC-REF004`. | `honest-DOM` |
+| `honest-components-architecture.md` | 481 | **Canonical** for atoms, molecules, organisms, and the CSS namespace contract. | `honest-page`, `honest-format` |
+| `honest-alerts-architecture.md` | 748 | **Canonical** for actors, mailbox projections, routing tables, and `send_and_wait()`. | `honest-observe`, `honest-persist`, `honest-auth` |
+| [`honest-dispatch-architecture.md`](03-application-production/honest-dispatch-architecture.md) | 322 | **Draft** contract for delivery packets, channel adapters, and typed delivery outcomes. | `honest-alerts` |
+| `honest-boot-architecture.md` | 87 | **Canonical** for the client bootloader — the last and shortest spec in the build order. | `honest-DOM`, `honest-format`, `honest-components` |
 
 ### Articles and implementation notes
 
-| Document | Lines | What it is |
+| Document | Lines | What it covers |
 |---|---|---|
-| `articles/honest-advantages.md` | 152 | What the framework does that popular frameworks do not. |
-| `articles/honest-testing-article.md` | 218 | Why the test suite is generated rather than written. |
-| `articles/honest-type-magic-article.md` | 256 | The unordered attribute token form. |
-| `python/README.md` | 100 | Reference implementation layout and gate commands. |
-| `python/GLOSSARY.md` | 109 | Python-specific terms. Read after `specs/GLOSSARY.md`, not instead of it. |
-| `python/CONTRIBUTING.md` | 91 | The five gates a commit must pass. |
-| `python/honest-check/README.md` | 102 | Checker usage. |
-| `python/honest-check/COMPLIANCE-AUDIT.md` | 27 | The checker checked against itself. |
-| `python/honest-check/PRINCIPLES-COVERAGE.md` | 33 | Which principles have a rule. |
-| `javascript/README.md`, `ruby/README.md` | 54, 45 | Placeholders. |
-| `python/tree-sitter-honest-hd/README.md`, `python/tree-sitter-honest-jinja/README.md` | 5, 5 | Stubs. |
+| `articles/honest-advantages.md` | 152 | Compares what Honest Framework enforces against mainstream frameworks. |
+| `articles/honest-testing-article.md` | 218 | Explains how generated live tests replace hand-written test suites. |
+| `articles/honest-type-magic-article.md` | 256 | Explains the unordered declarative attribute syntax. |
+| `python/README.md` | ~110 | Summarizes the Python packages, their status, and the gate commands. |
+| `python/GLOSSARY.md` | 109 | Defines Python-specific terms to read after `specs/GLOSSARY.md`. |
+| `python/CONTRIBUTING.md` | ~100 | Explains contributor rules, package internals, and the pre-commit gates. |
+| `python/honest-check/README.md` | 102 | Shows how to run `honest-check`. |
+| `python/honest-check/COMPLIANCE-AUDIT.md` | 27 | Audits `honest-check` against its own rules. |
+| `python/honest-check/PRINCIPLES-COVERAGE.md` | 40 | Maps each of the 20 principles to its enforcing rules. |
+| `javascript/README.md` | ~55 | Documents the four built client-tier JS packages (`honest-dom`, `honest-boot`, `honest-format`, `honest-components`) and the JS seed roadmap. |
+| `ruby/README.md` | ~45 | Outlines the Phase 2 Ruby bootstrapping roadmap (no Ruby packages built yet). |
+| `python/tree-sitter-honest-hd/README.md`, `python/tree-sitter-honest-jinja/README.md` | 5, 5 | Provides minimal stubs for the custom tree-sitter grammars. |
 
 ## Known defects still open
 
-Fifteen documentation defects were found by reading the tree and eleven were fixed in the same pass, so they are not listed here. What follows is what remains, each one either a judgment call that needs a person or work with a cost.
+We still track several documentation discrepancies below because they require either a maintainer decision or a fresh audit pass:
 
-**Law counts disagree between the suite and the protocol.** `specs/honest-conformance-suite.md` defines 45 laws across 7 modules: Core 21, Full adds 16, Complete adds 8. `specs/research-protocol.md` says 50 laws across 12 modules, Core 20, Full 42, Complete 50. The function-point estimate in that document's appendix is built on the 50. One of the two numbers is the real one, and the research output depends on which. This needs a decision, not an edit.
-
-**`SPEC-CONFORMANCE-AUDIT.md` contradicts itself, table against detail.** The summary table gives `honest-persist` as SPEC-COMPLETE; the detail section heading reads "SUBSET (SQLite/Turso substantial; Postgres non-functional)." The table gives `honest-DOM` as complete for its observable logic; the detail heading reads "SUBSET (~45% of Full)." The table gives `honest-features` 10 of 10 library functions; the detail heading says 9 of 9. `honest-design` and `honest-rca` have table rows and no detail section at all. Reconciling these means re-auditing those four modules, which is real work rather than a correction.
-
-**The audit counts 36 checker rules and 15 modules.** The honest-check row reads "36 of 36 static rules," against 52 in the canonical summary and the 47 the adoption levels assign. The closing score reads "of 15 modules," against 19 in the build order. Each figure counts something narrower than the canonical set, and neither says what.
-
-**Two rules belong to no adoption level.** HC-P018 and HC-REF005 are specified, are statically decidable, and appear in no level. honest-check §9.4 now says so rather than leaving the gap silent, but the rules still need placing.
-
-**Two principles are stated and unenforced.** No Implicit Defaults (14) and Atomic Test-and-Set Over Check-Then-Act (19). Both are decidable from source, so both are candidates for a rule. `python/honest-check/PRINCIPLES-COVERAGE.md` now records this.
-
-**`page` and `alerts` each assume the other.** The build order gives `page → type` and `alerts → errors, observe, persist, state, auth`, with no edge between them. But `honest-page-architecture.md` §2 requires three honest-alerts surfaces and §4 specifies the SSE wiring contract, while the framework spec says alerts mounts into page. Whichever is read first needs a forward reference. Reading `honest-alerts` §1 and §2 before `honest-page` §4 is the shorter detour.
-
-**Six modules have no feature file.** `specs/features/` covers 14 modules. `design`, `page`, `DOM`, `format`, `components`, and `boot` have none.
-
-**`principles/poka-yoke.md` references `AGENTS.md`, which is not in the tree.**
-
-**`honest-estimate` is specified and absent from the build order.** The spec places it downstream of honest-design and calls it authoring tooling. Either the build order should name it or the spec should say it is deliberately outside the order.
+- **The conformance suite and research protocol disagree on law counts.** `specs/honest-conformance-suite.md` defines 45 laws across 7 modules (Core 21, Full +16, Complete +8), whereas `specs/research-protocol.md` counts 50 laws across 12 modules (Core 20, Full 42, Complete 50) and bases its appendix estimate on 50. A maintainer needs to decide which count is canonical.
+- **`SPEC-CONFORMANCE-AUDIT.md` contradicts itself between its summary table and detail notes.** Its summary table marks `honest-persist` as `SPEC-COMPLETE` while the detail notes call it `SUBSET (SQLite/Turso substantial; Postgres non-functional)`. Its table marks `honest-DOM` complete for observable logic while the detail notes call it `SUBSET (~45% of Full)`. Its table lists `honest-features` at 10 of 10 functions while the detail heading says 9 of 9, and `honest-design` and `honest-rca` have table rows without detail notes. We need to re-audit those four packages to reconcile the file.
+- **`SPEC-CONFORMANCE-AUDIT.md` reports stale rule and module counts.** Its `honest-check` row counts 36 rules against 60 currently enforced at `Declared` (70 cataloged in `specs/rules.json`), and its summary scores 15 modules against the broader workspace build order.
+- **`PRINCIPLES-COVERAGE.md` lags on Principle 14, and we have not yet automated Principle 19.** `HC-P015` (and `HC-P019` for `dict.get` defaults) now enforces Principle 14 (*No Implicit Defaults*), though `PRINCIPLES-COVERAGE.md` still marks it unenforced. We still have no automated rule for Principle 19 (*Atomic Test-and-Set Over Check-Then-Act*).
+- **`honest-page` and `honest-alerts` reference each other.** The build order puts `page → type` and `alerts → errors, observe, persist, state, auth` with no edge between them, yet `honest-page-architecture.md` §2–§4 requires three `honest-alerts` surfaces and SSE wiring while the framework spec mounts alerts into page. Read `honest-alerts` §1–§2 before `honest-page` §4 to avoid forward references.
+- **Five modules still lack `.feature` files.** `specs/features/` covers most modules across 23 `.feature` files, while `honest-design`, `honest-DOM`, `honest-format`, `honest-components`, and `honest-boot` have none yet.
+- **`principles/poka-yoke.md` points to `AGENTS.md`, which does not exist in this repository.**
+- **`honest-estimate` sits outside the build order.** Its spec places it downstream of `honest-design` as authoring tooling, so we should either add it to the build order in `honest-framework-spec.md` or state explicitly that it stays outside it.

@@ -1,60 +1,70 @@
 # Finite-testability: the shared definition
 
-Status: v0.2, locked core. **Tool-neutral and shared.** This is the common definition of finite-testability that the Honest Framework gate (honest-check `HC-P018`, honest-test §4.8) and the Slop Audit meter (`L1.18` / `L1.19`) both build on. It is **coupled to neither tool**: each implements it independently and both are checked against the same conformance vectors (`finite-testability-vectors.json`). Neither tool imports the other; the audit **cites** this definition and **vendors** the vectors by case id.
+We publish this v0.2 spec as a locked, tool-neutral, shared reference. Here we define the common finite-testability criterion used by both the Honest Framework gate (`honest-check` `HC-P018`, `honest-test` §4.8) and the Slop Audit meter (`L1.18` / `L1.19`). Both tools implement it independently and pass the same conformance vectors (`finite-testability-vectors.json`). Neither tool imports the other: Slop Audit **cites** this spec and **vendors** the vectors by case id.
 
-Interim location note: this document lives under `honest-framework/specs/` only because the Foundation repository is not yet initialised. It is a standalone artifact intended for a neutral Foundation home and is relocatable without change. Placement does not imply ownership by the framework.
+Interim location note: this spec currently lives under `honest-framework/specs/` only because the Foundation repository is not yet initialized. Maintainers can relocate it to a neutral Foundation home without change; its current directory does not imply framework ownership.
 
 ## 1. The predicate
 
-A piece of state is **testability-neutral** iff the production decisions reaching it partition its domain into a statically-enumerable finite set of equivalence classes.
+We classify a field `S` as **testability-neutral** iff the host's production decisions reaching `S` partition `S`'s domain into a statically-enumerable finite set of equivalence classes.
 
-**Partition-count, not value-count.** The cost is the number of equivalence classes the reaching decisions impose on the state, not the cardinality of the state's values. `if count >= max` carves a 64-bit integer into two classes, so an integer that only ever meets comparisons against constants is cheap. A value used as an unbounded lookup key is not: the decision it reaches has an unbounded arm-space.
+We measure **partition-count rather than value-count**: testability scales with how many equivalence classes the host's branches impose on `S`, rather than how many values `S` can hold. For example, `if count >= max` splits a 64-bit integer into two classes, so a counter compared only against constants stays cheap to test. By contrast, if the host uses `S` as an unbounded lookup key, the lookup creates an unbounded arm-space, so `S` fails the predicate.
 
-**Observe-only** state — written but never reaching any production decision — is the degenerate neutral case: an empty reaching-set.
+The gate and the meter treat **observe-only state** as the degenerate neutral case with an empty reaching-set whenever an observer writes `S` and no production decision reads `S`.
 
 ## 2. Definitions
 
-- **Production decision.** A site whose outcome depends on a value: a branch condition, a `match`/dispatch arm selector, an effect argument, a return value, or a call argument to a non-asserter.
-- **Reaching-domain of S.** The set of distinct values of state S that can reach a production decision.
-- **Partition.** The equivalence classes the reaching decisions impose on the reaching-domain (e.g. `>= max` imposes two classes; a dispatch over a closed vocabulary imposes one class per member).
-- **Observe-only.** S reaches no production decision (empty reaching-set). Written by an observer/boundary, read only by an asserter.
-- **Bounded target set (of a call).** The callees a call site can invoke are a finite, statically-visible set. Its complement — an unbounded target set — makes the reaching-domain uncomputable (§6).
-- **Call-target position.** A reference to S that is the callee of a call site: `S(...)`, `await S(...)`. S supplies *what runs*; it is not an operand any arm selector reads.
-- **Injected collaborator.** State bound exactly once, at construction or at module definition, whose every non-assignment reference is in call-target position. It is never mutated, never passed as a bare argument, never returned whole, and never read into a condition.
+- We define a **production decision** as any site where the host uses a value to choose an action—a branch condition, a `match` or dispatch selector, an effect argument, a return value, or a call argument to a non-asserter.
+- We define the **reaching-domain of S** as all distinct values of `S` able to reach a production decision.
+- We define a **partition** as the equivalence classes imposed on the reaching-domain by production decisions (for example, `>= max` imposes two classes, while dispatching over a closed vocabulary imposes one class per member).
+- We call `S` **observe-only** when `S` reaches no production decision (an empty reaching-set); an observer or boundary writes `S`, and only an asserter reads `S`.
+- We call a call site's **target set bounded** when all callees it can invoke form a finite, statically-visible set. When a call site has an unbounded target set, the meter cannot compute the reaching-domain (§6).
+- We say a reference to `S` is in **call-target position** when it serves directly as the callee of a call site (`S(...)`, `await S(...)`). In this position, the host invokes `S` to choose *what executes* without reading `S` as an operand in an arm selector.
+- We define an **injected collaborator** as a field `S` bound once at construction or module setup whose every non-assignment reference appears in call-target position. The host never mutates `S`, never passes `S` as a bare argument, never returns `S` whole, and never reads `S` into a condition.
 
 ## 3. Verdicts
 
-Every piece of state resolves to exactly one of three verdicts:
+The gate and the meter assign every field `S` exactly one of three verdicts:
 
-- **NEUTRAL** — the reaching partition is a statically-enumerable finite set (or empty). Finitely testable.
-- **PROMISCUOUS** — the reaching partition is *provably* unbounded (e.g. a shared-write value reaching an unbounded-key dispatch). Not finitely testable; a proven finding.
-- **UNRESOLVED** — the reaching-set cannot be decided statically within the analysis scope (§6). Fail-closed: counted against testability, but disclosed as *undetermined*, never asserted as promiscuous.
+- **NEUTRAL** means `S`'s reaching partition forms a statically-enumerable finite set (or is empty), so `honest-test` can test `S` finitely.
+- **PROMISCUOUS** means `S`'s reaching partition is *provably* unbounded (for example, a shared-write field reaching an unbounded-key dispatch), so the tool proves `S` is not finitely testable.
+- **UNRESOLVED** means the tool cannot decide `S`'s reaching-set statically within the analysis scope (§6). The tool fails closed, counting `S` against testability while reporting `S` as *undetermined* rather than asserting `S` is promiscuous.
 
 ## 4. Operational rules
 
-- **Analysis scope is the class or module, not the function.** Instance-state writers and self-branches are the methods of the class, enumerable with no whole-program pass. At function scope everything escapes; at class scope most instance state resolves.
-- **Returns are output, not promiscuity.** A returned value is NEUTRAL for the function that produces it; covering the returned domain is the caller's concern (compositional). Returns are never fail-closed.
-- **Fail-close (UNRESOLVED) only on** a value passed to an unbounded call target, or reflective/dynamic access that hides the reaching-set. A shared-write value reaching an unbounded-partition decision is PROMISCUOUS (proven), not merely unresolved.
-- **Call-target position is compositional, exactly as return position is.** Invoking state is not a decision *on* that state: the call site does not read S's value to select an arm. So the meter does not fail-close here, and it does not assume the answer either. It follows the call result the same way it follows any other call result, and computes what the host does with it. Three outcomes fall out. If the result is returned or discarded, nothing partitions S's domain: the reaching-set is empty and S is NEUTRAL, drives-a-decision *no*. If the result reaches a branch, the partition is the host's own arm count, which is finite: S is NEUTRAL, drives-a-decision *yes*, because the host distinguishes only a collaborator whose answer takes one arm from a collaborator whose answer takes another. If the result reaches an unbounded decision, the ordinary rules apply and S is PROMISCUOUS. What the collaborator does when it runs is the collaborator's own finite-testability, exactly as covering a returned value's domain is the caller's. The rule is about S alone. The **arguments** passed through `S(...)` still reach an unbounded target and stay UNRESOLVED, so §6's decidability precondition is untouched.
-- **An injected collaborator must be provably still the thing that was injected.** The verdict above is a proof, so it needs its premises checked, and three constructs defeat them. **Not instance state:** the rule reaches only state whose writers are enumerable, which by the scope rule above means the fields of a class or struct, bound where the value is constructed. A module-level slot holding a callable — a C function pointer, a module global — has no enumerable writer set at all, because any compilation unit can assign it, so it stays UNRESOLVED. **Rebinding:** a call target assigned in more than one place is runtime rebinding of dispatch, the construct honest-test §4.8 rejects, where which callee is live at a call site depends on invisible history. **Reaching in:** writing through the slot (`S.attr = v`) or mutating S in place makes the host depend on the collaborator's internal shape, which the host cannot enumerate. Any one of the three keeps S UNRESOLVED. References that are neither a call target nor one of these constructs are ordinary references, and the ordinary rules decide them.
-- **Bounded includes declared-closed-set dynamic access.** `getattr`/`setattr`/`import` whose name argument ranges over a *declared closed set* (a vocabulary, a watch-list, an enum) has a bounded target set and is NEUTRAL. The violation is an *unbounded* name argument, not dynamism as such (this is the bounded-vs-unbounded, not static-vs-dynamic, line).
+- The meter analyzes each **class or module as a whole** rather than one function at a time. Class methods contain all writers to instance fields and all self-branches, so the meter can enumerate them without a whole-program pass. At function scope everything escapes; at class scope most instance fields resolve.
+- The meter treats **returns as outputs**: when a function returns `S`, the meter assigns `NEUTRAL` to `S` for that function because the caller owns covering the returned domain (compositional). Returned values never fail closed.
+- The meter **fails closed to `UNRESOLVED`** only when the host passes `S` to an unbounded call target or hides the reaching-set behind reflective or dynamic access. When a shared-write field reaches an unbounded-partition decision, the meter proves `S` is `PROMISCUOUS` rather than unresolved.
+- The meter treats **call-target position compositionally**, just like return position: when the host invokes `S(...)`, the call site never reads `S` to choose an arm. Instead of failing closed or guessing, the meter tracks what the call returns like any other returned value and inspects how the host uses it:
+  - If the host returns or discards what `S(...)` returns, nothing partitions `S`'s domain, so the meter assigns `NEUTRAL` (`drives-a-decision = no`).
+  - If the host branches on what `S(...)` returns, the host's finite arm count bounds the partition, so the meter assigns `NEUTRAL` (`drives-a-decision = yes`) because the host distinguishes only collaborator responses taking different arms.
+  - If the host feeds what `S(...)` returns into an unbounded dispatch, the ordinary rules apply and the meter assigns `PROMISCUOUS`.
+
+  The collaborator owns its own testability check when it runs, just as a caller owns a returned value's domain. We apply this clause to `S` alone; any **arguments** passed through `S(...)` still reach an unbounded target and stay `UNRESOLVED`, preserving §6's decidability precondition.
+- The meter verifies **injected collaborator identity**: because the proof relies on `S` remaining the originally injected collaborator, three constructs defeat its premises and keep `S` `UNRESOLVED`:
+  - **Not instance state:** the meter applies this clause only to fields with enumerable writers—fields of a class or struct bound at construction. Because any compilation unit can assign a module-level callable slot (such as a C function pointer or a module global), the meter cannot enumerate its writers and keeps it `UNRESOLVED`.
+  - **Rebinding:** if the host assigns a call target in more than one place, it introduces runtime rebinding of dispatch (the construct rejected by `honest-test` §4.8), making the live callee depend on hidden history.
+  - **Reaching in:** if the host writes through the slot (`S.attr = v`) or mutates `S` in place, the host depends on internal collaborator structure the meter cannot enumerate.
+
+  Whenever the host uses `S` outside call-target position or outside these three constructs, the meter evaluates `S` under the ordinary rules.
+- The meter treats **declared closed-set dynamic access as bounded**: when the host calls `getattr`, `setattr`, or `import` with a name drawn from a *declared closed set* (a vocabulary, watch-list, or enum), the callee set remains bounded and the meter assigns `NEUTRAL`. Only an *unbounded* name argument triggers a violation, drawing the line between bounded and unbounded rather than static and dynamic.
 
 ## 5. Two forces, one predicate: the gate/meter asymmetry
 
-The same predicate is realised two ways, because the two tools have different evidence:
+The two tools enforce the same predicate differently because they have different evidence:
 
-- **The gate** (Honest Framework, declaration-aware). It *demands* the property be locally provable and rejects code that is not: a decision must dispatch over a closed set (`HC-P001`), a domain must be a declared Set (honest-type), a call target must be bounded (`HC-P018`). Instrumentation that holds observe-only state is recognised by **declaration** — a role, a boundary marker, or an explicit `# honest: disable <rule> <reason>` — never by guessing. The gate achieves finite-testability by construction: it forbids the constructs that create unbounded reaching-domains, so it never needs to compute the partition.
-- **The meter** (Slop Audit, declaration-agnostic). It cannot demand structure, because it audits any repository. It *infers* the reaching-domain from the AST and **fail-closes to UNRESOLVED** whatever it cannot prove, then discloses that blindness (§7). Clean code earns the neutral verdict by being provably local; the burden is on the code.
+- **The gate** (Honest Framework, declaration-aware) requires local provability and rejects non-conforming code: `honest-check` requires closed-set dispatch (`HC-P001`), `honest-type` requires declared Sets, and `HC-P018` requires bounded call targets. Programmers mark observe-only instrumentation explicitly by **declaration**—via a role, a boundary marker, or `# honest: disable <rule> <reason>`—never by guesswork. By forbidding constructs that create unbounded reaching-domains, the gate establishes finite-testability by construction without computing partitions.
+- **The meter** (Slop Audit, declaration-agnostic) audits arbitrary repositories without requiring upfront declarations. It infers the reaching-domain from the AST, **fails closed to UNRESOLVED** wherever it lacks proof, and publishes that coverage gap (§7). Code receives a `NEUTRAL` verdict only when the meter can prove its reaching-domain locally, keeping the burden of proof on the code.
 
-Same definition, different amount of evidence, different force: the gate rejects, the meter measures.
+Both tools apply one shared definition using different evidence: the gate rejects non-conforming code, while the meter measures arbitrary repositories.
 
 ## 6. The decidability precondition
 
-The reaching-domain is undecidable in the sound direction precisely when dynamic dispatch, reflection, `getattr`/`import` from unbounded input, or monkeypatching make "where does S go, and what reads it" unknowable. The gate's rejection of exactly those constructs (`HC-P018` for unbounded call targets, honest-test §4.8 for runtime rebinding) is therefore not incidental hygiene: it is the precondition that makes the partition **locally computable**. The gate manufactures the decidability the meter otherwise lacks; the meter fail-closes on the same constructs and names them.
+The meter cannot soundly compute the reaching-domain whenever dynamic dispatch, reflection, `getattr`/`import` on unbounded input, or monkeypatching obscure where `S` flows and what reads `S`. The gate rejects those exact constructs (`HC-P018` for unbounded call targets and `honest-test` §4.8 for runtime rebinding) because excluding them makes the partition **locally computable**. The gate enforces the decidability precondition upfront, while the meter fails closed on those constructs and names them.
 
 ## 7. Coverage disclosure (meter obligation)
 
-A meter over arbitrary code MUST publish its own coverage beside the ratio — the cone of light turned on its own blindness. The disclosure is **mandatory and decomposable**, never a bare scalar (a scalar lies by aggregation: "90% resolvable" can hide that 100% of the security-critical state fail-closed). It is a two-dimensional matrix, reported per module and per finding-band:
+Any meter auditing arbitrary code MUST publish its coverage beside the ratio so readers can inspect unanalyzed regions. The meter MUST report a **decomposable** matrix rather than a single scalar, because an aggregate figure such as "90% resolvable" can hide the fact that 100% of security-critical fields failed closed. Meters report this two-dimensional matrix per module and per finding-band:
 
 |                | observe-only | drives-a-decision |
 |----------------|--------------|-------------------|
@@ -62,11 +72,11 @@ A meter over arbitrary code MUST publish its own coverage beside the ratio — t
 | PROMISCUOUS    | count        | count             |
 | UNRESOLVED     | count        | **headline blind spot** |
 
-The **UNRESOLVED-and-drives-a-decision** cell is the load-bearing hole: where the score is both a lower bound and consequential. A low resolvable-fraction is itself a true finding — the code is too dynamic to measure and the score is a lower bound.
+The **UNRESOLVED-and-drives-a-decision** cell highlights the critical blind spot where the score is both consequential and only a lower bound. When a repository shows a low resolvable fraction, auditors treat that gap as a finding on its own: the code is too dynamic to measure completely, so the reported score acts only as a lower bound.
 
 ## 8. Conformance vectors
 
-Both tools pass the same cases in `finite-testability-vectors.json` (the gate by construction/declaration, the meter by measurement). The locked case set and expected verdicts:
+Both tools pass the same cases in `finite-testability-vectors.json` (the gate by construction and declaration, the meter by measurement). Below are the locked cases and expected verdicts:
 
 | case id | verdict | drives a decision | reason |
 |---|---|---|---|
@@ -88,7 +98,7 @@ Both tools pass the same cases in `finite-testability-vectors.json` (the gate by
 
 ## 9. Governance and independence
 
-- **Cite-and-vendor.** Neither tool imports the other. The audit cites §1 as its definition and vendors §8's vectors by case id. The framework's `HC-P018` and honest-test §4.8 cite this document.
-- **Supersession.** The partition-count definition (§1) supersedes any prior scalar mutable-state ratio. A meter re-run should report the pre-partition scalar and the three-verdict distribution side by side.
-- **Pre-registration.** A brand-new measured indicator built on this definition needs its own pre-registration; it must not be folded into a frozen indicator.
-- **Relocatable.** This document and its vectors are a standalone artifact intended for a neutral Foundation home.
+- Both tools follow **cite-and-vendor** independence: neither tool imports the other. Slop Audit cites §1 as its definition and vendors §8's vectors by case id, while the framework's `HC-P018` and `honest-test` §4.8 cite this spec.
+- Under **supersession**, the partition-count model (§1) replaces any prior scalar mutable-state ratio. On a re-run, a meter should report the pre-partition scalar alongside the three-verdict distribution.
+- Under **pre-registration**, authors must pre-register any new measured indicator built on this spec rather than folding it into a frozen indicator.
+- For **relocatability**, maintainers treat this spec and its vectors as a standalone artifact intended for a neutral Foundation home.

@@ -12,15 +12,15 @@ const stops = [
 ];
 ```
 
-The package manifest lists the supported attributes. It does not discover
-installed components. These behaviors have no enumerated options.
+The package manifest lists the supported attributes without discovering installed
+components, and these behaviors take no enumerated options.
 
 ## Tabs
 
 Render a direct tablist with button children and one direct panel per tab.
-Set the initial selection, tab stops and visibility on the server. Click,
-Left, Right, Home and End select a tab. Native buttons translate Enter and
-Space into clicks. Navigation skips disabled buttons.
+Set the initial selection, tab stops, and visibility on the server. Click,
+Left, Right, Home, and End select a tab. Native buttons translate Enter and
+Space into clicks, and navigation skips disabled buttons.
 
 ```html
 <section hc-tabs>
@@ -35,11 +35,11 @@ Space into clicks. Navigation skips disabled buttons.
 
 ## Modal and dropdown
 
-Use browsers with native dialog commands, popovers and toggle events.
-The browser handles opening, dismissal and focus restoration. Both handlers
-mirror visibility to `aria-hidden` on toggle. The menu also supports Up,
-Down, Home and End on enabled direct menu buttons. Keep each trigger and
-its target within the same component.
+These handlers require browsers with native dialog commands, popovers, and
+toggle events. The browser handles opening, dismissal, and focus restoration,
+and both handlers mirror visibility to `aria-hidden` on toggle. The menu also
+supports Up, Down, Home, and End on enabled direct menu buttons. Keep each
+trigger and its target within the same component.
 
 ```html
 <button type="button" commandfor="details" command="show-modal">Details</button>

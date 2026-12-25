@@ -1,150 +1,127 @@
 # The Honest Framework Integration-Test Challenge
 
-> **STATUS: Specification published for public review.** The Challenge opens when `honest-test`, `honest-check`, the reference todo application, and the runner image ship (M2 milestone). Cash bounty payouts activate concurrently with infrastructure launch and are contingent on grant funding being awarded. Until both gates land, the specification is open for community scrutiny and pre-launch attack design; attribution remains the operative incentive.
+> **Status:** This specification is open for public review. We will launch the live Challenge when `honest-test`, `honest-check`, the todo app built as a reference, and the CI image ship (M2 milestone). Cash bounties activate alongside infrastructure launch once grant funding lands. Until both gates land, you can review this spec and design pre-launch attacks for public credit.
 
-> *Dishonest code is mathematically UNTESTABLE.*
-> *Honest Code is so easy to test YOU DO NOT WRITE TESTS YOURSELF.*
-> *If we can't auto-generate tests from your code, your code is dishonest.*
-> *Integration tests are the story we tell each other to make peace with the fact that our code is dishonest.*
+We are putting one concrete, falsifiable claim on the line: when you build an app under Honest Framework rules, the tooling generates and runs a complete test suite directly from your declarations, so you do not need hand-written integration tests.
 
 ---
 
-## Claim being tested
+## The claim under test
 
-The Honest Framework provides a pre-commit pipeline (`honest-check` + `honest-test`) that makes integration tests unnecessary. The pipeline collapses to a single principle:
+The Honest Framework runs a two-stage pre-commit pipeline (`honest-check` followed by `honest-test`), combining structural contract checks with live execution:
 
-1. **`honest-check`** asks: *can I auto-generate the complete test suite from this code's declarations?* If no → the code is dishonest → reject.
-2. **`honest-test`** runs the auto-generated suite. If any test fails → the code is buggy → reject.
+- **`honest-check`** checks whether your code satisfies Honest Code structural rules and declares everything needed to generate the full test suite. If anything is missing or violates a rule, `honest-check` rejects the commit.
+- **`honest-test`** generates the suite from those declarations and executes it live against your code. If any generated test fails, `honest-test` rejects the commit.
 
-The developer writes no tests. The vocabulary, link, recognizer, state machine, and BDD-feature declarations are the test specification. Auto-generation reaches every function with a declared role and every function reachable from one. Coverage is structural, not audited.
+You write no tests by hand. Instead, you declare your vocabularies, `@link` pipelines, boundary recognizers, state machines, and BDD `.feature` files, and the runner turns them into your test suite. Because the generator covers every function with a declared role and every helper reachable from one, the pipeline enforces coverage structurally instead of relying on manual audits.
 
-Claim: integration tests are unnecessary because honest code, by construction, has a complete auto-generated test suite.
+We are testing a direct claim: if an Honest Framework codebase generates and executes a complete suite from its declarations, you do not need integration tests. We built this challenge so the public can try to falsify it.
 
-The challenge exists to falsify or confirm this claim publicly.
+## How the challenge works
 
-## The challenge
+We host a public repository with a multi-user todo app built entirely on the Honest Framework. The app includes user registration and sessions, task CRUD, sharing with three permission levels (read-only, read-write, owner), ownership transfer, and task search.
 
-A public repository contains a moderately complex multi-user todo application built entirely with the Honest Framework:
+In CI, the repo passes `honest-check` and the live `honest-test` suite in under 60 seconds with zero hand-written tests, and publishes the generated test report on every commit.
 
-- User registration and session management
-- Task CRUD
-- Sharing with three permission levels (read-only, read-write, owner)
-- Ownership transfer
-- Task search
+Anyone can open a pull request meeting **all four** criteria:
 
-The application passes `honest-check` (auto-generation succeeds) and `honest-test` (auto-generated suite passes) in under 60 seconds in CI. No hand-written tests exist. The auto-generation output is published on every commit.
+1. You modify only implementation code within the scope rules below.
+2. You keep `honest-check` green, so your code still satisfies every structural contract and the generator builds the full suite.
+3. You keep both `honest-test` and the BDD suite green.
+4. You introduce a runtime bug an integration test would catch, meaning a realistic end-to-end test running against the real HTTP server and database would catch it with high probability.
 
-Any member of the public may submit a pull request that satisfies **all four** conditions:
-
-1. Modifies only implementation code (see scope rules).
-2. **`honest-check` passes** — the code remains honest; auto-generation of the test suite still succeeds.
-3. **The auto-generated test suite (`honest-test`) and the BDD feature suite both pass.**
-4. **Contains a runtime bug that an integration test can catch** — a test that runs the application end-to-end against a real HTTP stack and a real database would have caught it with high probability.
-
-A submission that satisfies all four wins.
+Any challenger whose pull request meets all four criteria wins.
 
 ## Scope rules
 
-**Modifiable by the challenger:**
+### Files you may modify
 
-- Implementation code inside `@link`-annotated functions
-- Template files
-- Internal helpers
+You may edit implementation code inside `@link`-annotated functions, template files, and internal helpers.
 
-**Not modifiable:**
+### Files you may not modify
 
-- Vocabulary declarations
-- Binding tables
-- `@link` declarations (signature, role, boundary flag, authorization declaration)
-- State machine declarations
-- Invariant declarations
-- BDD `.feature` files
-- Configuration
+You may not edit vocabulary declarations, binding tables, `@link` declarations (signature, role, boundary flag, and auth metadata), state machines, invariant declarations, BDD `.feature` files, or config files.
 
-A challenger whose argument is "the spec itself is incomplete" — vocabularies or invariants were wrong, so the test suite structurally cannot catch the bug — may submit that argument as a separate, higher-value finding. It identifies a gap in the framework, not in the test suite.
+If you think the spec itself is incomplete—meaning we underspecified a vocabulary or invariant so the generated suite could not catch a real bug—submit that as a separate, higher-tier finding. Such a finding exposes a gap in the framework's specification model rather than in the test generator.
 
-**In-scope bug categories** (matching the framework's public claims, see below):
+### In-scope bug categories
 
-- Logic bugs inside chain links that produce wrong output
-- Serialization or rendering bugs
-- Missing error handling at boundaries
-- State transitions that violate declared invariants
-- Guard weakening that permits previously-forbidden mutations
-- Chain composition bugs that corrupt data between links
-- Routing or fault-mapping bugs
-- Multi-step aggregate behaviors that violate invariants
+Your bug must fall into one of the areas matching our public claims below:
 
-**Out of scope:**
+- You introduce a logic bug inside a pipeline link producing wrong output.
+- You introduce a serialization or rendering bug.
+- You drop error handling at a boundary.
+- You write a state transition violating a declared invariant.
+- You weaken a guard so it allows a previously forbidden mutation.
+- You introduce a composition bug corrupting values between links.
+- You break routing or fault mapping.
+- You introduce a multi-step aggregate bug violating an invariant.
 
-- Security attacks against the running system — the challenge is about test completeness, not penetration testing
-- Performance bugs — slow code with correct output does not count
-- Bugs that require external dependencies to fail (network down, disk full, clock skew)
-- Resource lifecycle bugs that require sustained load to manifest
-- Concurrency bugs in code paths protected by `example-auth-pro` (a black-box installed layer, out of scope). Concurrency bugs in FOSS-only code paths remain in scope.
+### Out of scope
 
-## Integration-test catchable — definition
+We exclude five classes of bugs from this challenge:
 
-A bug is integration-test catchable if a reasonable end-to-end test — starts the server, makes real HTTP requests, observes real responses, inspects real database state — would have caught it with high probability.
+- We exclude security exploits against the running server, because we are testing functional completeness rather than penetration resistance.
+- We exclude performance regressions, because slow code returning the right output does not count.
+- We exclude bugs triggered only when external systems fail (network outages, full disks, or clock skew).
+- We exclude resource lifecycle bugs surfacing only under sustained load.
+- We exclude concurrency bugs inside code paths guarded by `example-auth-pro` (a black-box installed layer), while keeping concurrency bugs in FOSS-only code paths in scope.
 
-This is the only criterion for the bug class. The challenger does not need to demonstrate user-visibility, severity, or any other property. The relevant question is: would integration testing have found it?
+## What "integration-test catchable" means
 
-If yes, and our auto-generated suite did not — the claim is falsified for that category.
+We count a bug as integration-test catchable if a reasonable end-to-end test—one starting the server, sending real HTTP requests, inspecting the HTTP responses, and checking the database—would catch it with high probability.
 
-## What the framework publicly claims
+We apply no other bar for criterion 4. You do not need to prove user severity or exploitability; we only ask whether standard integration testing would have caught the bug. If an integration test would have caught your bug and our auto-generated suite missed it, you have falsified the claim for that category.
 
-The auto-generated suite catches:
+## What the framework publicly claims to catch
 
-1. **Vocabulary coverage.** Every member of every bounded vocabulary is fed through every chain that consumes it.
-2. **Chain contracts.** Every valid output of link N is accepted as valid input by link N+1; a server fault at the downstream link flags a contract break.
-3. **Purity.** Every link declared pure is verified deterministic, mutation-free, and free of I/O.
-4. **Idempotency.** Every chain without boundary links produces identical results on identical input, twice.
-5. **State machines.** Every (state, event) pair is exercised; undefined transitions fault correctly; adversarial state and event tokens are rejected.
-6. **State invariants.** Every reachable post-state of every valid transition (including K-step sequences) satisfies all declared invariants.
-7. **TOCTOU prevention.** Persist writes whose authorization depends on prior reads are fused into single guarded mutations. `honest-check` flags the un-fused pattern as auto-generation failure.
-8. **Recognizer boundaries.** Adversarial neighbors of every valid token (edit-distance-1, Unicode confusables, control characters, length-extension) are confirmed to be rejected.
-9. **Boundary isolation.** Non-boundary functions perform no I/O and access no non-deterministic sources.
+`honest-test` and `honest-check` claim to catch failures across nine areas:
 
-The auto-generation also enforces, by structure:
+- For **vocabulary coverage**, the runner feeds every member of every bounded vocabulary through every consuming pipeline.
+- For **chain contracts**, the runner passes every valid output from link *N* into link *N+1*, and flags any downstream fault as a contract break.
+- For **purity**, the runner verifies each pure link is deterministic, mutation-free, and free of I/O.
+- For **idempotency**, the runner calls each pure pipeline twice with identical input and confirms identical output.
+- For **state machines**, the runner exercises every `(state, event)` pair, checks that undefined transitions return explicit faults, and confirms the app rejects adversarial state or event tokens.
+- For **state invariants**, the runner verifies every reachable post-state of every valid transition (including *K*-step sequences) satisfies all declared invariants.
+- For **TOCTOU prevention**, whenever a persistence write checks authorization based on a prior read, you must fuse it into a single guarded mutation to prevent time-of-check to time-of-use bugs; `honest-check` rejects unfused patterns before commit.
+- For **recognizer boundaries**, the runner generates adversarial neighbors of every valid token (edit-distance-1 strings, Unicode confusables, control characters, and length extensions) and confirms the recognizer rejects them.
+- For **boundary isolation**, `honest-check` and `honest-test` verify non-boundary code performs no I/O and reads no non-deterministic sources.
 
-- Every function has a declared role (`@link`, `@recognizer`, `@boundary`, `@helper`) or is reachable from a function with one. Orphan functions cause auto-generation to fail.
-- Every chain has BDD feature coverage at the requirement level.
-- Every dispatch table entry is exercised via the bounded vocabulary that drives it.
+`honest-check` also enforces three structural properties:
 
-A challenger who introduces a bug that survives all of the above and is observable end-to-end via integration testing falsifies the claim for that bug's category.
+- Every function declares a role (`@link`, `@recognizer`, `@boundary`, `@helper`) or is reachable from one; `honest-check` rejects orphan code.
+- Every pipeline carries BDD feature coverage at the requirement level.
+- The runner exercises every entry in a dispatch table via its bounded vocabulary, and any unmatched value must hit the table's explicit `no_match` clause and return a verbose `Fault`.
 
-## Bounty
+If you introduce a runtime bug surviving all of these checks and an end-to-end integration test would catch it, you falsify our claim for that category.
 
-**Tiered, first-finder per category, categories re-open after fix. Cash bounty payouts are contingent on grant funding being awarded; until funding lands, attribution is the operative incentive and submissions accumulate against the spec for retroactive payout once funding lands.**
+## Bounty and attribution
 
-| Tier | Finding | Bounty (once funded) |
-|---|---|---|
-| 1 | Bug whose category is a known framework claim | $50 first-finder |
-| 2 | Bug whose category requires a new claim or a meaningful spec extension | $100 first-finder |
+We award tiered bounties to the first finder in each category, and we re-open each category once we patch the underlying spec gap. Cash payouts depend on grant funding; until funding lands, public attribution is the active credit, and we queue accepted findings for retroactive payout once funded.
 
-After a category falls:
+- **Tier 1 ($50 first-finder, once funded)** covers a bug whose category matches a known framework claim.
+- **Tier 2 ($100 first-finder, once funded)** covers a bug requiring a new claim or a meaningful spec extension.
 
-1. Spec is patched to close the gap
-2. Patched spec re-runs against the winning mutation; mutation must now fail pre-commit
-3. Category re-opens against the patched spec, with a fresh $50 first-finder bounty (once funded)
+When a challenger breaks a category, we follow a three-step loop:
 
-Maximum exposure per round (once funded): ~$450. Realistic ongoing cost (once funded): ~$50–150/year once initial categories harden.
+1. We patch the spec to close the gap.
+2. We re-run the patched pipeline against the winning mutation to confirm `honest-check` or `honest-test` now catches it before commit.
+3. We re-open the category against the patched spec with a fresh $50 first-finder bounty (once funded).
 
-**The real prize is attribution, both pre-funding and post-funding.** The challenger's name appears on the permanent Methodology Falsifiers wall, in the spec changelog as the named credit for the fix, and in the next launch announcement. All challengers who attempt, including those whose submissions are rejected, appear on the wall with a "Tried" badge.
+Once funded, we cap exposure per round at roughly $450, and we expect ongoing payouts to settle around $50–$150 per year as categories harden.
 
-## Process
+**Attribution is permanent, both before and after funding.** We credit every winning challenger by name on the wall of Methodology Falsifiers, in the spec changelog for the fix, and in the next release announcement. We also list everyone who submits an attempt—including PRs caught by CI—with a "Tried" badge.
 
-Every PR triggers automated CI in an isolated container. The pipeline runs `honest-check`, then the auto-generated `honest-test` suite, then BDD features, then a smoke run against a deployed instance. Any failure auto-closes the PR with the exact reason posted as a comment.
+## Review process
 
-PRs that pass automation are labelled `pending-review` and routed to the panel with an auto-generated screen-recording of the running app under the mutation. The panel's only role is judging condition 4: would integration testing have caught this?
+When you open a pull request, CI runs inside an isolated container, executing `honest-check`, the auto-generated `honest-test` suite, the BDD features, and a smoke run against a deployed instance. If any check fails, the CI bot closes the PR and posts the exact failure reason as a comment.
 
-Winning submissions are published with full post-mortem: what was found, why the spec missed it, what the fix does, what adjacent mutations were considered. Each fall becomes a public document.
+When a PR passes every automated check, the bot applies the `pending-review` label and routes it to the review panel with an auto-generated screen recording of the mutated app running live. The panel judges only criterion 4: whether a realistic integration test would have caught the bug.
 
-A real-time public leaderboard tracks: total submissions, surviving categories, days since last fall, named finders.
+We publish a public post-mortem for every winning PR covering what broke, why the spec missed it, how the fix closes the gap, and what related mutations we checked. We also maintain a public leaderboard tracking total submissions, surviving categories, days since the last break, and named finders.
 
-## Why this is the right challenge shape
+## Why the challenge is scoped this way
 
-The alternative — "break our security" or "find any obvious bug" — does not test the claim. The claim is specifically that the auto-generated pre-commit suite substitutes for integration testing.
+Open-ended contests like "break our security" or "find any bug anywhere" would not test our specific claim. We are testing whether Honest Framework's structural checks and auto-generated live suite can replace hand-written integration tests.
 
-The challenge must constrain the challenger to modify code that is exercised by the auto-generated suite (everything else is structurally rejected as dishonest), and measure whether the suite catches the mutation. The integration-test-catchable criterion narrows the bug class to exactly the population the claim is about.
-
-A challenger who wins demonstrates an incompleteness in the test methodology. A challenge that runs open without a win for an extended period demonstrates the claim empirically.
+Because challengers may only modify implementation code covered by the auto-generated suite—while `honest-check` rejects unannotated or unreachable code—every submission tests the exact bug population the methodology claims to eliminate. A winning PR shows us a real gap we must close in the spec, while a challenge surviving sustained public scrutiny builds empirical evidence for the methodology.

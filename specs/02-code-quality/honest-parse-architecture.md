@@ -1,51 +1,72 @@
 # honest-parse: Architecture Specification
 
-honest-parse is the framework's only parser. Every other module reaches a syntax tree through this one, and no module reaches tree-sitter directly. One module owning the parse means one place to add a grammar, one place where the outside world is touched, and one shape for every language the framework reads: Python, JavaScript, Ruby, PHP, Go, Elixir, HTML, Jinja, CSS and `.hd`.
+`honest-parse` is the framework's sole parser. Every other module obtains syntax trees through `honest-parse`, and no other module calls tree-sitter directly. By centralizing parsing here, we maintain one place to register grammars, one boundary for parser calls, and one uniform tree shape across every language the framework reads: Python, JavaScript, Ruby, PHP, Go, Elixir, HTML, Jinja, CSS, and `.hd`.
 
-It is the one true leaf. It depends on nothing in the framework, it is written and hand-checked before honest-check exists, and the whole gate stands on it (see the framework spec, *The build order*).
+`honest-parse` is the sole dependency leaf of the framework. It depends on no other framework module; we write and hand-check it before `honest-check` exists, and the entire verification gate stands on top of it (see the framework spec, *The build order*).
 
 ## Where grammar selection and parsing happen
 
-All three entry paths use the same grammar table and the same reader.
+All three entry paths share the same grammar table and the same reader.
 
-**One reader.** `read_tree(source, grammar)` is the only function that calls tree-sitter. It takes source bytes and a resolved grammar handle, creates a parser for the call, and returns the tree with any recovery nodes intact.
+### One reader
 
-**The grammar-directed door.** `parse(source, language)` hands the bytes and explicit grammar name to `read_by_language`. The orchestrator asks `grammar_for` to look up the name in the immutable grammar table. A recognized name supplies the handle to `read_tree`. An unsupported name returns the existing `unknown_grammar` server fault with the requested name and a sorted list of the supported names. The orchestrator returns that fault unchanged without calling the reader.
+`read_tree(source, grammar)` is the sole function calling tree-sitter. It takes source bytes and a resolved grammar handle, creates a parser for the call, and returns the syntax tree with recovery nodes intact.
 
-**One published chooser.** `language_of(path)` is a public pure function and answers which grammar a path is read under, from a table of extensions written down in full. The table is closed: an extension absent from it is a named failure, not a fall-back to the commonest language. A fall-back would read a Ruby file under the Python grammar and report a clean parse, so the file would pass every rule that reads its tree while nothing had actually read the file.
+### The grammar-directed door
 
-This table belongs here because the pairing of an extension with a grammar is this module's own vocabulary. Any module that keeps its own copy has a second answer to one question, and the two drift.
+`parse(source, language)` passes the source bytes and explicit grammar name to `read_by_language`. The orchestrator calls `grammar_for` to look up the name in the immutable grammar table. When `grammar_for` recognizes the name, it supplies the handle to `read_tree`. When the name is unsupported, `grammar_for` returns the `unknown_grammar` server fault containing the requested name and a sorted list of supported names, and `read_by_language` returns that fault unchanged without calling `read_tree`.
 
-The pure chooser has its own boundaryless declaration and an explicit publication. The parser distribution keeps the chooser available to its existing callers. Grammar handles and parsing effects remain with the parser.
+### One published chooser
 
-**The path-directed door.** `parse_source(source, path)` hands off to `place_source`. That orchestrator finds the language through `language_of`, resolves its handle with `grammar_for`, and asks `read_tree` for the tree. It returns a lookup fault unchanged or passes the tree to `_checked_tree`. That helper wraps a clean tree or calls `_syntax_error` to report the path, grammar, and one-based location of the first ERROR or MISSING node.
+`language_of(path)` is a public pure function mapping a file path to its grammar via an explicit, closed table of extensions. When `language_of` receives an unrecognized extension, it returns a named `unplaceable_extension` fault instead of falling back to a default language. If the chooser fell back to another grammar (such as parsing a Ruby file as Python), tree-sitter could emit a false clean parse and let downstream rules pass without inspecting the real syntax.
 
-**The pure helpers.** `node_text`, `line_col`, `walk` and `first_error_node` compute over a tree and touch nothing. `node_text(node, source)` decodes the supplied bytes from the node’s inclusive start byte to its exclusive end byte as UTF-8, replacing malformed sequences. `first_error_node` calls `walk`; the declaration says so.
+We keep the extension-to-grammar table in `honest-parse` because extension lookup belongs to this module's vocabulary; keeping one copy prevents drift across other modules.
+
+`language_of` has its own boundaryless declaration and explicit publication. The parser package keeps `language_of` available to existing callers, while `honest-parse` retains grammar handles and parsing effects.
+
+### The path-directed door
+
+`parse_source(source, path)` delegates to `place_source`. `place_source` resolves the language via `language_of`, looks up the grammar handle via `grammar_for`, and calls `read_tree`. It returns any lookup fault unchanged, or passes the tree to `_checked_tree`. `_checked_tree` wraps a clean tree or calls `_syntax_error` to report the path, grammar, and one-based location of the first `ERROR` or `MISSING` node.
+
+### The pure helpers
+
+`node_text`, `line_col`, `walk`, and `first_error_node` compute purely over a syntax tree without side effects. `node_text(node, source)` decodes the supplied bytes from the node's inclusive start byte to its exclusive end byte as UTF-8, replacing malformed sequences. `first_error_node` invokes `walk`, as declared in `honest-parse.hd`.
 
 ## Grammar-directed root inspection
 
-`parse_root_node(source, language)` accepts source bytes and an explicit grammar name and hands both to `read_root_node`. The orchestrator resolves the grammar with `grammar_for` and returns an unknown-grammar fault unchanged if the lookup fails. For a resolved grammar, it asks the same `read_tree` reader for the tree and passes the result to `root_node_or_fault` for inspection.
+`parse_root_node(source, language)` accepts source bytes and an explicit grammar name and delegates both to `read_root_node`. `read_root_node` resolves the grammar with `grammar_for` and returns an `unknown_grammar` fault unchanged on failure. For a resolved grammar, it calls `read_tree` and passes the tree to `root_node_or_fault` for inspection.
 
-A recognized grammar returns the actual tree-sitter root even when it has ERROR or MISSING descendants. This lets a test-body scan inspect statements the parser recovered, while the mutation engine can apply its own failure contract to an erroneous root. The path-directed door continues to reject syntax errors with a location.
+When `grammar_for` recognizes the grammar, `root_node_or_fault` returns the tree-sitter root even when descendants contain `ERROR` or `MISSING` nodes. Returning the root lets test-body scans inspect recovered statements while the mutation engine applies its own failure contract to an erroneous root. Meanwhile, `parse_source` continues to reject syntax errors with their exact location.
 
 ## No per-language functions
 
-Ten functions named `parse_python`, `parse_javascript` and so on are ten names for one call with a different constant. They are the if/elif of a module surface: each one is an arm of a choice that a table makes in one line, and ten of them turn one reader into ten doors in the picture, which is what the four-column model exists to show. A caller that knows its language passes the language. A caller that does not passes the path.
+We avoid per-language wrappers such as `parse_python` or `parse_javascript` because they duplicate one call with different constant arguments. Those wrappers recreate `if`/`elif` branching at the module surface and split one shared reader into ten separate doors in the four-column diagram. Instead, callers knowing the grammar name call `parse(source, language)`, and callers holding a file path call `parse_source(source, path)`.
 
 ## What the declaration must say
 
-The `.hd` is this module's statement of the above, and it resolves against the code or it is false (`HC-REF005`). Three things it must carry that an earlier version did not:
+`honest-parse.hd` declares this module's architecture and must resolve against the Python implementation (`HC-REF005`). In particular, you must maintain three items in it:
 
-- **Every call, written down.** The three doors name their respective orchestrators. Each orchestrator names the shared `read_tree` reader and the helpers it uses. `first_error_node` calls `walk`. HC-R002 checks the direction of the arrows by reading the declared calls, so a module that declares none passes that rule without a single check running.
-- **An `outputs` line, even when it is empty.** This module reads and never writes, so its outputs are nothing, and nothing is stated rather than left out. Silence and nothing are different facts, and a check that asks only whether one of `inputs` or `outputs` is present reads the first as the second.
-- **A return type that matches.** `line_col` answers a `Position` of line and column, each counted from one. `first_error_node` answers the first error node **or nothing**, so the declaration says so rather than promising a node it does not always have.
+- **Explicit call declarations:** The three doors name their respective orchestrators, each orchestrator names `read_tree` and its helpers, and `first_error_node` names `walk`. Because `HC-R002` reads declared calls to verify arrow direction, omitting calls lets the rule pass without checking any edges.
+- **Explicit empty `outputs`:** Because `honest-parse` reads input and writes nothing, `honest-parse.hd` writes an empty `outputs` block explicitly. If you omit the block, `honest-design` treats the output surface as undeclared rather than empty.
+- **Accurate return types:** `line_col` returns a one-based `Position` (line and column). `first_error_node` returns either the first error node or an absence value, so `honest-parse.hd` declares that union explicitly.
 
 ## Grammars
 
-A language the framework reads needs its grammar in this module before any rule can check that language, and a reference kind cannot be checked before its grammar is here. That covers more than the programming languages: the template and style grammars are what let the checker resolve a template's `hx-get` to a route, or a `class` to a stylesheet rule.
+Every language the framework inspects must have a registered grammar in `honest-parse` before `honest-check` can verify it or resolve cross-artifact references within it. We register template and stylesheet grammars here too so `honest-check` can resolve `hx-get` attributes against routes and CSS classes against stylesheets.
 
 ## Verification
 
-The module is hand-checked first, against the parser rules, because the gate that would check it is built on top of it: a node's text is exactly the slice of source it covers; the walk visits every node, parents before children; line and column count from one; it reports an error exactly when the tree has one; the same input gives the same result; only known languages are accepted; and text decodes correctly. Once honest-check exists, honest-parse re-enters through the same gate as every other module.
+Because we build `honest-check` on top of `honest-parse`, we hand-check `honest-parse` first against its parser invariants:
 
-**Fault shape.** The inner record of `unknown_grammar`, `unplaceable_extension` and `syntax_error` is the six-field record of honest-type §13.2, with an empty `results`. The `err` envelope around it does not change.
+- `node_text` returns the exact byte slice covered by the node and decodes UTF-8 reliably.
+- `walk` visits every node in pre-order (parents before children).
+- `line_col` reports one-based line and column coordinates.
+- `honest-parse` reports syntax errors if and only if the tree contains an `ERROR` or `MISSING` node.
+- The parser is deterministic: identical inputs produce identical trees and faults.
+- `honest-parse` accepts only registered languages.
+
+Once `honest-check` exists, `honest-parse` passes through the same automated verification gate as every other module.
+
+### Fault shape
+
+The inner record of `unknown_grammar`, `unplaceable_extension`, and `syntax_error` uses the six-field `Fault` record defined in `honest-type` §13.2 with an empty `results` list, while the surrounding `err` envelope stays unchanged.

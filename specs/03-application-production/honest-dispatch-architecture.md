@@ -6,33 +6,33 @@
 
 ## 1. Purpose and Scope
 
-honest-dispatch is the **last-mile delivery layer** of the Honest Framework. It defines the package contract (`DeliveryPacket`), the transport plugin contract (`ChannelAdapter`), and the delivery boundary (`deliver`, `deliver_plan`) that move a packaged message to its final destination — whether email, SMS, live DOM, console, Slack, webhook, MCP, or any future transport.
+honest-dispatch is the **last-mile delivery layer** of the Honest Framework. It defines the package contract (`DeliveryPacket`), the transport contract (`ChannelAdapter`), and the delivery boundary (`deliver`, `deliver_plan`) moving a packaged message to its final destination—whether email, SMS, live DOM, console, Slack, webhook, MCP, or any future transport.
 
 The framework does not hardcode delivery transports. Upstream modules decide *what* to send and *who* should receive it; honest-dispatch validates the package, routes it to the registered adapter for the named channel, enforces the delivery contract, and returns a typed outcome (`DeliveryReceipt | DispatchFault`).
 
 ### 1.1 The Requirement
 
-> *Packaging a message and delivering it across a transport are separate concerns. Upstream modules never speak a transport protocol; channel adapters never make routing, lifecycle, or policy decisions.*
+> *Separate message packaging from transport delivery: upstream modules never speak a transport protocol, and channel adapters never make routing, lifecycle, or policy decisions.*
 
-This is the framework's *I/O-at-the-boundary* and *separation-of-concerns* rule applied to outbound delivery. An upstream module such as honest-alerts produces a pure delivery plan naming destinations as data. It hands each `DeliveryPacket` to honest-dispatch. honest-dispatch validates the packet and recipient before touching the world, invokes the registered `ChannelAdapter` at the output boundary, and returns a canonical receipt or fault as data. Adding a new transport (for example, an MCP tool/notification endpoint or PagerDuty) means registering a new `ChannelAdapter` at startup; neither honest-alerts nor honest-dispatch's core changes.
+honest-dispatch applies the framework's *I/O-at-the-boundary* and *separation-of-concerns* rules to outbound delivery. An upstream module such as honest-alerts produces a pure delivery plan naming destinations as data and hands each `DeliveryPacket` to honest-dispatch. honest-dispatch validates the packet and recipient before touching the world, invokes the registered `ChannelAdapter` at the output boundary, and returns a canonical receipt or fault as data. To add a new transport (for example, an MCP tool/notification endpoint or PagerDuty), you register a new `ChannelAdapter` at startup without changing honest-alerts or honest-dispatch's core.
 
 ### 1.2 What honest-dispatch Owns
 
 - The `DeliveryPacket`, `DeliveryReceipt`, and `DispatchFault` IR schemas
 - The `ChannelAdapter` plugin interface
-- Immutable channel-adapter registry (`empty_registry`, `register_channel`, `registered_channel`, `registered_channels`)
+- Immutable registry of channel adapters (`empty_registry`, `register_channel`, `registered_channel`, `registered_channels`)
 - Pre-I/O packet, channel, recipient, and payload validation
 - The `deliver` and `deliver_plan` delivery boundaries
 - The black-box `dispatch_honesty` verifier for `honest-test`
 
 ### 1.3 What honest-dispatch Does Not Own
 
-- **Message semantics, routing tables, escalation rules, mailboxes, and message lifecycle** — owned by **honest-alerts**. honest-dispatch delivers packets; it does not decide who should be notified, when to escalate, or when a message terminates.
-- **Error normalization and display cadence** — owned by **honest-errors**.
-- **Event log recording and audit trails** — owned by **honest-observe**. The caller's orchestrator records delivery outcomes from the returned receipts and faults; honest-dispatch never emits directly to honest-observe.
-- **Delivery queue persistence, scheduling, and retry loops** — owned by **honest-persist** and the host scheduler. honest-dispatch executes one explicit delivery attempt per packet and reports whether a fault is retryable; it never sleeps, polls, or retries silently.
-- **Transport protocols, vendor SDKs, credentials, and wire formatting** — owned by each **channel adapter plugin** (SMTP, Twilio, Slack, HTTP webhooks, browser SSE/DOM, stdout/console, MCP servers, etc.). Each adapter declares the real external side it touches in its own `.hd` declaration.
-- **Template rendering and locale formatting** — owned by **honest-page**, **honest-format**, or the caller that builds `packet.payload`.
+- **Message semantics, routing tables, escalation rules, mailboxes, and message lifecycle:** **honest-alerts** owns these concerns. honest-dispatch delivers packets and never decides who should be notified, when to escalate, or when a message terminates.
+- **Error normalization and display cadence:** **honest-errors** owns error normalization and display cadence.
+- **Event log recording and audit trails:** **honest-observe** owns event logging and audit trails. The caller's orchestrator records delivery outcomes from the returned receipts and faults; honest-dispatch never emits directly to honest-observe.
+- **Delivery queue persistence, scheduling, and retry loops:** **honest-persist** and the host scheduler own persistence, scheduling, and retries. honest-dispatch executes one explicit delivery attempt per packet and reports whether a fault is retryable; it never sleeps, polls, or retries silently.
+- **Transport protocols, vendor SDKs, credentials, and wire formatting:** Each **channel adapter** owns its protocol, SDK, credentials, and wire formatting (SMTP, Twilio, Slack, HTTP webhooks, browser SSE/DOM, stdout/console, MCP servers, etc.) and declares the real external side it touches in its own `.hd` file.
+- **Template rendering and locale formatting:** **honest-page**, **honest-format**, or the caller building `packet.payload` owns template rendering and locale formatting.
 
 ### 1.4 Which Bug Categories This Eliminates (Poka-Yoke)
 
@@ -50,7 +50,7 @@ This is the framework's *I/O-at-the-boundary* and *separation-of-concerns* rule 
 
 ## 2. The Delivery IR
 
-All IR records are plain data (TypedDict / map). No classes, no methods.
+All IR records are plain data structures (`TypedDict` or map) without classes or methods.
 
 ### 2.1 `DeliveryPacket`
 
@@ -120,7 +120,7 @@ Faults return as a bare union (`DeliveryReceipt | DispatchFault`), never wrapped
 
 ### 2.4 Retryability Contract
 
-Retryability is declared as data, never guessed by callers from free-text messages:
+Retryability is declared explicitly as data so callers never infer it from free-text messages:
 
 | `dispatch_category` | `category` | `retryable` | Meaning |
 |---|---|---|---|
@@ -156,15 +156,15 @@ Every field is required and none has a default.
 
 ### 3.1 `channel`
 
-A unique, non-empty, stable string naming the destination channel (for example, `"email"`, `"sms"`, `"dom"`, `"console"`, `"slack"`, `"webhook"`, `"mcp"`). Channel names are matched exactly — no case folding, no aliasing, no silent fallback.
+`channel` holds a unique, non-empty, stable string naming the destination channel (for example, `"email"`, `"sms"`, `"dom"`, `"console"`, `"slack"`, `"webhook"`, `"mcp"`). honest-dispatch matches channel names exactly, with no case folding, aliasing, or silent fallback.
 
 ### 3.2 `recipient_recognizer`
 
-An honest-type Recognizer (Set or pure predicate) matching valid recipients for this channel. It runs purely before `send`. A rejected recipient produces `DispatchFault(code="invalid_recipient", category="client", dispatch_category="invalid_recipient", retryable=false)`, and `send` is **never called**. If the recognizer raises, the delivery boundary catches the contract failure and returns `adapter_error` rather than letting an untrusted predicate crash silently or impersonate a client error.
+`recipient_recognizer` is an honest-type Recognizer (Set or pure predicate) matching valid recipients for this channel. It runs purely before `send`. A rejected recipient produces `DispatchFault(code="invalid_recipient", category="client", dispatch_category="invalid_recipient", retryable=false)`, and `send` is **never called**. If the recognizer raises, the delivery boundary catches the contract failure and returns `adapter_error` rather than letting an untrusted predicate crash silently or impersonate a client error.
 
 ### 3.3 `payload_contract`
 
-A pure predicate over `packet.payload` verifying that the fields this channel requires are present and well-shaped (for example, `subject` and `body` for email, `text` for console/SMS, `tool` or `notification` payload for MCP). A `false` result produces `DispatchFault(code="invalid_payload", category="client", dispatch_category="invalid_payload", retryable=false)`, and `send` is **never called**.
+`payload_contract` is a pure predicate over `packet.payload` verifying that the fields this channel requires are present and well-shaped (for example, `subject` and `body` for email, `text` for console/SMS, `tool` or `notification` payload for MCP). When `payload_contract` returns `false`, `deliver()` returns `DispatchFault(code="invalid_payload", category="client", dispatch_category="invalid_payload", retryable=false)` and never calls `send`.
 
 ### 3.4 `send`
 
@@ -181,7 +181,7 @@ send(packet: DeliveryPacket) -> DeliveryReceipt | DispatchFault
 
 ### 3.5 `test_fixture_generator`
 
-A deterministic callable consumed by `dispatch_honesty` (§7) and `honest-test`:
+`test_fixture_generator` is a deterministic callable consumed by `dispatch_honesty` (§7) and `honest-test`:
 
 ```
 FIXTURE_CLASSES = { "valid", "invalid_recipient", "invalid_payload", "unreachable", "rejected" }
@@ -226,14 +226,14 @@ registered_channels(registry: Registry) -> frozenset<String>
 
 ### 4.1 Registration Rules
 
-- `register_channel` validates that `adapter` supplies every required field of `ChannelAdapter`, that `channel` is a non-empty string, and that `channel` is not already registered in `registry`.
-- A malformed adapter returns `DispatchFault(code="invalid_adapter", category="server", dispatch_category="adapter_error", retryable=false)`.
-- Registering a channel name that already exists in `registry` returns `DispatchFault(code="already_registered", category="server", dispatch_category="adapter_error", retryable=false)`. Registration never silently overwrites an existing adapter.
-- `registered_channel` returns the `ChannelAdapter` or `Nothing` (bounded absence, not a fault).
+- `register_channel()` validates that `adapter` supplies every required field of `ChannelAdapter`, that `channel` is a non-empty string, and that `channel` is not already registered in `registry`.
+- When you pass a malformed adapter, `register_channel()` returns `DispatchFault(code="invalid_adapter", category="server", dispatch_category="adapter_error", retryable=false)`.
+- When you register an existing channel name, `register_channel()` returns `DispatchFault(code="already_registered", category="server", dispatch_category="adapter_error", retryable=false)` and never overwrites the existing adapter silently.
+- `registered_channel()` returns the `ChannelAdapter` or `Nothing` (bounded absence, not a fault).
 
 ### 4.2 No Implicit Default Channel
 
-honest-dispatch ships **no default channel adapter** and performs **no fallback routing**. Delivering to an unregistered channel always returns `DispatchFault(code="unknown_channel", category="server", dispatch_category="unknown_channel", retryable=false)` naming the missing channel and the currently registered channel set.
+honest-dispatch ships **no default adapter** and performs **no fallback routing**. When you deliver to an unregistered channel, `deliver()` always returns `DispatchFault(code="unknown_channel", category="server", dispatch_category="unknown_channel", retryable=false)` naming the missing channel and the currently registered channel set.
 
 ---
 
@@ -268,7 +268,7 @@ deliver_plan(registry: Registry, packets: list<DeliveryPacket>) -> PlanOutcome |
 ```
 
 - `deliver_plan` validates that `packets` is a sequence (else returns `invalid_packet`), then executes `deliver(registry, packet)` for every packet in the plan independently.
-- **No silent short-circuit and no swallowed partial failures:** a fault on one channel (for example, SMS unreachable) never suppresses delivery on another channel (for example, console or email) and never disappears from the summary. Every packet produces exactly one entry in `outcomes` at its corresponding index, and `delivered_count + failed_count == len(packets)`.
+- **Independent per-packet execution:** A fault on one channel (for example, SMS unreachable) never suppresses delivery on another channel (for example, console or email) and never disappears from the summary. Every packet produces exactly one entry in `outcomes` at its corresponding index, and `delivered_count + failed_count == len(packets)`.
 - An empty plan (`[]`) is valid and returns `{ outcomes: [], delivered_count: 0, failed_count: 0 }`.
 
 ---
@@ -308,15 +308,15 @@ dispatch_honesty(adapter: ChannelAdapter, context: TestContext) -> VerificationR
 
 ## 8. Conformance Requirements
 
-A spoke's honest-dispatch implementation is conformant iff:
+A spoke's honest-dispatch module is conformant if and only if:
 
-1. **Pure value registry.** `empty_registry`, `register_channel`, `registered_channel`, and `registered_channels` hold no shared mutable global state; duplicate channel names fail loudly with `already_registered`; malformed adapters fail loudly with `invalid_adapter`.
-2. **No implicit default or silent fallback.** Delivering to an unregistered channel always returns `unknown_channel` (`retryable: false`) without invoking any fallback transport.
-3. **Pre-I/O gating.** `invalid_packet`, `unknown_channel`, `invalid_recipient`, and `invalid_payload` are rejected before `adapter.send` is ever called.
-4. **Faults as data, bare union.** `deliver` returns `DeliveryReceipt | DispatchFault` (never `{ok}/{err}`, never raising into pure callers), with `is_err: true` on every fault and never on a receipt.
-5. **Explicit retryability table.** Every `DispatchFault` carries a `dispatch_category` from `DISPATCH_CATEGORIES` and the exact `retryable` boolean defined in §2.4.
-6. **Adapter contract enforcement.** Any non-conforming return or unhandled exception from `adapter.send`, `recipient_recognizer`, or `payload_contract` becomes a framework-owned `adapter_error` fault (`retryable: false`).
-7. **Complete plan accounting.** `deliver_plan` executes every packet independently, preserves input order in `outcomes`, never swallows partial failures, and satisfies `delivered_count + failed_count == len(packets)`.
-8. **Zero transport coupling in core.** honest-dispatch's core contains no hardcoded channel enum and no transport SDK imports; all transports enter exclusively through `ChannelAdapter` registration and pass `dispatch_honesty`.
+1. **Pure value registry:** `empty_registry`, `register_channel`, `registered_channel`, and `registered_channels` hold no shared mutable global state; duplicate channel names fail loudly with `already_registered`, and malformed adapters fail loudly with `invalid_adapter`.
+2. **No implicit default or silent fallback:** When a caller delivers to an unregistered channel, `deliver()` always returns `unknown_channel` (`retryable: false`) without invoking any fallback transport.
+3. **Pre-I/O gating:** `deliver()` rejects `invalid_packet`, `unknown_channel`, `invalid_recipient`, and `invalid_payload` before calling `adapter.send`.
+4. **Faults as data, bare union:** `deliver()` returns `DeliveryReceipt | DispatchFault` (never `{ok}/{err}`, never raising into pure callers), setting `is_err: true` on every fault and never on a receipt.
+5. **Explicit retryability table:** Every `DispatchFault` carries a `dispatch_category` from `DISPATCH_CATEGORIES` and the exact `retryable` boolean defined in §2.4.
+6. **Adapter contract enforcement:** `deliver()` converts any non-conforming return or unhandled exception from `adapter.send`, `recipient_recognizer`, or `payload_contract` into a framework-owned `adapter_error` fault (`retryable: false`).
+7. **Complete plan accounting:** `deliver_plan()` executes every packet independently, preserves input order in `outcomes`, never swallows partial failures, and satisfies `delivered_count + failed_count == len(packets)`.
+8. **Zero transport coupling in core:** honest-dispatch's core contains no hardcoded channel enum and no transport SDK imports; all transports enter exclusively through `ChannelAdapter` registration and pass `dispatch_honesty`.
 
 The cross-tier test-of-record lives in `specs/honest-conformance-suite.md`.

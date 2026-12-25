@@ -6,32 +6,32 @@
 
 ## 1. Purpose and Scope
 
-honest-page defines the structural contract for an honest-framework HTML page. It is the layer where honest-type, honest-DOM, honest-alerts, and honest-py visibly connect: the point where a typed server request becomes a rendered page, and a user interaction becomes a typed server request again.
+honest-page defines the structural contract for an honest-framework HTML page. It connects honest-type, honest-DOM, honest-alerts, and honest-py at the page boundary, where a typed server request becomes rendered HTML and user interaction becomes a typed server request again.
 
-honest-page is not a component. It is not a layout engine. It is a contract: a declared set of surfaces, slots, and wiring conventions that every honest-framework application must provide. Any compliant implementation of this contract can serve as the host for honest-framework modules.
+Rather than acting as a component or layout engine, honest-page specifies the declared set of surfaces, template slots, and wiring conventions every honest-framework app must provide so compliant hosts can mount honest-framework modules.
 
 ### 1.1 What honest-page Defines
 
 - The required page surfaces: header, main, footer, and three notification zones
-- The HTMX and honest-DOM bootstrap sequence
-- The application state manifest declaration
-- The CSS custom property token contract for base page layout
-- The honest-alerts SSE wiring contract
-- The server-side context variables the template expects
-- The requirement that every reference the rendered surface emits — an `hx-*` action target, a `{% include %}` — resolves to a definition (a mounted route, an existing template), checked statically at the gate, never left to the browser (framework spec, "Every reference resolves, or the gate stops"; enforced by honest-check HC-REF)
-- Conformance requirements for spoke implementations
+- The bootstrap sequence for HTMX and honest-DOM
+- The manifest declaring application state
+- The token contract of CSS custom properties for base layout
+- The SSE wiring contract for honest-alerts
+- The server context variables expected by the base template
+- Reference resolution for rendered surfaces: every `hx-*` target and `{% include %}` must resolve to a mounted route or existing template, verified at the gate by honest-check HC-REF (framework spec, "Every reference resolves, or the gate stops")
+- Conformance requirements for spoke modules
 
 ### 1.2 What honest-page Does Not Define
 
 - Visual design, colors, or typography — declared as CSS custom properties, resolved by the host
 - Visual assembly of component layout within main — out of scope for this standard; the FOSS layout primitives are defined here
-- Dynamic theme authoring and visual token management — out of scope for this standard. FOSS theming is honest-page's `--ht-` base tokens plus `light-dark()` (§7), combined with the components' own `var()` fallback defaults and the runtime's merged token contract (honest-components §6.4)
+- Dynamic theme authoring and visual token management — out of scope for this standard. FOSS theming pairs honest-page's `--ht-` base tokens and `light-dark()` (§7) with each component's `var()` fallback defaults and the runtime's merged token contract (honest-components §6.4)
 - Authentication surfaces — honest-auth owns login, session expiry, and access denial rendering
 - Navigation structure — application-specific
 
 ### 1.3 The Reference Implementation
 
-The reference implementation is in `python/templates/base.html` and `python/templates/page.html`, with the composition root `python/app.py` and the token stylesheet `python/static/theme.css`. These files are the normative reference for this spec, and honest-page ships them as one installable package (§12). When this document and the reference implementation disagree, this document is correct.
+You will find the reference module in `python/templates/base.html`, `python/templates/page.html`, the composition root `python/app.py`, and the token stylesheet `python/static/theme.css`, shipped together by honest-page as one installable package (§12). Whenever the reference module disagrees with this spec, this spec takes precedence.
 
 ---
 
@@ -61,7 +61,7 @@ Surfaces must appear in this document order:
 5. `honest-footer`
 6. `honest-alerts-modal` — immediately before `</body>`, after `honest-footer`
 
-The rationale: banners appear above the header because they are page-level alerts that supersede normal chrome. Toasts appear after the header because they float in the lower-right corner and must not occlude navigation. The modal appears last so it renders above all other content in stacking order.
+Banners appear above the header because they are page-level alerts that supersede normal chrome. Toasts appear after the header because they float in the lower-right corner and must not occlude navigation. The modal appears last so it renders above all other content in stacking order.
 
 ### 2.3 Surface Rendering
 
@@ -73,7 +73,7 @@ The rationale: banners appear above the header because they are page-level alert
 
 ## 3. Bootstrap Sequence
 
-Every honest-page must load its dependencies in this order. Loading out of order produces undefined behavior.
+Every honest-page must load its dependencies in this exact order; if you load them out of order, runtime behavior is undefined.
 
 ```
 1. CSS (in <head>)
@@ -92,13 +92,13 @@ Every honest-page must load its dependencies in this order. Loading out of order
 
 ### 3.1 HTMX Version Contract
 
-HTMX 2.x is required. HTMX 1.x is not compatible with this spec. The `hx-ext="sse"` extension is a separate package in HTMX 2.x and must be loaded explicitly.
+HTMX 2.x is required; HTMX 1.x is incompatible with this spec. Because HTMX 2.x ships `hx-ext="sse"` as a separate package, you must load it explicitly.
 
-Pin versions in production. CDN URLs in the reference implementation are for development convenience only.
+Pin exact versions in production, because the CDN URLs in the reference module exist for development convenience only.
 
 ### 3.2 domx Activation
 
-domx is activated by placing `hx-ext="domx"` on `<body>`. This tells the HTMX extension mechanism to invoke domx's `configRequest` handler before every outgoing HTMX request.
+You activate domx by placing `hx-ext="domx"` on `<body>`, instructing HTMX to invoke domx's `configRequest` handler before every outgoing request.
 
 The `dx-manifest` attribute on `<body>` declares the name of the application manifest variable. The Page bundle serves `/static/domx.js` and registers the honest-DOM HTMX extension. domx resolves the named manifest from the browser global object, calls `collect(manifest)`, and adds the resulting state as the HTMX `_state` parameter. HTMX sends that parameter in the query string for GET and in the form body for POST.
 
@@ -161,27 +161,27 @@ The honest-alerts stream emits events of these types. The `sse-swap` value on ea
 
 ### 4.3 SSE Keep-Alive
 
-The `/api/alerts/stream` endpoint must emit a keep-alive comment (`: keep-alive\n\n`) at minimum every 30 seconds to prevent proxy and load balancer timeout. The reference implementation includes this behavior.
+The `/api/alerts/stream` endpoint must emit a keep-alive comment (`: keep-alive\n\n`) at minimum every 30 seconds to prevent proxy and load balancer timeout, as implemented in the reference module.
 
 ### 4.4 Unauthenticated Users
 
-When no valid session exists, `/api/alerts/stream` returns HTTP 204 No Content. The SSE extension treats this as an empty stream; no error is shown. Application-level login prompts are delivered via honest-auth, not via honest-alerts.
+When no valid session exists, `/api/alerts/stream` returns HTTP 204 No Content, and HTMX's SSE plugin treats it as an empty stream with no error shown. honest-auth delivers login prompts rather than honest-alerts.
 
 ### 4.5 Registering a Custom Source
 
-The three notification surfaces are honest-alerts targets by default (§2.3), but the page does not reserve the SSE stream for honest-alerts alone. A module registers its own source against one declared surface through a hook honest-page exposes. The module names a surface, the event type it emits, and the source. honest-page resolves the surface against the surface registry (§2.1) and registers the source on the stream. An undeclared surface is rejected before registration. Each registration retains the exact surface ID as well as its markup slot, event type and source. The reference Page factory mounts the endpoint and passes the request and a snapshot of registrations to the supplied Alerts stream door. That door authenticates the session and owns SSE delivery, including keep-alives. With no stream door configured, the endpoint answers 204 and invokes no sources.
+The three notification surfaces are honest-alerts targets by default (§2.3), but honest-page does not reserve the SSE stream for honest-alerts alone. A module registers its own source against one declared surface through a hook honest-page exposes, naming a surface, the event type it emits, and the source. honest-page resolves the surface against the surface registry (§2.1), rejects any undeclared surface before registration, and records the exact surface ID, markup slot, event type, and source. The reference Page factory mounts the endpoint and passes the request and a snapshot of registrations to the supplied Alerts stream door. That door authenticates the session and owns SSE delivery, including keep-alives. With no stream door configured, the endpoint answers 204 and invokes no sources.
 
-The hook is a door, and the module that uses it declares the dependency, not honest-page. honest-page lists no custom module. A registering module names honest-page and the hook door in its own declaration, so the page contract stays fixed as modules are added. The surface registry carries the other half: each surface names the slot a registered source's markup lands in.
+Because the hook acts as a dependency door, each registering module declares its dependency on honest-page and the hook door rather than honest-page listing custom modules, keeping the page contract fixed as you add modules. Each entry in the surface registry specifies the markup slot where a registered source's HTML lands.
 
 ---
 
 ## 5. Application State Manifest
 
-The application manifest declares which DOM elements constitute user state. domx calls `collect(appManifest)` before every HTMX request and includes the result as `_state` in the request body.
+The application manifest declares which DOM elements hold user state. domx calls `collect(appManifest)` before every HTMX request and includes the result as `_state` in the request body.
 
 ### 5.1 Declaration Contract
 
-The manifest must be declared as a global JavaScript variable named `appManifest` before any HTMX requests fire. The recommended placement is in a template block named `manifest` immediately after the domx client library loads.
+You must declare a global JavaScript variable named `appManifest` before any HTMX requests fire, ideally inside a template block named `manifest` immediately after loading domx.
 
 ```javascript
 const appManifest = {
@@ -191,13 +191,11 @@ const appManifest = {
 }
 ```
 
-An empty manifest is valid and required: `const appManifest = {}`. The reference base template publishes that binding as `globalThis.appManifest` after the manifest block. Publish named subtree overrides on the same global object. A missing manifest is an error — domx cannot resolve the variable declared in `dx-manifest`.
+An empty manifest is valid and required: `const appManifest = {}`. After the manifest block, the reference base template publishes that binding as `globalThis.appManifest`. Publish named subtree overrides on the same global object; if `appManifest` is missing, domx raises an error because it cannot resolve the variable declared in `dx-manifest`.
 
 ### 5.2 Manifest Scope
 
-`dx-manifest="appManifest"` on `<body>` applies to all HTMX requests on the page. A child element may override with its own `dx-manifest` attribute, which applies to all requests originating within that subtree. The nearest ancestor with `dx-manifest` wins.
-
-This allows scoped state collection for components that have independent state from the global application manifest.
+`dx-manifest="appManifest"` on `<body>` applies to all HTMX requests on the page. You may override it on a child element with a local `dx-manifest` attribute applying to all requests inside that subtree, where the nearest ancestor with `dx-manifest` wins. Scoped attributes let independent components collect their own state separately from the global manifest.
 
 ### 5.3 Server-Side Manifest Receipt
 
@@ -223,7 +221,7 @@ Child templates may declare additional context variables for their own blocks. T
 
 ## 7. CSS Custom Property Contract
 
-honest-page defines a minimum token set that every conformant implementation must provide. These tokens govern base page layout only: surfaces, spacing, and typography. Component-specific tokens are declared by their respective components.
+honest-page defines a minimum token set every conformant spoke must provide. These tokens govern base page layout only (surfaces, spacing, and typography), while individual components declare their own tokens.
 
 ### 7.1 Required Token Namespaces
 
@@ -283,9 +281,9 @@ The [Page token manifest](../../python/honest-page/src/honest_page/static/tokens
 
 ### 7.2 Token Value Contract
 
-Every **colour** token must use `light-dark()` to provide both light and dark values. This is the only mechanism honest-page uses for dark mode. No JavaScript dark mode logic is permitted in the base page layer.
+Every **colour** token must use `light-dark()` to supply both light and dark values, serving as honest-page's sole dark-mode mechanism with no JavaScript dark-mode logic in the base page layer.
 
-`light-dark()` is a colour function: it resolves to a `<color>`, so it applies to the colour tokens only. The spacing, typography, and radius tokens are plain values and do not vary by colour scheme; wrapping a length in `light-dark()` is invalid CSS and will not resolve.
+Because `light-dark()` resolves to a `<color>`, use it only on colour tokens; spacing, typography, and radius tokens are plain values invariant across colour schemes, and the browser rejects any length wrapped in `light-dark()` as invalid CSS.
 
 ```css
 :root {
@@ -306,9 +304,9 @@ honest-page supports three theme modes, controlled by the `data-theme` attribute
 | `"light"` | Forces light mode regardless of OS preference |
 | `"dark"` | Forces dark mode regardless of OS preference |
 
-The root selectors for light and dark declare their respective CSS color schemes. Selecting auto removes `data-theme`. Rendering resolves the tokens through CSS in every mode.
+The root selectors for light and dark declare their respective CSS color schemes, and when a user selects auto, the host removes `data-theme` so CSS resolves every token in all modes.
 
-The host's preference boundary retains the user's selection in local storage under `honest-theme`. It restores a saved explicit light or dark preference before first paint. An absent or auto preference leaves `data-theme` absent. Preference restoration is the host's sole base-page use of local storage. The base stylesheet and templates do not ship JavaScript to select or resolve a color scheme.
+The host's preference boundary retains the user's choice in local storage under `honest-theme` and restores an explicit light or dark choice before first paint, leaving `data-theme` absent when no explicit choice is saved. The host uses local storage on the base page solely to restore this preference; the base stylesheet and templates ship no JavaScript to select or resolve color schemes.
 
 ### 7.4 Page Layout
 
@@ -348,17 +346,17 @@ A conformant base template must define these blocks. Child templates extend base
 | `manifest` | No | `const appManifest = {}` | appManifest declaration |
 | `scripts` | No | empty | Page-specific scripts |
 
-`content` is the only required override in a child template. A page that does not override `content` renders an empty main area, which is valid but not useful.
+Child templates must override `content`; if you leave `content` empty, the server renders a valid but blank main area.
 
 ---
 
 ## 9. Route Map
 
-A chain runs in response to an HTTP request, but the binding between request and chain must be a declaration a tool can read without running the application — not logic buried in a handler body. Every application declares a **route map**: a statically-readable mapping from a `(method, path)` pair to the chain that route runs.
+Every app declares a **route map**—a declarative mapping from `(method, path)` pairs to the chain each route executes—so tools can inspect request-to-chain bindings directly from source without executing handler bodies.
 
-One declaration serves two readers. At runtime, the framework registers a handler per entry: intake classifies the request (§5.3, §10.3) and the named chain receives the manifest. Statically, honest-check follows the route map to derive a chain's boundary vocabulary (honest-check-architecture.md §4.2, HC002): a template's `hx-post`/`hx-get` names a path, the route map names the chain that path runs, and the chain's first link is checked against the fields the templates targeting that path send — the closed-input boundary (honest-framework-spec.md, "The input boundary is closed").
+Both the runtime and the gate read this single map. At runtime, the framework registers a handler per entry so intake classifies the request (§5.3, §10.3) and passes the manifest to the named chain. At check time, the gate follows the route map to derive each chain's boundary vocabulary (honest-check-architecture.md §4.2, HC002): a template's `hx-post` or `hx-get` names a path, the route map resolves that path to a chain, and the gate checks the chain's first link against the fields emitted by templates targeting that path (honest-framework-spec.md, "The input boundary is closed").
 
-The route map is data, not behaviour: each entry pairs exactly one method and path with one chain, named by a reference a parser can resolve. The realization is the spoke's idiom — a declared mapping value in one language, a routing table in another — but it must be statically inspectable, so a tool reads it by parsing, never by running the app. The honest-py realization is a declared mapping (§10.2).
+The route map is pure data: each entry pairs one method and path with one chain named by a parseable reference. Each spoke expresses it in its own idiom (such as a declared mapping value or routing table), provided a parser can inspect it without running the app. In honest-py, you declare it as a Python mapping (§10.2).
 
 ---
 
@@ -370,7 +368,7 @@ The host registers its template directory with the template renderer at startup.
 
 ### 10.2 Route Handler Contract
 
-The route map pairs method and path with exactly one resolvable chain. For example, an orders POST can name the create-order chain and an items GET can name the fetch-items chain. The same declaration drives runtime registration and honest-check route resolution.
+The route map pairs method and path with exactly one resolvable chain. For example, an orders POST can name the create-order chain and an items GET can name the fetch-items chain, and both runtime registration and honest-check route resolution read that single map.
 
 A full-page response renders a page template with the request, application name, and page title. An HTMX fragment response returns only the HTML intended for the swap target, such as `honest-main`. Fragment templates do not extend `base.html`.
 
@@ -384,17 +382,17 @@ Intake is installed ahead of every route and supplies the classified manifest to
 | Query parameters other than the consumed transport field | Middle |
 | JSON-encoded domx manifest in `_state` | Highest |
 
-GET takes `_state` from the query, and POST takes it from the form body. Intake consumes the transport field before merging the remaining query parameters. The explicit user state in the DOM therefore wins each collision with a URL-level parameter.
+GET takes `_state` from the query, and POST takes it from the form body. Intake consumes the transport field before merging the remaining query parameters, so explicit DOM user state always overrides any colliding URL parameter.
 
 ### 10.4 The Application Factory
 
-The pieces in §10.1 through §10.3 assemble into one running application. honest-py assembles them in a single factory, so the application is built from declared data in one place rather than wired piece by piece down a file. This factory is the composition root: the one point that knows every module an application mounts.
+honest-py assembles §10.1 through §10.3 inside a single factory, building the app from declared data in one place instead of wiring pieces down a file. Acting as the composition root, this factory knows every module an app mounts.
 
-The composition root supplies the application, mounted static assets, registered templates, intake, and handlers. Static assets include the token stylesheet and client scripts. Intake precedes every handler. Every route-map entry has a handler, including declared module routes and the honest-alerts SSE stream and replies.
+The composition root supplies the app, mounted static assets, registered templates, intake, and handlers. Static assets include the token stylesheet and client scripts. Intake precedes every handler, and every route-map entry has a handler—including declared module routes, the honest-alerts SSE stream, and replies.
 
-The factory returns the application object and constructs nothing at import beyond the declarations a tool reads without running it. The route map and the surface list stay module-level data, so honest-check resolves a path to its chain and a surface to its slot by parsing, never by calling the factory.
+The factory returns the app object and constructs nothing at import time beyond module-level declarations. Because you leave the route map and surface list as module-level data, the parser resolves paths to chains and surfaces to slots directly without invoking the factory.
 
-The honest-py factory publishes `create_app()`; each spoke returns its host's application value and serves it through that spoke's HTTP boundary.
+The honest-py factory publishes `create_app()`; each spoke returns its host's app value and serves it through that spoke's HTTP boundary.
 
 ---
 
@@ -410,50 +408,43 @@ The honest-py factory publishes `create_app()`; each spoke returns its host's ap
 
 ### 11.2 Conformance Suite
 
-A conformant implementation passes these checks:
+A conformant spoke passes every check below:
 
 **Structural:**
-- All six surface IDs present in the rendered HTML
-- Surfaces appear in the declared document order
-- `<body>` carries `hx-ext="domx"` and `dx-manifest`
-- `<html>` carries `lang` and `data-theme` (or data-theme absent for auto)
+- Render all six surface IDs in the declared document order.
+- Stamp `<body>` with `hx-ext="domx"` and `dx-manifest`.
+- Stamp `<html>` with `lang` and `data-theme` (omitting `data-theme` for auto).
 
 **Bootstrap:**
-- HTMX script tag precedes SSE extension script tag
-- SSE extension script tag precedes domx script tag
-- `appManifest` declaration follows domx script tag
-- The host restores an explicit theme preference before first paint
+- Load the HTMX script tag before the SSE script tag, load SSE before domx, and declare `appManifest` after domx.
+- Restore any saved explicit theme preference before first paint.
 
 **SSE:**
-- Each notification surface carries `sse-connect="/api/alerts/stream"`
-- Each surface carries the correct `sse-swap` event type
-- Banner and toast surfaces use `afterbegin`; modal surface uses `innerHTML`
+- Set `sse-connect="/api/alerts/stream"` and the required `sse-swap` event type on each notification surface.
+- Use `afterbegin` on banner and toast surfaces and `innerHTML` on the modal surface.
 
 **CSS:**
-- All required `--ht-*` tokens declared on `:root`
-- Every colour token uses `light-dark()`; the spacing, typography, and radius tokens are plain values
-- `color-scheme: light dark` declared on `:root`
-- `[data-theme="dark"]` and `[data-theme="light"]` rules present
+- Declare all required `--ht-*` tokens and `color-scheme: light dark` on `:root`.
+- Use `light-dark()` on every colour token while keeping spacing, typography, and radius tokens as plain values.
+- Include `[data-theme="dark"]` and `[data-theme="light"]` rules.
 
 **Server:**
-- Route handler passes `request` as first context variable
-- All optional context variables use declared defaults when absent
-- Fragment routes do not extend base.html
-- A single factory (§10.4) builds the application, installs intake ahead of every route, and registers each route-map entry
-- The route map and surface list are module-level data a tool reads without running the factory
+- Pass `request` as the first context variable in route handlers, and supply declared defaults for omitted optional variables.
+- Keep fragment routes independent of `base.html`.
+- Build the app in a single factory (§10.4) that installs intake ahead of every route and registers every route-map entry, while keeping the route map and surface list as module-level data readable without running the factory.
 
 ---
 
 ## 12. Distribution and Install
 
-An honest-framework application installs and starts the way a programmer expects from Rails or Django: install one package, scaffold a project, run it. This section defines the Python spoke; each spoke installs through its own language's package manager.
+An honest-framework app installs and starts just as programmers expect from Rails or Django: install one package, scaffold a project, and run it. Below we specify the Python spoke; each other spoke installs through its own language's package manager.
 
 ### 12.1 The Shipped Package
 
-honest-page ships the application factory (§10.4), the base templates (§8), the token stylesheet (§7), and the intake middleware (§10.3) as one installable package. A programmer who installs it holds every piece §2 through §10 require, and writes only their own routes, chains, and templates on top. The factory and the base layer are the distribution; the programmer's project is the part they author.
+honest-page ships the application factory (§10.4), base templates (§8), token stylesheet (§7), and intake middleware (§10.3) as one installable package. Once you install it, you already have every foundation required by §2 through §10 and write only your own routes, chains, and templates on top.
 
 ### 12.2 Scaffolding a Project
 
-The framework's scaffolding command (framework spec, "the same scaffolding commands") generates a new project: a module directory, a route map with one example route, a child template that extends base.html, and an entry that calls the factory. The generated project runs through its host HTTP boundary without further wiring.
+The framework's scaffolding command (framework spec, "the same scaffolding commands") generates a new project containing a module directory, a route map with one example route, a child template extending `base.html`, and an entry calling the factory. The generated project runs through its host HTTP boundary without further wiring.
 
-The generated code is ordinary target-language code. It carries no `.hd` and no conformance obligation: the `.hd` layer builds the framework and is never imposed on an application that adopts it.
+You receive ordinary target-language code carrying no `.hd` files and no conformance obligation; the `.hd` layer builds the framework itself and is never imposed on adopting apps.

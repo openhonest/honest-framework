@@ -1,14 +1,16 @@
 # Honest Framework
 
-**A Python and JavaScript verification toolchain (~19,000 LOC, Apache-2.0) that enforces pure business-logic modules, executes every closed-domain path live, and fails the gate on surviving source mutants.**
+**Honest Framework is a Python and JavaScript verification toolchain (~19,000 LOC, Apache-2.0). It enforces pure business-logic modules, executes every closed-domain path live, and fails the gate when source mutants survive.**
 
-Built to stop AI-generated and human code from smuggling hidden state, silent fallbacks, or untested branches past a passing test suite. Not a linter and not a static analyzer: structural checks (`honest-check`, 58 rules) are paired with live exhaustive execution (`honest-test`), runtime I/O and input-mutation monitors (`io_monitor`, `detect_mutation`), 100% line+branch coverage, and source mutation testing (`mutate.py`).
+> **Note on documentation:** We are actively developing the reference packages, and we AI-drafted several of the deeper files in `specs/` while the design moved quickly. We are revising those files by hand now. If any prose feels stiff or lags behind the code, trust the running checks and conformance suites first, and open an issue when a doc disagrees with them.
+
+Honest Framework stops AI-generated and human code from smuggling hidden state, silent fallbacks, or untested branches past a passing test suite. The toolchain pairs 60 structural contract checks (`honest-check`) with live exhaustive execution (`honest-test`), runtime I/O and input-mutation monitors (`io_monitor`, `detect_mutation`), 100% line-and-branch coverage, and source mutation testing (`mutate.py`).
 
 ---
 
 ## 1. What passes `ruff`, `mypy`, and unit tests — and gets caught here
 
-Consider a typical LLM-written Python billing helper. It passes type checking and unit tests cleanly, yet contains four silent failure modes: hidden mutable instance state (`self.last_tier`), a swallowed `except Exception` returning `0.0`, an ambient `os.environ` read inside business logic, and a silent `RATES.get(tier, 0.0)` fallback that treats a typo like `"enterprize"` as `"free"`:
+Consider a typical LLM-written Python billing helper. It passes type checking and unit tests cleanly, yet it hides four silent failure modes: mutable instance state (`self.last_tier`), a swallowed `except Exception` returning `0.0`, an ambient `os.environ` read inside pure code, and a silent `RATES.get(tier, 0.0)` fallback treating a typo like `"enterprize"` as `"free"`:
 
 ```python
 import os
@@ -29,11 +31,11 @@ class DiscountCalculator:
             return 0.0
 ```
 
-Running `honest-check` rejects all four mechanically before commit:
+When you run `honest-check`, the tool rejects all four mechanically before commit:
 
 ```text
 $ uv run --all-packages honest-check pricing.py
-honest-check: adoption level Declared — 58 of 58 rules enforced.
+honest-check: adoption level Declared — 60 of 60 rules enforced.
 pricing.py:12:13: error HC-P001
 branch not expressed as a dispatch table
             if os.environ.get("PROMO_ACTIVE") == "1":
@@ -53,9 +55,9 @@ Found 4 errors, 0 warnings.
 
 ## 2. What passing code looks like — and what runs live
 
-Business logic is expressed as plain pure functions, finite one-way pipelines, and closed lookup tables (`MappingProxyType` / `frozenset`) bound 1-to-1 to a `.hd` module contract. Every lookup or dispatch table must end in an explicit `no_match` clause returning a verbose `Fault` dict naming what was expected and what was received — never a silent default.
+You write domain code as plain pure functions, finite one-way pipelines, and closed lookup tables (`MappingProxyType` / `frozenset`) bound 1-to-1 to a `.hd` module contract. Every lookup or dispatch table ends in an explicit `no_match` clause and returns a verbose `Fault` dict naming what the function expected, what it received, and where the mismatch occurred, eliminating silent defaults.
 
-Below is working code from [`python/honest-type/src/honest_type/state_machine.py`](python/honest-type/src/honest_type/state_machine.py) paired with [`python/honest-test/src/honest_test/machines.py`](python/honest-test/src/honest_test/machines.py):
+The example below comes from [`python/honest-type/src/honest_type/state_machine.py`](python/honest-type/src/honest_type/state_machine.py) paired with [`python/honest-test/src/honest_test/machines.py`](python/honest-test/src/honest_test/machines.py):
 
 ```python
 from honest_type.state_machine import state_machine, transition
@@ -93,7 +95,7 @@ assert test_invalid_transitions(order, transition) == []        # all 12 illegal
 assert test_adversarial_state_machine(order, transition) == []  # unknown states/events/terminal exits
 ```
 
-Every module also carries a `.hd` file declaring its closed vocabularies, roles (`boundary_in`, `reader`, `orchestrator`, `fn`, `boundary_out`), side effects, faults, and call graph (excerpt from [`python/honest-type/honest-type.hd`](python/honest-type/honest-type.hd)):
+Every module also carries a `.hd` file declaring its closed vocabularies, roles (`boundary_in`, `reader`, `orchestrator`, `fn`, `boundary_out`), side effects, faults, and call graph. Here is an excerpt from [`python/honest-type/honest-type.hd`](python/honest-type/honest-type.hd):
 
 ```hd
 module honest-type
@@ -112,7 +114,7 @@ module honest-type
 
 ## 3. Reproduce the full gate in 60 seconds
 
-Clone this repo and run the structural, conformance, law, and source-mutation gates directly on `honest-type` (which is itself written in this subset):
+Clone this repository and run the structural, conformance, law, and source-mutation gates directly on `honest-type`, which we wrote in the same constrained subset:
 
 ```sh
 git clone https://github.com/openhonest/honest-framework.git
@@ -124,10 +126,10 @@ uv run --all-packages python honest-type/conformance/run_conformance.py
 uv run --all-packages python mutate.py type
 ```
 
-Actual output:
+You should see this output:
 
 ```text
-honest-check: adoption level Declared — 58 of 58 rules enforced.
+honest-check: adoption level Declared — 60 of 60 rules enforced.
 Found 0 errors, 0 warnings.
 
 conformance: 94 passed, 0 failed, 94 total
@@ -137,36 +139,36 @@ mutate: honest-type — 455 caught, 8 set aside, 0 undeclared, 0 undecided of 46
 mutate: every mutant is caught or declared equivalent — the suite is mutation-adequate.
 ```
 
-What runs across the workspace:
+Four verification layers run across the workspace:
 
-- **Structural & purity checks (`honest-check`, 58 rules):** Enforces `.hd`-to-AST bijection, bans stateful classes, `if`/`match` value-dispatch, control loops, swallowed exceptions, silent defaults (`.get(k, default)`), mutable module globals, non-allowlisted imports/builtins (`HC-P004`), and parameter mutation (`HC-P021`).
-- **Live execution & monitoring (`honest-test`):** Executes every declared combination on closed finite vocabularies (decomposed per pipeline link so multi-variable products do not blow up; fails closed as `undecided` if a domain exceeds budget), runs `io_monitor` and `detect_mutation` live to catch hidden I/O or argument mutation, and probes open-ended strings/numbers deterministically while labeling those functions **`BOUNDED_PROBED` — never `PROVED`**.
-- **Source mutation adequacy (`mutate.py`):** Mutates module source and fails the gate on any surviving mutant unless it is formally recorded as equivalent in `mutants_setaside.json`. File-scoped `mutate-affected.sh` runs on staged files in pre-commit; `mutate-all.sh` runs in CI.
-- **Runtime boundary enforcement:** Boundary recognizers validate live production inputs against the same declared vocabularies, and `honest-observe` links runtime events back to module functions.
+- **`honest-check` enforces 60 structural and purity rules at `Declared`.** It checks `.hd`-to-AST bijection (`HC-REF005`), bans stateful classes (`HC-P003`), `if`/`match` value-dispatch (`HC-P001`), swallowed exceptions (`HC-P002`), silent defaults like `.get(k, default)` (`HC-P019`), closures over mutable state (`HC-P016`), and non-allowlisted imports or I/O in pure functions (`HC-P004`). We specify parameter-mutation checking (`HC-P021`) for the stricter `Formal` tier, and `detect_mutation` already catches parameter mutation live.
+- **`honest-test` executes closed finite vocabularies exhaustively and monitors runtime purity.** Because pipelines decompose checks per link, multi-variable products stay small, and `honest-test` fails closed as `undecided` whenever a domain exceeds budget. During live runs, `io_monitor` and `detect_mutation` catch hidden I/O or caller-argument mutation, while `honest-test` probes open-ended strings and numbers deterministically and labels those functions **`BOUNDED_PROBED`** rather than **`PROVED`**.
+- **`mutate.py` enforces source mutation adequacy.** The runner applies mechanical edits to module source and fails the gate whenever a mutant survives without a documented equivalence entry in `mutants_setaside.json`. Pre-commit hooks run file-scoped `mutate-affected.sh` on staged files, and CI runs `mutate-all.sh`.
+- **Boundary recognizers and `honest-observe` guard live production traffic.** Boundary recognizers validate live inputs against the same declared vocabularies, and `honest-observe` links runtime events back to module functions.
 
 ---
 
 ## 4. What is actually built in this repository
 
-- **Python workspace (`python/`, 21 packages, ~19,000+ LOC across 122+ source files):** `honest-parse` (shared tree-sitter boundary across 10 grammars, including custom `.hd` and Jinja grammars), `honest-type`, `honest-design`, `honest-check`, `honest-check_cli`, `honest-test`, `honest-dispatch`, `honest-mutation`, `honest-persist`, `honest-errors`, `honest-observe`, `honest-alerts`, `honest-auth`, `honest-estimate`, `honest-features`, `honest-gherkin`, `honest-page`, `honest-rca`, `honest-render`, `honest-state`, `honest-utilities`, plus `mutate.py` and coverage/traceability gates.
-- **Portable conformance suites:** 16 `suite.json` files containing 472 language-independent contract test cases.
-- **JavaScript workspace (`javascript/`, 4 packages):** `honest-boot`, `honest-components`, `honest-dom`, `honest-format`, plus `gate.sh`, `feature-gate.sh`, and `js_mutate.py`.
-- **Specifications (`specs/`):** Language-agnostic normative specs (start with [`specs/READING-ORDER.md`](specs/READING-ORDER.md); see [`specs/01-framework/honest-formal-method.md`](specs/01-framework/honest-formal-method.md) for the formal $(V, A, R)$ specification and `FormalAttestation` bounds) and a Ruby Phase 2 bootstrapping on-ramp (`ruby/`).
-- **Local git hooks (`./bootstrap.sh`):** Optional idempotent setup wiring `.githooks/` for contributors. Applications using the published packages do not need to install the repo's internal hooks.
+- **The Python workspace (`python/`) holds 21 packages (~19,000+ LOC across 122+ source files):** `honest-parse` (shared tree-sitter boundary across 10 grammars, including custom `.hd` and Jinja grammars), `honest-type`, `honest-design`, `honest-check`, `honest-check_cli`, `honest-test`, `honest-dispatch`, `honest-mutation`, `honest-persist`, `honest-errors`, `honest-observe`, `honest-alerts`, `honest-auth`, `honest-estimate`, `honest-features`, `honest-gherkin`, `honest-page`, `honest-rca`, `honest-render`, `honest-state`, and `honest-utilities`, plus `mutate.py` and coverage/traceability gates.
+- **Portable conformance suites cover 472 language-independent contract test cases** across 16 `suite.json` files.
+- **The JavaScript workspace (`javascript/`) holds 4 packages** (`honest-boot`, `honest-components`, `honest-dom`, and `honest-format`), along with `gate.sh`, `feature-gate.sh`, and `js_mutate.py`.
+- **The `specs/` directory holds the language-agnostic normative docs** (start with [`specs/READING-ORDER.md`](specs/READING-ORDER.md), and see [`specs/01-framework/honest-formal-method.md`](specs/01-framework/honest-formal-method.md) for the formal $(V, A, R)$ specification and `FormalAttestation` bounds), while `ruby/` outlines the Phase 2 Ruby bootstrapping roadmap.
+- **The optional `./bootstrap.sh` script wires `.githooks/` for contributors.** If your app only imports the published packages, you do not need to install the repository's internal hooks.
 
 ---
 
 ## 5. Trade-offs, zero lock-in, and limits
 
-- **Strict subset by design:** Banning `if`, `match`, loops, and classes inside pure modules fights idiomatic OO Python on purpose. It works best where LLM coding agents generate the constrained tables and `.hd` contracts while humans audit flat tables and explicit `Fault` clauses — workflow state machines, compliance/financial rules, and core domain logic, not throwaway scripts.
-- **Zero runtime lock-in:** Code written to these rules is plain stock Python or JavaScript (`frozenset`, `MappingProxyType`, dicts, pure functions — no custom compiler, no proprietary runtime, no framework base classes). If this repository vanished tomorrow, every module you wrote keeps running unmodified on stock CPython or Node, and turning off the gate requires zero code changes.
-- **What this does not solve:** Does not prove properties over unbounded integers/strings, arbitrary recursive trees, cryptography, or distributed concurrency/liveness — use Lean, Rocq, TLA+, or Hypothesis for those. Verification relies on the host runtime (CPython/Node), `honest-parse`, and `honest-check`, not a minimal proof kernel.
-- **Project stage:** Single primary maintainer (Adam Zachary Wasserman, [ORCID](https://orcid.org/0009-0002-8865-6583), [Open Honest Foundation](https://openhonest.org)); early external adoption.
+- **Honest Framework enforces a strict subset by design.** Banning `if`, `match`, loops, and classes inside pure modules pushes against idiomatic OO Python on purpose. Teams get the most value when LLM coding agents generate flat lookup tables and `.hd` contracts while humans audit explicit tables and `Fault` clauses — fitting workflow state machines, compliance and financial rules, and core domain modules better than throwaway scripts.
+- **You keep zero runtime lock-in.** You write plain stock Python or JavaScript (`frozenset`, `MappingProxyType`, dicts, and pure functions, with zero custom compiler, proprietary runtime, or framework base classes). If this repository vanished tomorrow, every module you wrote would keep running unmodified on stock CPython or Node, and you can turn off the gate with zero code changes.
+- **Honest Framework leaves unbounded proofs to specialized tools.** It does not prove properties over unbounded integers or strings, arbitrary recursive trees, cryptography, or distributed concurrency and liveness; use Rocq, TLA+, or Hypothesis for those problems. The toolchain trusts the host runtime (CPython/Node), `honest-parse`, and `honest-check` rather than a minimal proof kernel.
+- **Adam Zachary Wasserman maintains the project as primary author** ([ORCID](https://orcid.org/0009-0002-8865-6583), [Open Honest Foundation](https://openhonest.org)), and external adoption is still early.
 
 ---
 
 ## Links & licenses
 
-- **Documentation:** [honestframework.software](https://honestframework.software)
-- **Companion measurement tool:** [Slop Audit](https://github.com/openhonest/slop-audit) ([try.slopaudit.org](https://try.slopaudit.org))
-- **Licenses:** Code **Apache-2.0** ([`LICENSE`](LICENSE)) · Documentation **CC-BY-NC-4.0** ([`LICENSE-DOCS`](LICENSE-DOCS))
+- Read the documentation at [honestframework.software](https://honestframework.software).
+- Try the companion measurement tool [Slop Audit](https://github.com/openhonest/slop-audit) ([try.slopaudit.org](https://try.slopaudit.org)).
+- We release code under **Apache-2.0** ([`LICENSE`](LICENSE)) and documentation under **CC-BY-NC-4.0** ([`LICENSE-DOCS`](LICENSE-DOCS)).

@@ -1,18 +1,18 @@
 # honest-check
 
-The static checker that enforces Honest Code. Point it at your source and it flags the structural dishonesty the framework eliminates: classes that hide state, if/elif/else value-dispatch, I/O performed off the boundary, exceptions caught in business logic, and the rest. Any code it passes is, by definition, structurally Honest Code.
+`honest-check` verifies the structural contracts and `.hd` conformance of Honest Code. When you point it at your source, it flags classes hiding state, `if`/`elif`/`else` dispatch on values, I/O outside declared boundaries, exceptions caught in business logic, and drift between code and `.hd` files. Alongside `honest-test` and the framework's live gates (exhaustive closed-domain tests, 100% branch coverage, and mutation adequacy), it keeps code aligned with Honest Code rules.
 
-This README is for **using** the checker. How the rules work internally is in [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
+This README shows you how to install, run, and configure `honest-check`. For details on how rules work internally, read [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ## Install
 
-honest-check is a package in the framework's uv workspace. From the workspace root (`python/`):
+You install `honest-check` as a package in the framework's `uv` workspace. From the workspace root (`python/`), run:
 
 ```sh
 uv sync
 ```
 
-That makes the `honest-check` command available through `uv run`.
+Syncing makes the `honest-check` command available through `uv run`.
 
 ## Run it
 
@@ -24,15 +24,15 @@ uv run honest-check src/
 uv run honest-check
 ```
 
-Exit codes are CI-ready:
+`honest-check` returns CI-ready exit codes:
 
-- `0` — no errors
-- `1` — one or more errors (the build should fail)
-- `2` — could not run (bad config, unreadable source)
+- `0` means no errors were found.
+- `1` means `honest-check` found one or more errors and the build should fail.
+- `2` means `honest-check` could not run because of bad config or unreadable source.
 
 ## Output formats
 
-Choose with `--format`:
+Select an output format with `--format`:
 
 ```sh
 uv run honest-check src/ --format human    # default, for a terminal
@@ -41,7 +41,7 @@ uv run honest-check src/ --format github   # GitHub Actions annotations
 uv run honest-check src/ --format junit    # JUnit XML for CI test reports
 ```
 
-Filter what is shown:
+Filter diagnostics by severity or rule ID:
 
 ```sh
 uv run honest-check src/ --severity error      # hide warnings and info
@@ -49,11 +49,11 @@ uv run honest-check src/ --rule HC-P003        # run only this rule (repeatable)
 uv run honest-check src/ --no-rule HC-P006     # suppress this rule (repeatable)
 ```
 
-`--severity` changes what is *displayed*; the exit code still reflects whether any error-level diagnostics were found.
+`--severity` changes only what `honest-check` prints; the exit code still fails whenever `honest-check` finds diagnostics at error severity.
 
 ## Configuration
 
-Drop a `honest-check.toml` at your project root. honest-check searches the current directory and its ancestors, or pass `--config <path>` to point at one explicitly.
+Place a `honest-check.toml` file at your project root. `honest-check` searches your current directory and its ancestors, or you can pass `--config <path>` explicitly.
 
 ```toml
 [check]
@@ -65,11 +65,11 @@ severity = "warning"                             # minimum severity to display
 disable  = ["HC-P006"]                           # rules to switch off project-wide
 ```
 
-Command-line flags win over the file: a `--severity` or path on the command line overrides the same setting in `honest-check.toml`.
+Flags you pass on the command line override settings from `honest-check.toml`.
 
 ## Suppressing a rule in source
 
-When a line legitimately needs an exception (a declared I/O boundary, a primitive input-contract guard), annotate it with a `# honest:` comment. The directive must be a real comment, never inside a docstring.
+When a line needs an explicit exception (such as a declared I/O boundary or a guard on primitive inputs), annotate it with a `# honest:` comment. Always write the directive in an actual comment, never inside a docstring.
 
 ```python
 result = do_io()          # honest: ignore HC-P002      one line only
@@ -81,22 +81,22 @@ result = do_io()          # honest: ignore HC-P002      one line only
 # honest: disable HC-P001, HC-P003                      several rules at once
 ```
 
-A `disable` with no matching `enable` holds to the end of the file. Suppressions are a deliberate, auditable record of where and why an exception was taken; reach for the narrowest scope that works.
+If you write `disable` without a matching `enable`, `honest-check` keeps it active until the end of the file. Choose the narrowest scope possible so you keep every exception explicit and auditable.
 
 ## As a pre-commit gate
 
-The framework repo wires honest-check into a pre-commit hook so dishonest code cannot land. To do the same in your project, run honest-check over your staged sources and block the commit on a non-zero exit. The repo's own `check-all.sh` and `check-affected.sh` show the shape.
+We wire `honest-check` into a pre-commit hook in this repository to block non-conformant code from landing. In your own project, run `honest-check` over staged sources and abort the commit on a non-zero exit code. Read `check-all.sh` and `check-affected.sh` in this repository for working examples.
 
 ## Editor integration (LSP)
 
-honest-check speaks the Language Server Protocol over stdio, so an editor can show diagnostics as you type:
+`honest-check` speaks the Language Server Protocol over stdio so your editor can display inline diagnostics:
 
 ```sh
 uv run honest-check --lsp
 ```
 
-Point your editor's LSP client at that command for Python files.
+Configure your editor's LSP client to run that command for Python files.
 
 ## License
 
-Apache-2.0.
+This package is licensed under Apache-2.0.

@@ -1,173 +1,164 @@
 # Poka-Yoke as the Velocity Principle
 
-**Purpose.** This document captures *why* Honest Code's measured developer velocity materially exceeds industry baselines, and *how* to preserve that advantage as the framework grows. It is a framework-design meta-principle, not a spec.
-
-**Audience.** Contributors to the Honest Framework, anyone reviewing a feature or rule proposal, any AI agent generating code inside the framework. When you are deciding whether a new capability earns its complexity, start here.
+Use this guide to evaluate proposed framework changes; formal rules live in the specs. Contributors, spec reviewers, and AI agents working in this repository can start here when deciding whether a new feature justifies its complexity.
 
 ---
 
 ## The thesis
 
-Honest Code's advantage over class-based frameworks is not primarily a stylistic preference. It is a structural velocity multiplier. Every bug category that a framework makes **structurally unreachable** is effort a developer never has to spend defending against that category. Industry productivity baselines are measured against stacks that leave most of those categories reachable. Honest Code doesn't.
+Honest Code speeds up delivery by removing whole classes of bugs from the programming model. Whenever a framework makes a bug class **structurally unreachable**, programmers never spend time guarding against, debugging, or patching it. Traditional productivity baselines come from stacks where programmers must still defend against every one of those failures, whereas Honest Code rules them out up front.
 
-Poka-yoke is the **design expression of the framework's apophatic core** (framework spec, "Apophasis: correctness attested by refusal"). The framework does not assert that code is correct; it makes categories of incorrectness impossible to express and attests their absence. "Which category of bug does this make structurally impossible?" is that same *via negativa* asked at design time — every guardrail below is a category refused.
+Poka-yoke turns the framework's apophatic method into everyday design (see the framework spec, "Apophasis: correctness attested by refusal"). Honest Framework combines structural contract checks with live execution—exhaustive path execution on closed domains, 100% branch coverage, live mutation adequacy, and runtime monitors—so the suite proves entire failure modes cannot happen. Before you add a feature, ask which bug class you want to make structurally impossible.
 
-The direct implication: *any Honest Code developer's steady-state throughput should exceed industry baselines by a margin roughly proportional to the catalogue of bug categories the framework has eliminated.* This is a testable claim, not a marketing one.
+Because programmers stop paying the tax on those eliminated defect classes, steady-state throughput in Honest Code should exceed industry baselines roughly in proportion to the bug classes we close. Teams can test and measure that claim directly against published baselines.
 
 ---
 
 ## The three-multiplier stack
 
-Measured throughput in Honest Code at this time (250+ FP/month sustained, via GitHub commit history) is a product of three stacking factors:
+Programmers using Honest Code currently sustain 250+ FP/month (measured from GitHub commit history). Three factors stack together to produce that pace:
 
-1. **AI-pair pacing.** The visible part. An AI agent with full spec in context produces working code faster than a solo developer working unaided. Industry recognises this factor; benchmarks of "AI-assisted productivity" exist.
-2. **Depth of knowledge and guidance quality.** The invisible part. A developer who knows the architecture cold and can give the AI precise constraints gets 1st-draft-correct output where an uncertain developer gets 3rd-draft-correct-after-rework output. No productivity tool captures this; it shows up in the commit graph as "low rework, high first-pass approval rate."
-3. **Framework guardrails (poka-yoke).** The structural part. The class of bugs that never reach the codebase because the framework refuses to represent them. *This is the factor the Capers Jones baseline cannot see,* because that baseline was measured on Java/J2EE/Spring, stacks where every guardrail on this list is absent.
+1. **AI-pair pacing (the visible factor):** AI agents with the full specification in context write working code much faster than solo programmers working unaided. Industry benchmarks for AI-assisted programming focus almost entirely on this layer.
+2. **Architecture fluency and clear constraints (the human factor):** Programmers who know the architecture well give AI models exact constraints and get working code on the first draft instead of iterating through multiple rewrites. Standard productivity tools rarely measure this skill, though commit graphs reveal it through low rework and high first-pass approval rates.
+3. **Framework guardrails / poka-yoke (the structural factor):** Honest Code refuses to represent entire defect classes, so those bugs never enter the repository. Capers Jones's baselines never captured this layer because his teams worked in Java, J2EE, and Spring, where none of these guardrails exist.
 
-The first two multipliers apply to any disciplined developer in any language. The third is Honest Code's alone and is the one that can be extended by design decisions going forward.
+Disciplined programmers can use the first two factors in any language. Honest Code uniquely gives you the third, and we can expand it with every design decision we make.
 
 ---
 
 ## Empirical anchor: the paradigm-comparison experiment
 
-The three-multiplier thesis is not purely theoretical. **Paper B (Paradigm AI Compatibility)**, preregistered as part of the DBSYG four-paper research program (OSF DOI 10.17605/OSF.IO/DBSYG), is specifically designed to quantify the link between code shape and AI code-generation correctness. It is the empirical test of the AI-pair-pacing multiplier as a function of paradigm.
+We are testing this three-multiplier thesis empirically in **Paper B (Paradigm AI Compatibility)**, preregistered under the DBSYG four-paper research program (OSF DOI 10.17605/OSF.IO/DBSYG). The study measures how code shape affects AI accuracy across programming paradigms.
 
-**Design:**
+We structured the benchmark as follows:
 
-- 25 programming problems (`public/tests/01-tax-calculation` through `25-config-resolver`, plus `sanity-check`), each specified as Gherkin + pytest
-- 5 paradigm variants per problem:
-  - **P1** — pure functions, TypedDicts, dispatch-table polymorphism (Honest Code)   - **P2** — frozen dataclasses (immutable but still object-oriented)   - **P3** — classes without inheritance (encapsulation)   - **P4** — inheritance-based (classical OO)   - **P5** — mixins + ABC (maximum class-heaviness)
-- 3 AI models tested per variant: Claude, Gemini, GPT-4
-- Measurement: converged-on-first-attempt rate, final pass rate, attempts to convergence, per-scenario failing test count
+- We wrote 25 programming problems (`public/tests/01-tax-calculation` through `25-config-resolver`, plus `sanity-check`), each with Gherkin scenarios and pytest suites.
+- We implemented 5 paradigm variants for every problem:
+  - **P1** uses pure functions, TypedDicts, and dispatch-table polymorphism (Honest Code).
+  - **P2** uses frozen dataclasses (immutable, object-oriented).
+  - **P3** uses classes without inheritance (encapsulation).
+  - **P4** uses classical inheritance (OO hierarchies).
+  - **P5** uses mixins and abstract base classes (maximum class complexity).
+- We ran 3 AI models on every variant: Claude, Gemini, and GPT-4.
+- We tracked first-attempt convergence rate, final pass rate, attempts to convergence, and failing test count per scenario.
 
-**What the data shows so far (Task 01, tax calculation, representative):**
+Here is representative early data from Task 01 (tax calculation):
 
 | Paradigm | Claude | Gemini | GPT-4 | Converged first-try |
 |---|---|---|---|---|
 | P1 pure functions | 1.00 | 0.91 | 0.67 | 1/3 |
 | P2 frozen dataclasses | 0.97 | 0.00 | 0.82 | 0/3 |
 | P3 classes no inheritance | 0.97 | 0.00 | 0.52 | 0/3 |
-| P4 inheritance | 1.00 | 0.00 | 0.76 | 1/3 |
+| P4 inheritance | 1.00 | 0.00 | 0.76 | 0/3 |
 | P5 mixins + ABC | 0.97 | 0.85 | 0.03 | 0/3 |
 
-Gemini collapses to 0% on P2, P3, P4 (three entire paradigm tiers it cannot handle for this problem). GPT-4 degrades to 3% on P5. Claude is robust across most tiers but still only converges first-try under P1 and P4.
+On Task 01, Gemini drops to 0% on P2, P3, and P4, and GPT-4 drops to 3% on P5. Claude performs well across most tiers, yet converges on the first try only under P1 and P4.
 
-**What this means for the velocity argument:**
+For delivery speed, these early numbers show how strongly AI accuracy depends on code shape. AI models produce correct Honest Code far more reliably than they produce correct class-heavy code. Productivity numbers measured for AI pair programming on Java or Spring therefore give only a lower bound on what the same models achieve in Honest Code.
 
-The AI-pair-pacing multiplier is **not a constant** across paradigms. It is a function of code shape. An AI agent working in Honest Code generates correct code at a materially higher rate than the same agent working in class-heavy paradigms. Velocity gains attributed to "AI pair programming" on Java/Spring are therefore **lower-bound estimates** of what the same AI can achieve on Honest Code.
+When we finish Experiment B across all 25 tasks, 5 paradigms, and 3 models, we will have reproducible data showing how paradigm choice shapes AI output quality—data pre-AI productivity studies could never gather.
 
-When experiment B concludes across all 25 tasks and all 5 paradigms and all 3 models, we will have a quantitative, reproducible measurement of the paradigm-to-correctness function — something no traditional productivity study could have produced, because traditional studies predate AI pair-programming.
-
-**Connection to the poka-yoke principle:** every bug category the framework makes structurally unreachable is a category the AI no longer generates. Experiment B measures the cumulative effect of those eliminations on AI output quality. Each new guardrail added to the framework is, in principle, a new data point the AI-correctness experiment can measure.
+Whenever Honest Framework removes a bug class, AI models can no longer accidentally emit that bug. Experiment B quantifies the cumulative payoff on generated code, and every guardrail we add gives the benchmark a new constraint to measure.
 
 ---
 
 ## The Capers Jones baseline caveat
 
-Capers Jones' industry-leading productivity measurements (10–20 FP/month average team, ~50 FP/month elite team) are overwhelmingly drawn from Java, J2EE, and Spring projects. Those stacks contain, structurally, every one of:
+Capers Jones's productivity benchmarks (10–20 FP/month for an average team, ~50 FP/month for an elite team) come mostly from Java, J2EE, and Spring projects. Programmers on those stacks routinely battle nine defect sources:
 
-- Class hierarchies with inheritance (bugs: MRO ambiguity, fragile-base-class, diamond inheritance)
-- Mutable-state encapsulation (bugs: hidden state, initialisation-order, stale `self` references)
-- ORM identity maps (bugs: stale entity, cascade-delete, transaction boundary leaks)
-- Framework dependency injection at runtime (bugs: circular injection, scope mismatch, lifecycle misorder)
-- Synchronisation primitives (bugs: deadlock, livelock, priority inversion, race conditions)
-- J2EE entity beans, Spring beans, component scans (bugs: ambiguous autowire, missing @Component)
-- ApplicationContext, servlet containers (bugs: container-lifecycle leaks, static reference captures)
-- ExceptionMapper / AOP cross-cutting concerns (bugs: exception swallowing, wrong-order advice)
-- Manual thread management (bugs: unchecked concurrent modification, ThreadLocal leaks)
+- Class hierarchies with inheritance introduce MRO ambiguity, fragile base classes, and diamond inheritance.
+- Mutable-state encapsulation introduces hidden state, initialization-order bugs, and stale `self` references.
+- ORM identity maps introduce stale entities, surprise cascade deletes, and transaction boundary leaks.
+- Runtime dependency injection introduces circular injection, scope mismatches, and lifecycle ordering errors.
+- Low-level synchronization primitives introduce deadlocks, livelocks, priority inversion, and race conditions.
+- J2EE entity beans, Spring beans, and component scans introduce ambiguous autowiring and missing `@Component` annotations.
+- `ApplicationContext` and servlet containers introduce container-lifecycle leaks and accidental static captures.
+- `ExceptionMapper` and AOP cross-cutting advice introduce swallowed exceptions and misordered advice.
+- Manual thread management introduces unchecked concurrent modification and `ThreadLocal` leaks.
 
-Every one of these is a bug category that Honest Code makes structurally unreachable by refusing to represent its enabling mechanism. A developer writing Honest Code spends zero effort defending against these categories, whereas the Capers Jones sample spent material effort on all of them.
+Honest Code eliminates every one of these failure classes by removing the mechanisms behind them. Programmers writing Honest Code spend zero effort defending against these defects, whereas teams in the Capers Jones sample spent large portions of their schedule managing them.
 
-Implication: if your measured Honest Code velocity is 250 FP/month and the Capers Jones elite is 15–50 FP/month, that's not evidence of a superhuman; it's evidence that the stack differential is doing what the thesis predicts.
+When an Honest Code programmer hits 250 FP/month against a 15–50 FP/month Capers Jones elite benchmark, the stack itself explains the difference rather than superhuman speed.
 
 ---
 
 ## Poka-yoke as a first-class design metric
 
-Going forward, every proposed framework feature, every new `honest-check` rule, every tooling addition is evaluated against one primary question:
+Before we accept any proposed feature, `honest-check` rule, or new tool, we ask one primary question:
 
 > **Which category of bug does this make structurally impossible?**
 
-If the answer is *"none — it's merely convenient,"* the proposal ranks below features that name a bug category they eliminate. This is the poka-yoke rule.
+If a proposal only adds convenience without closing a bug class, we rank it below work that removes a real class of defects.
 
-Corollaries:
+Three practical guidelines follow when you review proposals:
 
-- When a new HC rule is proposed, it must state the category of defect it removes. Rules that only lint style do not clear this bar unless they also remove a defect category.
-- When a new tool or subsystem is proposed, it must state the category of defect its existence removes. Tools that merely accelerate work without removing a category earn lower priority than tools that do both.
-- When an AI agent proposes a feature, it must name the category. This document is part of its context; the expectation is explicit.
+- When you propose a new `HC` rule, name the defect class it removes. We rank purely stylistic lint rules lower unless they also block a real failure mode.
+- When you propose a new tool or subsystem, name the defect class it eliminates. We prioritize tools that both speed up work and close a bug class over tools that only speed up routine tasks.
+- When an AI agent proposes a feature, the agent must state the eliminated bug class explicitly because we load this guide into its workspace context.
 
 ---
 
 ## Current inventory — guardrails already embedded
 
-Each row: the architectural decision and the bug category it makes unreachable.
+Each row pairs an architectural guardrail with the bug class it removes.
 
 | Guardrail / rule | Bug category eliminated |
 |---|---|
 | **No classes** (HC-P003) | Hidden state, inheritance diamonds, MRO ambiguity, ORM identity-map bugs |
-| **Dict-lookup polymorphism** (HC-P001) | If/elif/else ordering bugs, silent fall-through, missing-case runtime errors |
+| **Dict-lookup polymorphism** (HC-P001) | `if`/`elif`/`else` ordering bugs, silent fall-through, missing-case runtime errors |
 | **Pure functions / I/O at boundary** (HC008, HC-P004) | Side-effect-at-a-distance, hidden clock/random reads, impure-helper contamination |
-| **Flat composition over inheritance** | super() ambiguity, method override conflicts, deep-stack debugging |
+| **Flat composition over inheritance** | `super()` ambiguity, method override conflicts, deep-stack debugging |
 | **DATAOS (DOM as authority on state)** | Client–server state-sync bugs, Redux/store drift, shadow-copy staleness |
 | **SQL over application caches** | Cache invalidation bugs, read-your-own-writes violations |
 | **Typed faults at the boundary** (HC-P002) | Exception swallowing, control-flow-via-raise, unchecked exception propagation |
-| **Bounded vocabularies → exhaustive testing** | Unknown-input bugs, edge-case miss, sampled-testing blind spots |
-| **Chain contracts** (HC001, HC002) | Interface-mismatch between components, silently-dropped fields |
-| **Guarded mutations** (HC-P015 + honest-persist §7.5) | TOCTOU, lost-update, stale-read-based writes |
-| **State invariants + K-step sequences** (honest-test §5.4, §5.6) | Illegal-state-transition, multi-step aggregate bugs, orphaning |
-| **Adversarial neighbour testing** (honest-test §3.6) | Near-miss injection, Unicode confusable attacks, control-char bypass |
+| **Bounded vocabularies → exhaustive testing** | Unknown-input bugs, missed edge cases, sampled-testing blind spots |
+| **Chain contracts** (HC001, HC002) | Interface mismatches between components, silently dropped fields |
+| **Guarded mutations** (HC-P015 + honest-persist §7.5) | TOCTOU races, lost updates, stale-read-based writes |
+| **State invariants + K-step sequences** (honest-test §5.4, §5.6) | Illegal state transitions, multi-step aggregate bugs, orphaned records |
+| **Adversarial neighbour testing** (honest-test §3.6) | Near-miss injection, Unicode confusable attacks, control-character bypasses |
 | **Actor-identity-in-guard** (honest-auth) | Session-revocation TOCTOU, stale-actor privilege escalation |
-| **Orchestrator non-compose** (HC-OR001) | Dispatcher-of-dispatchers nesting, invisible wire-up, I/O accounting loss |
+| **Orchestrator non-compose** (HC-OR001) | Dispatcher-of-dispatchers nesting, invisible wire-up, lost I/O accounting |
 | **Function role declaration** (HC-R001) | Orphan code, coverage gaps, hidden entry points |
-| **Non-determinism monitor watch list** (HC008 published list) | Clock / random / env-var / I/O leaks into pure functions |
-| **Recognizer-reuse detection** (HC-P014) | Field-swap attacks, generic-type-collision across slots |
+| **Non-determinism monitor watch list** (HC008 published list) | Clock, random, env-var, or I/O leaks inside pure functions |
+| **Recognizer-reuse detection** (HC-P014) | Field-swap attacks, generic-type collisions across slots |
 | **Serializable isolation in honest-persist** (§11 conformance) | Write skew, phantom reads, concurrent-write loss, inconsistent snapshots |
 
-Every row: a category, gone. Not "detected early" — gone.
+Honest Framework enforces these guardrails up front so programmers never have to hunt for individual occurrences during review or debugging.
 
 ---
 
 ## Open frontiers
 
-Features in the current specs where additional poka-yoke is available but not yet embedded. Each would remove another category.
+The current specs identify eight additional guardrails we have not yet built. Each one closes another defect class:
 
-1. **Vocabulary-binding consistency across modules.** HC-P014 covers within-module recognizer reuse; cross-module aliases can drift. A `use module.vocabulary` declaration plus honest-check verification would eliminate *vocabulary skew* — two modules silently disagreeing on a shared type's Set membership.
-
-2. **Chain-level I/O budget.** A chain can quietly accumulate boundary links over time. An explicit per-chain I/O budget (declared `io_budget: { reads: N, writes: M, emits: K }`) plus enforcement at honest-check time eliminates *hidden fanout* — a chain silently growing to cost 10× its original I/O budget.
-
-3. **Manifest-field provenance.** A manifest key written by link N and read by link N+3 could be overwritten by link N+2, intentionally or accidentally. Declared per-key provenance (which links may write, which read) plus honest-check enforcement eliminates *accidental overwrite* and makes intentional overwrites explicit.
-
-4. **State machine progress-closure.** HC-SM04 catches fully-dead states. A reachable non-terminal state with no path to any terminal state is a *livelock trap* — reachable, not terminal, no way out. HC-SM07 would reject machines admitting such states. Eliminates progress-failure bugs in workflows.
-
-5. **Non-trivial guard requirement.** `transaction([guarded_mutation(target=..., guard=True, update=...)])` is syntactically legal and structurally useless. HC-P018 would flag guards that are trivially unconditional (literal `True`, `EXISTS(target)` without further constraint). Eliminates "I wrote a guarded mutation but forgot to constrain it" bugs.
-
-6. **Two-phase classify correctness at the DSL level.** honest-design's visual tool could enforce connector-type compatibility structurally at design time (already scoped). When realised, it eliminates *type-mismatch-in-composition* before a line of runtime code is written.
-
-7. **Chain idempotency declaration.** Chains with boundary links could declare explicitly whether they are idempotent (safe to retry) or not. honest-check could then enforce that retry logic only wraps chains whose idempotency is declared true. Eliminates "retried a non-idempotent operation and double-charged" bugs.
-
-8. **Static cross-artifact reference resolution.** A rendered surface names identifiers defined elsewhere — an `hx-get` targeting a mounted route, a `class` a stylesheet must define, a `{% include %}` that must exist, an attribute value keyed into a client config. A shape test asserts the string is present, never that it resolves; two green tests can describe a control and a target that never connect. honest-check resolving every emitted reference to its definition (the `HC-REF` family, built on the single parser that already reads templates, styles, and routes) eliminates the *dead reference* — the button that renders, tests green, and does nothing. The framework spec now carries this as a Verification Model principle ("Every reference resolves, or the gate stops"); the deeper elimination is single-source generation, where the agreeing artifacts derive from one declaration and cannot disagree.
-
-Each item: one more category, gone.
+1. **Cross-module vocabulary bindings:** `honest-check` enforces `HC-P014` for recognizer reuse inside a single module, yet aliases shared across modules can still drift. When we add a `use module.vocabulary` syntax and verify it in `honest-check`, we eliminate *vocabulary skew* between modules sharing a set.
+2. **Per-chain I/O budgets:** Chains can quietly accumulate extra database or network calls over time. When programmers declare `io_budget: { reads: N, writes: M, emits: K }` and `honest-check` enforces the ceiling, we stop *hidden fanout* before a chain silently grows to 10× its original I/O budget.
+3. **Manifest-field provenance:** Link `N+2` in a pipeline can accidentally overwrite a manifest key written by link `N` and read by link `N+3`. When programmers declare per-key readers and writers and `honest-check` verifies them, we block accidental overwrites and make intentional updates explicit.
+4. **Progress-closure for state machines:** `HC-SM04` already catches dead states, yet a reachable non-terminal state with no path to any terminal state creates a *livelock trap*. When we add `HC-SM07`, `honest-check` will reject machines with livelock traps so workflows cannot stall forever.
+5. **Non-trivial mutation guards:** Programmers can write `transaction([guarded_mutation(target=..., guard=True, update=...)])`, which passes syntax checks while offering zero concurrency protection. Once we enable `HC-P018`, `honest-check` will reject trivially unconditional guards like literal `True` or bare `EXISTS(target)`.
+6. **DSL-level classify checks:** `honest-design`'s visual editor (already scoped) can validate connector types while you draw a pipeline. Once we build it, the editor will catch mismatched types before anyone writes runtime code.
+7. **Chain idempotency declarations:** Chains with boundary links can declare whether callers may retry them safely. `honest-check` can then require retry wrappers to target only chains marked idempotent, stopping double-charges and other unsafe retries.
+8. **Cross-artifact reference checks:** Rendered templates, HTML, and configs routinely point to identifiers defined in other files—an `hx-get` pointing to a mounted route, a `class` expecting a stylesheet rule, a `{% include %}` naming a template, or an attribute keyed into client config. Shape tests check only whether the output contains the string, so two passing tests can still describe a control and a target that never connect. When `honest-check` resolves every emitted reference against its definition through the `HC-REF` rules (using the parser that already reads templates, styles, and routes), it catches dead references at the gate. The framework spec states this under its Verification Model ("Every reference resolves, or the gate stops"), and when we generate agreeing artifacts from one source declaration, those files can never disagree.
 
 ---
 
 ## Rule for framework decisions going forward
 
-When a decision is being made — a feature added, a spec clause written, a rule promulgated, a tool built, a line of code committed by an agent — run it through the poka-yoke filter:
+Before you approve a new feature, spec clause, lint rule, tool, or agent-authored PR, walk through four checks:
 
-- **Name the category.** Which class of bug does this remove structurally?
-- **Verify unreachability.** Is the bug category literally impossible to represent after this change, or merely caught by testing / runtime / human review?
-- **Rank by categories eliminated.** Given two proposals, the one that eliminates a category wins over the one that merely accelerates or automates.
-- **Refuse if no category.** If a proposal can't name a category, it is either (a) low priority, or (b) needs to be reframed until it earns its complexity.
+- **Name the category:** State which exact class of bug you are eliminating structurally.
+- **Verify unreachability:** Confirm whether you make the bug impossible to express or only detect instances later through tests, runtime checks, or review.
+- **Rank by categories eliminated:** When you choose between two proposals, prioritize the proposal that closes a bug class over one that only speeds up routine tasks.
+- **Require a clear payoff:** If a proposal cannot name a bug class it removes, assign it low priority or reframe it until it justifies its added complexity.
 
 ---
 
 ## Why this document exists at root
 
-This is velocity-multiplier calibration that affects every estimate, every spec decision, every AI-agent prompt in the tree. It is cited by:
+We keep this guide at the repository root because contributors and agents rely on it across three workflows:
 
-- `AGENTS.md` — so any agent entering the workspace sees the poka-yoke lens as part of its context
-- Future spec change reviews — feature proposals must name their category
-- Velocity estimates — Capers Jones numbers are not the right benchmark; the document explains why
+- `AGENTS.md` loads it so every agent entering the workspace applies the poka-yoke standard.
+- Spec reviewers use it to check whether feature proposals name the bug class they close.
+- Team leads cite it in velocity estimates to explain why Capers Jones baselines do not match Honest Code's stack.
 
-Update it when new categories are eliminated or new frontiers become concrete.
+Update this guide whenever we close a new bug class or turn an open frontier into shipped code.

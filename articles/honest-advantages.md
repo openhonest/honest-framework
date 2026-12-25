@@ -1,12 +1,12 @@
 # Honest Advantages
 
-## What the Honest Framework does that no other popular framework does
+## What the Honest Framework gives you that mainstream web frameworks do not
 
 ---
 
-### Half your code is not your code
+### Stop repeating defensive checks in every function
 
-Every developer has written this:
+Every programmer has written code like this:
 
 ```python
 def process_order(request):
@@ -23,129 +23,125 @@ def process_order(request):
     # now finally do the actual work
 ```
 
-Half the function is not the function. It is defensive checking against bad inputs. Every function has it. It is never reused. It drifts out of sync. A new valid status gets added and someone forgets to update three of the five places that check it. A bug ships on a Friday.
+Half of this function checks for bad input instead of processing an order. Because programmers repeat similar guards in every handler, those checks drift out of sync over time. Someone adds a new order status, misses three of the five places checking it, and ships a bug to production on Friday afternoon.
 
-This is the problem honest framework solves first, before anything else. By the time your function runs, every input has already been classified, named, and validated at the boundary. Your function receives `{"status": "active", "currency": "USD"}` and does its job. The defensive checking is gone because it already happened, once, in one place, for every function in the application.
+The Honest Framework moves all of those checks to the boundary where raw input enters your app. Before `process_order` runs, the framework classifies, names, and checks every incoming field once in a single place. The function receives a plain dictionary like `{"status": "active", "currency": "USD"}` and immediately runs its business logic. Because the boundary rejects invalid tokens up front, each function only ever sees values it knows how to handle.
 
-This is what the type system does. Not an academic exercise. Not a compiler feature. A guarantee that your functions only ever receive values they know how to handle, enforced at the one place where raw strings enter the system.
+### A type system that falls out of dispatch tables
 
-### How the type system appears for free
+The Honest Framework builds on two core rules of Honest Code:
 
-Honest Framework requires adoption of the Honest Code principles as a prerequisite. Two of those principles matter most here: Dict-Lookup Polymorphism (replace if/elif/else chains with dict dispatch tables) and Typed Dicts Over Classes (replace classes with plain dicts). Follow both and something becomes visible: those dispatch tables are Sets, and a collection of Sets is a type system. The developer built one without knowing it.
+- **Dict-Lookup Polymorphism:** You replace `if`/`elif`/`else` branching with dictionary dispatch tables, and every table ends with an explicit `no_match` handler returning a verbose `Fault` instead of a silent fallback.
+- **Typed Dicts Over Classes:** You pass plain dictionaries with named keys instead of stateful objects.
 
-No other framework can say this because no other framework requires the structural preconditions that make it true. Rails does not require dict dispatch. Django does not require typed dicts. Spring certainly does not. honest framework does, and the type system falls out for free.
+Once you write your app this way, those dispatch tables double as finite sets of legal values, and a collection of finite sets acts as a type system. You get type checking directly from the tables you already wrote to route behavior.
 
----
-
-### The type system is exhaustively testable by construction
-
-*Every valid input combination your application accepts can be listed. honest-test lists them all and runs them all, automatically, every time. You do not write the tests. You do not choose what to test. Every possibility is covered. If something breaks, honest-test finds it before you ship.*
-
-Because the vast majority of types in an Honest Code codebase are Sets, the permutation space is closed at definition time. `5 formats × 150 currencies × 4 styles = 3,000 combinations`. honest-test generates and runs every one of them automatically. Not sampled. Not probabilistic. Every combination, every time, in milliseconds.
-
-This is an architectural consequence. Sets are finite and enumerable. And that means exhaustively testable. A developer who writes Sets to follow Honest Code is also writing an exhaustive test suite without knowing it.
-
-Predicates (`s.isdigit()`, UUID format checks) handle the edge cases that cannot be fully enumerated; honest-test applies boundary testing there. But predicates are the exception. Sets are the rule.
+Mainstream frameworks like Rails, Django, and Spring do not enforce dict dispatch or ban stateful classes, so teams have to bolt separate typing layers onto the side. Because Honest Framework enforces those structural preconditions up front, you get a working type system directly from the tables in your code.
 
 ---
 
-### Zero drift between static checker, test suite, and runtime
+### Exhaustive live tests from finite sets
 
-*Most frameworks have three separate tools checking your types: a checker, a test suite, and the runtime validator. Each one has its own rules. They disagree in subtle ways. honest-type uses the same tables for all three. If the checker says it is fine, the tests say it is fine, and production says it is fine. Always. No surprises at 2am.*
+Because most types in an Honest Code codebase are finite sets, you close the space of valid combinations the moment you declare them. For example, `5 formats × 150 currencies × 4 styles` yields exactly `3,000` valid combinations. `honest-test` enumerates all 3,000 combinations and runs every single one through your real code in milliseconds, without asking you to write or sample test cases by hand.
 
-TypeScript types vanish at runtime. Pydantic validates at runtime but has no static equivalent using the same code. mypy and the runtime are different beasts. Every popular framework has this gap.
-
-honest-type runs the same tables at all three checkpoints: pre-commit via honest-check (set intersection), test suite via honest-test (exhaustive enumeration), production via honest-type (runtime classification at every boundary). Same code. Same tables. Same semantics. There is no gap between what the checker thinks and what the runtime does.
+When you add a new format or currency to a set, `honest-test` automatically exercises the new combinations on the next run. When a domain is open-ended—such as arbitrary digit strings (`s.isdigit()`) or UUID strings—you declare a predicate function instead of a set. `honest-test` runs deterministic boundary and adversarial tests on predicates and clearly separates exhaustively executed domains from predicate-probed ones in its report.
 
 ---
 
-### Type checking without type annotations
+### One set of tables from pre-commit through production
 
-*Type annotations are a second job. You write the code and then you annotate the code. honest-check skips that. It reads the dispatch tables you already wrote and uses them to check your types. No annotations. No extra syntax. The checking is free because the tables were already there.*
+Most web stacks rely on three separate tools, and they often disagree with one another: TypeScript erases its types before production, Pydantic checks objects at runtime without a matching pre-commit contract check, and `mypy` reads annotations Python ignores when the code runs.
 
-honest-check builds an AST, reads the vocabulary tables the developer already wrote, and verifies type compatibility across all possible input combinations without requiring a single annotation in the code. No mypy. No Pyright. No TypeScript. No annotations cluttering the source. The tables are already there because they are the dispatch tables Honest Code requires. The checker is free.
+`honest-type` removes that split by running the exact same vocabulary and binding tables at all three stages:
+
+- Before commit, **`honest-check`** verifies structural contracts by checking set intersections across pipeline steps.
+- In the test suite, **`honest-test`** executes every bounded combination against your live code, checking purity, mutation safety, and adversarial rejections.
+- In production, **`honest-type`** classifies and checks live inputs at every boundary using those same tables.
+
+Because all three tools read the exact same source tables, any contract passing pre-commit and live testing enforces the exact same behavior in production.
 
 ---
 
-### Every function is its own print statement
+### Type checking without inline annotations
 
-*When something goes wrong, the first thing you do is add print statements to see what your functions received. honest-observe means you never have to. Every function already records what it received, what it returned, and how long it took. It is all in the event log. You just read it.*
+If you maintain type annotations alongside runtime code, you maintain two separate descriptions of the same rules. `honest-check` avoids that extra work by parsing your AST and inspecting the vocabulary and dispatch tables you already wrote. It verifies compatibility across every pipeline step and input combination without requiring `mypy`, Pyright, TypeScript, or inline annotations in your code.
 
-No popular framework eliminates `print()` and `logging.getLogger()`. They are pervasive because there is no other way to see what a function received or returned.
+---
 
-The `@link` decorator instruments every function automatically. `hf.link.executed` records the function name, chain name, declared input slots and their values, declared output slots and their values, duration, and result. The developer writes no logging code. `honest-observe tail` streams it to the terminal in real time during development. `honest-observe inspect <request_id>` renders the complete execution tree for one request across browser and server, interleaved by timestamp. Print statements have nothing to say that the framework does not already know.
+### Automatic tracing without `print()`
+
+When you debug a failing request in most frameworks, your first reflex is to scatter temporary `print()` or `logging.getLogger()` calls through your handlers to see what each function received and returned.
+
+In the Honest Framework, you decorate pipeline steps with `@link` to declare their input and output keys (slots in the request's input dictionary, or manifest). Every time a linked function runs, `honest-observe` automatically writes an `hf.link.executed` event recording the function name, pipeline name, declared inputs, declared outputs, duration, and outcome. You write no logging code. During development, you run `honest-observe tail` to stream events live in your terminal, or `honest-observe inspect <request_id>` to print the full execution tree for one request across browser and server in timestamp order.
 
 ---
 
 ### Unified browser and server observability in one log
 
-*When a user reports a bug, you need to know what happened in the browser and on the server. Normally those are two separate systems you have to correlate manually. honest-observe puts both in one log, joined automatically. One query tells you the whole story.*
+Most teams split observability into two disconnected stacks: a server logging pipeline and a browser real-user monitoring (RUM) tool they have to stitch together manually with correlation IDs.
 
-Every popular framework treats browser telemetry and server telemetry as separate concerns requiring separate stacks: a logging system on the server, a RUM tool in the browser, joined manually by correlation IDs if you're disciplined.
-
-honest-observe unifies them. Browser events are beaconed via `sendBeacon()` to the same append-only event log as server events. One table. Joined by `request_id` threaded through `X-Request-ID`. A complete trace from DOM state change through HTMX request through chain execution through server response through DOM update is a single query against one table. No separate monitoring stack. No separate RUM tool. No manual correlation.
+`honest-observe` sends browser events via `sendBeacon()` into the same append-only event table holding server events, linked automatically by a `request_id` carried in the `X-Request-ID` header. You can trace a bug from a DOM change through an HTMX request, server pipeline, HTTP response, and final DOM update with a single query against one table, without a separate RUM tool or manual log correlation.
 
 ---
 
-### Canonical request events for zero-join incident response
+### Canonical request events for single-query incident response
 
-*When production breaks, you need answers fast. Normally that means querying five different tables and joining them together while the site is down. honest-observe writes one record per request containing everything: what was called, who called it, what happened, how long each step took. One query. Full picture.*
+When production breaks, you often have to join five or six log tables under pressure just to see what happened. Stripe popularized canonical log lines—emitting one wide summary record per request—as one of the fastest ways to debug incidents, yet mainstream frameworks still leave teams to build it themselves.
 
-The Stripe engineering team identified this as one of the most operationally valuable tools they deploy. No popular framework provides it out of the box.
-
-`@catch_at_boundary` emits `hf.request.canonical` at the end of every request: HTTP method, path, status, authenticated user, every chain link in sequence with results, query count, query duration, fault code, total duration. One event per request. All telemetry colocated. Incident response is a single `WHERE request_id = 'req_abc'`. No joining across seven event types.
+In the Honest Framework, `@catch_at_boundary` emits one `hf.request.canonical` event at the end of every request. That single record captures the HTTP method, path, status code, authenticated user, every pipeline step in order with its outcome, database query count and total duration, any fault code, and overall request time. You investigate a broken request with one `WHERE request_id = 'req_abc'` query instead of joining seven separate event streams.
 
 ---
 
-### Self-healing feedback loops out of the box
+### Built-in threshold alerts and mutation checks
 
-*Most applications are blind to their own health until something breaks badly enough to page someone. honest-observe watches specific metrics and alerts the right person automatically when a threshold is crossed. Pool running out of connections? Alert fires. Queries getting slow? Alert fires. A function mutating data it should not touch? Alert fires and does not go away until someone fixes it. You declare what to watch. The framework does the watching.*
+Because every runtime event lands in the same structured log, the framework monitors its own health and triggers `honest-alerts` whenever a metric crosses a threshold you declare. You specify the threshold, the recipient, and an optional remediation pipeline in config, and the framework wires the monitoring automatically.
 
-Because instrumentation is automatic and every event lands in the same log, the framework can observe its own health and respond to it. A threshold projection watches a metric and fires honest-alerts when a threshold is crossed. The developer declares the condition, the recipient, and optionally a remediation chain. The framework wires the rest.
+Several common production alerts work out of the box without external alerting stacks or cron jobs:
 
-Pool exhaustion fires an alert to on-call. Slow queries alert the developer with the sql hash and frequency. A high fault rate on a specific endpoint alerts with the full fault code breakdown. An honesty violation (a link that mutated its input manifest) fires a blocking modal immediately. No external alerting system. No cron job. No ops team required for the common cases.
+- When a database pool runs out of connections (**pool exhaustion**), the framework pages the on-call recipient.
+- When queries exceed your threshold (**slow queries**), the framework alerts the programmer with the SQL hash and call frequency.
+- When an endpoint returns too many faults (**high fault rates**), the framework reports the full breakdown by fault code.
+- When a pure `@link` function modifies its input dictionary in place (**manifest mutations**), the framework immediately opens a blocking alert with the link name and manifest diff, and keeps it open until someone acknowledges it.
 
-The developer extends this in two steps: define a custom metric as a fold over any application event type, then declare the threshold in config. No code beyond the metric definition.
-
-The honesty violation loop is worth isolating. No other framework can implement it because no other framework detects manifest mutations automatically. A mutation count greater than zero fires immediately, delivers the link name and manifest diff to the developer, and does not expire until acknowledged. Zero-tolerance feedback loop for architectural dishonesty, delivered without a single line of monitoring code.
-
----
-
-### DOM as the state store — no synchronization problem
-
-*React keeps a copy of your UI state in JavaScript and another copy in the DOM and spends enormous effort keeping them in sync. When they disagree, you get bugs that are nearly impossible to reproduce. honest framework eliminates this entirely by having one copy: the DOM. What you see is what there is. Nothing to synchronize. Nothing to disagree.*
-
-React maintains a virtual DOM, a state store, and a reconciliation engine. Redux adds a fourth layer. These are elaborate solutions to a synchronization problem that DATAOS eliminates by refusing to create it.
-
-The DOM is the state. What is in the DOM is what the user state is. There is nothing to synchronize because there is nothing else. No other popular framework takes this position. HTMX approaches it but provides no type system, no structured state collection, no manifest pattern.
+You can add custom alerts in two steps: write a metric as a fold over any event type in your app, and set its threshold in config. Because the framework already checks manifest integrity at every pipeline boundary, you get a zero-tolerance check on hidden state mutation without writing any monitoring code.
 
 ---
 
-### HTML's presentation layer declared inline
+### The DOM as the single state store
 
-*In most frameworks, the rule for how to display a value lives somewhere else: a component file, a stylesheet, a directive. You have to go find it. In honest-ui, the rule lives on the element itself. `<span hf="currency USD 2">` tells you everything about how that value will be displayed without opening another file. The code that does the formatting is a single library. Every element with that attribute gets the correct behavior automatically. If the formatting rule changes, you change it in one place and every element updates. No hunting through templates. No duplicated logic. No maintenance surface.*
+Client frameworks like React maintain a virtual DOM, a JavaScript state store, and a reconciliation engine, while libraries like Redux add yet another layer to coordinate updates. Teams pay for all of that machinery just to keep a JavaScript copy of UI state synchronized with the real DOM, and when the two drift apart, the resulting bugs are notoriously hard to reproduce.
 
-The server classifies values via honest-type, renders them into HTML elements as text because *everything* *in html is text*, and the `h*-` attribute on each element is the presentation instruction. `<span hf="currency USD 2">1299.99</span>` tells the formatting module how to present this value. The instruction is on the element it describes, with no indirection. Every other framework separates presentation instructions from markup: a stylesheet here, a component definition there, a directive somewhere else. honest-ui puts the instruction where the element is.
-
----
-
-### Schema-first migrations without a migration file chain
-
-*Every Rails or Django developer has experienced migration hell: a pile of numbered files, conflicts on branches, migrations that break because they were applied in the wrong order. honest-persist has no migration files. You declare what your schema should be. The framework figures out what SQL to run to get there. Branches just work.*
-
-honest-persist computes migrations by diffing your declared schema against the live database state. No migration files. No linear revision chain. No `V001`, `V002`, `V003`. Branches carry their schema state without conflict. Rollback is computed by diffing in the opposite direction. The schema is always the source of truth.
-
-ActiveRecord, SQLAlchemy, Prisma, Flyway, Liquibase — all maintain a revision chain. honest-persist eliminates it.
+The Honest Framework avoids the sync problem by keeping only one copy of UI state: the DOM itself (a model the framework calls `DATAOS`). You treat whatever the browser renders in the DOM as the current client state, so you never have a shadow copy to reconcile. While HTMX moves in a similar direction, Honest Framework pairs DOM-as-state with typed boundary checks, structured state collection, and explicit request manifests.
 
 ---
 
-### Why these properties exist together
+### Inline formatting rules on HTML elements
 
-All of these advantages are consequences of one decision: require Honest Code as a prerequisite. Dict dispatch over conditionals. Typed dicts over classes. Pure functions over methods. I/O at the boundary.
+In most front-end setups, formatting rules live far away from the markup, split across component files, stylesheets, and template directives. When you change how currency values display, you often have to hunt through multiple templates and helper files.
 
-The type system was not designed. It was discovered in the dispatch tables Honest Code already required. The exhaustive test suite was not built. It fell out of Sets being finite. The zero-drift guarantee was not engineered. It followed from using the same tables everywhere. The observability story was not instrumented. It followed from every function declaring its signature.
+In `honest-ui`, the server classifies values through `honest-type` and renders them into HTML as plain text, because everything in HTML is text. You place an `h*-` attribute directly on the HTML tag to declare how the browser should display it:
 
-The framework did not solve these problems. It removed the conditions that created them.
+```html
+<span hf="currency USD 2">1299.99</span>
+```
+
+One shared browser library reads the attribute and formats every matching tag consistently. You can see how a value formats without opening another file, and when you update a formatting rule, you edit the library in one place.
+
+---
+
+### Schema-first database migrations without revision chains
+
+Programmers using Rails, Django, SQLAlchemy, Prisma, Flyway, or Liquibase know how easily numbered migration files (`V001`, `V002`, `V003`) collide across feature branches or fail when applied out of order.
+
+`honest-persist` drops linear migration chains altogether. You declare the target schema as your source of truth, and the framework computes the required SQL by diffing your schema against the live database. Feature branches carry their own schema definitions cleanly without numbering collisions, and you roll back simply by diffing in the opposite direction.
+
+---
+
+### Why these pieces reinforce each other
+
+You get every capability above from one structural choice: write your app under the rules of Honest Code—dict dispatch tables with explicit `no_match` faults, plain typed dictionaries instead of stateful classes, pure functions in one-way pipelines, and I/O isolated at the boundaries.
+
+Once you write code under those rules, finite dispatch tables supply your type system, closed vocabularies let `honest-test` execute every path live, sharing one set of tables eliminates drift from pre-commit to production, and `@link` declarations give you automatic tracing and mutation checks. Instead of bolting extra tools onto unconstrained imperative code, the framework simplifies your code structure so these guarantees hold directly.
 
 ---
 

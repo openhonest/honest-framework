@@ -8,167 +8,165 @@
 
 ## Definition
 
-The Honest Framework is an architectural standard for code that is **correct by construction**: it eliminates named categories of defect at their source, making them structurally impossible to express rather than detecting them after the fact. Each construct that manufactures a defect class — classes carrying mutable state, inheritance, value-dispatch branching, hidden state, unbounded I/O in business logic — is replaced by one that cannot represent it: pure-function dispatch tables over closed, declared vocabularies, with I/O confined to the boundary. The test for every rule is the same: *which category of defect does this make impossible?*
+The Honest Framework is an architectural standard for **correct-by-construction** code: it eliminates named categories of defect at their source, making them structurally impossible to express rather than detecting them after the fact. It replaces every defect-prone construct—classes carrying mutable state, inheritance, value-dispatch branching, hidden state, and unbounded I/O in business logic—with pure-function dispatch tables over closed, declared vocabularies, confining I/O to the boundary. We test each rule against one criterion: *which category of defect does it make impossible?*
 
-The discipline is mechanically enforced, not advisory. A static checker (`honest-check`) rejects any code that can represent an eliminated defect class; exhaustive verification (`honest-test`) runs the full bounded input space rather than sampling it. The specification is language-agnostic, and the guarantees are available in ordinary imperative languages — Python, TypeScript, Java, C#, Ruby — without a new language or reskilling: the adoption cost is subtractive, a few habits to stop, not a body of knowledge to acquire.
+The framework enforces this discipline mechanically by combining structural contract checks with live execution. The contract gate (`honest-check`) rejects any code able to represent an eliminated defect class, while `honest-test` executes the full bounded input space rather than sampling it. Because the standard stays language-agnostic, ordinary imperative languages—Python, TypeScript, Java, C#, and Ruby—gain these guarantees without a new language or extensive reskilling; programmers adopt the framework mainly by dropping a small set of defect-prone habits.
 
 ---
 
 ## Origin: One Observation
 
-Honest framework exists because of one initial observation: the browser already has a state store. It is called the DOM. Everything built on top of that observation is honest framework. Anything else is dishonest. Once I started looking, I saw dishonesty everywhere.
+The Honest Framework began with a single observation: the browser already has a state store, called the DOM. Everything built on top of that observation belongs to the Honest Framework, while anything duplicating it fights the browser. Once I started looking for duplicate state, I saw it everywhere.
 
-This is DATAOS: DOM As The Authority On State. It is not a library. It is not a pattern. It is the founding principle. The DOM is not the output of state management; it is the user’s state. There is no parallel data model. There is no synchronization problem. What is in the DOM is what the user state is, full stop.
+We call this founding principle DATAOS: DOM As The Authority On State. Rather than treating the DOM as the rendered output of a separate state manager, DATAOS treats the DOM itself as the user's state. With no parallel data model to keep in sync, the DOM directly holds the user's state.
 
-Every popular framework violates this. React builds a virtual DOM and a state store and then synchronizes them with the real DOM: three things that must agree. Redux adds a fourth while mixing in a bunch of separate concerns. The entire React ecosystem is an elaborate solution to a problem that DATAOS eliminates by refusing to create it in the first place. HTMX does not create it either. The server renders its state directly into the DOM; HTMX transports the delta. One copy. Always.
+Every popular frontend framework violates DATAOS. React builds a virtual DOM and a client state store, then synchronizes both with the real DOM—forcing three copies to agree. Redux adds a fourth layer while mixing separate concerns together. The React ecosystem spends immense effort solving a synchronization problem that DATAOS avoids by refusing to create a second copy. HTMX avoids it too: the server renders state directly into the DOM and HTMX transports the delta, keeping one copy at all times.
 
-The "HTMX can't handle sophisticated UI/UX" complaint is a category error. React developers ask "where is the state store?" The answer is: *you’re looking at it*. The DOM is the state store. Honest framework is the architecture that makes that answer sufficient for any application, no matter how sophisticated.
+People who claim "HTMX can't handle sophisticated UI/UX" make a category error. When React programmers ask "where is the state store?", we point at the page: *you're looking at it*. The DOM holds the state, and the Honest Framework provides the architecture making that sufficient for any application.
 
 ---
 
 ## Vision
 
-The enemy is **Big State**, and every popular framework is guilty.
+Mainstream web frameworks all build on **Big State**, which takes three forms:
 
-Big State takes three forms:
+- **Hidden state** makes behavior depend on `self`, lifecycle hooks, framework internals, or anything invisible at the call site—as in Spring beans, Django middleware, React component state, and Rails `before_action`.
+- **Undifferentiated state** collapses transient UI state, server session state, domain state, and configuration into one mutable blob—as in Redux stores, Rails instance variables, and Angular services.
+- **Multiple sources of truth** let the database say one thing, the cache another, and the client store a third—as in J2EE entity beans, client-side React state synced against a server, and ORMs with dirty-tracking identity maps.
 
-- **Hidden state:** behavior that depends on `self`, lifecycle hooks, framework internals, or anything else the programmer cannot see at the call site. Spring beans, Django middleware, React component state, Rails `before_action`: all hidden.
-- **Undifferentiated state:** no distinction between transient UI state, server session state, domain state, and configuration. Everything collapses into one mutable blob. Redux stores, Rails instance variables, Angular services: all undifferentiated.
-- **Multiple sources of truth:** the database says one thing, the cache says another, the client store says a third. J2EE entity beans, React's client-side state synchronized against a server, any ORM with a dirty-tracking identity map: all duplicated truth.
+J2EE and Spring turned hidden state into an enterprise standard. Rails made multiple sources of truth a convention, and Django inherited both. React elevated undifferentiated state into a core feature. None of them treated Big State as the underlying defect; they built on top of it.
 
-J2EE and Spring made hidden state an enterprise mandated architecture. Rails made multiple sources of truth a convention (over configuration!). In true Python fashion, Django inherited both. React took undifferentiated state and called it a feature. None of them ever treated Big State as the enemy: they made it their foundation.
+To eliminate Big State, we created Honest Code, the second pillar of the Honest Framework.
 
-This led to Honest Code, the second pillar of the Honest Framework.
+**Mainstream frameworks commit these three defects by design; DATAOS and Honest Code eliminate all three.**
 
-**Every mainstream framework in widespread use today commits these crimes. Because of DATAOS and Honest Code, The Honest Framework commits none of them.**
+Every layer—HTTP boundary, type system, persistence, and UI—follows one discipline: pure functions accept and return plain data, and programmers keep mutable state only where they explicitly declare, own, and expose it. Hidden state, undifferentiated state, and duplicate truth disappear structurally.
 
-Every layer (HTTP boundary, type system, persistence, UI) is built on the same principle: pure functions in, data out, state only where it is declared, owned, and visible. No hidden state. No undifferentiated state. No duplicate truth.
-
-For a worked example of this principle taken to its hardest case — the connection pool, the textbook home of hidden, shared, mutable state — see honest-persist §8.1.1. The pattern it shows is general: a pure decision in the middle, the state threaded through as a plain value, and the I/O pushed to a single injected seam at the edge. The payoff is that even the component everyone expects to require hidden state becomes readable, race-free, and testable against a real database with no mocks.
+For a worked example on the hardest case—the connection pool, normally a textbook source of hidden, shared, mutable state—see `honest-persist` §8.1.1. Programmers reuse the same structure everywhere: keep a pure decision in the middle, thread state through as a plain value, and isolate I/O behind one injected seam on the edge. Even a connection pool becomes readable, race-free, and testable against a real database without mocks.
 
 ---
 
 ## Apophasis: correctness attested by refusal
 
-There is one method under all of it, and it has a name: **apophasis** — definition by negation, the *via negativa*. The framework never asserts the positive claim "this program is correct." A positive claim about behaviour has to account for every behaviour the program can have, and for any non-trivial system that set is unbounded and unprovable — so the framework refuses to make it. It asserts the negative instead: "this program *cannot contain* category X." A claim about the absence of a category is decidable on the shape of the code, and where it is decidable it is complete.
+One method underlies the entire architecture: **apophasis**, or definition by negation (*via negativa*). The framework never asserts the positive claim "this program is correct," because no tool can prove all possible behaviors of a non-trivial system. Instead, it asserts a negative claim: "this program *cannot contain* defect category X." The toolchain can decide the absence of a named structural category from the code and bounded executions, and where it is decidable it is complete.
 
-This is why the framework proves what other approaches only hope for. You cannot demonstrate correctness directly; you can make whole categories of incorrectness impossible to express and then attest their absence. Every mechanism here is that one move:
+Because no tool can demonstrate universal correctness directly, the framework makes whole categories of incorrectness unrepresentable and attests their absence. Every module applies that move:
 
-- **DATAOS** refuses the parallel state model — there is no second copy to disagree, so the synchronization bug cannot exist.
-- **Honest Code** refuses Big State — no hidden state, no undifferentiated state, no duplicate truth; the categories are unrepresentable, not merely discouraged.
-- **honest-check** is complete and *defaults to rejecting*: there is no way to write a class that "no classes" fails to see. It attests what cannot slip through, not what passes.
-- **The input boundary is closed** — not an enumeration of valid inputs but the refusal of any unknowable channel; the refused catch-all recognizer makes an unbounded input impossible even to *declare*.
-- **User state is declared in the templates, never discovered at runtime** — the templates say which parts of the page are user state, and generation is deterministic, so it is statically knowable and checkable. If you think a user-state rule "needs the running app," you have missed this.
-- **Every reference resolves, or the gate stops** — the dangling reference is refused.
-- **Mutation adequacy** — a change no test would catch is refused entry; a test that checks itself against itself surfaces as an uncaught change.
-- **Poka-yoke** is the design expression: every capability is defined by the category of bug it makes structurally impossible (`principles/poka-yoke.md`).
-- **Root-cause analysis** is the debugging expression: not "X is the root cause" (a positive, unfalsifiable claim) but "under a stated evidence set and method, no upstream cause was found" (`methodology/root-cause-analysis.md`).
+- **DATAOS** removes the parallel state model, eliminating synchronization bugs because no second copy exists to disagree.
+- **Honest Code** removes Big State—hidden state, undifferentiated state, and duplicate truth—making those categories unrepresentable rather than merely discouraged.
+- **`honest-check`** is complete on structural shape rules and *defaults to rejecting*, so no class statement can evade a rule forbidding classes. It attests what cannot slip through rather than guessing what might be safe.
+- **The closed input boundary** refuses any unknowable input channel, and `honest-type` rejects catch-all recognizers so programmers cannot declare unbounded inputs.
+- **Template-declared user state** specifies which elements hold user state, and the code generator emits deterministic output from those templates, so `honest-check` verifies user-state rules statically before execution.
+- **Cross-artifact reference resolution** halts the gate on any unresolved reference, eliminating dangling links between templates, routes, styles, and declarations.
+- **Mutation adequacy** blocks any code change that no test catches; any self-checking test surfaces immediately as an uncaught mutant.
+- **Poka-yoke** applies apophasis to design, defining each capability by the defect category it makes structurally impossible (`principles/poka-yoke.md`).
+- **`honest-rca`** applies apophasis to debugging: instead of asserting an unfalsifiable positive claim ("X is the root cause"), it attests that under a stated evidence set and method, no upstream cause was found (`methodology/root-cause-analysis.md`).
 
-And the honesty that makes an apophatic claim more than a boast: **every one states its bound.** honest-check is complete on limited input and best-effort-*but-marked* on purity. The closed boundary is closed relative to the source the one parser reads. Root-cause analysis is complete relative to its evidence set and method. You attest the completeness of a *bounded search*, never omniscience — and you say where the bound is. A positive claim hides its bound and so cannot be checked; the apophatic claim wears its bound on its face. Refuse the category, attest its absence, state the limit: that is the whole discipline.
+Every apophatic guarantee states its exact bound. `honest-check` is complete on limited input and best-effort (with explicit markings) on purity watch-lists. The parser closes the input boundary relative to the source files it reads, and `honest-rca` is complete relative to its declared evidence set and method. Positive claims hide their bounds and evade audit, whereas apophatic tools state their bounds explicitly: refuse the defect category, attest its absence, and publish the limit.
 
 ---
 
 ## The Third Pillar: Architecture-First IDE
 
-The framework is not a checker plus a plugin plus a code generator stapled together. It is the foundation for a new category of development environment: **an IDE whose organizing unit is the architecture, not the file**.
+The Honest Framework provides the foundation for **an IDE whose organizing unit is the architecture rather than the file**.
 
-Every mainstream IDE today treats files as the primary concept. The file tree is the navigator. Tabs are files. "Go to definition" jumps between files. Tests live in one file, templates in another, configuration in a third, and the programmer's mental model — "this module handles X, composed of these parts, bound to these routes" — is nowhere in the tooling. The programmer maintains that model in their head and projects it onto a flat file-system whenever they work.
+Mainstream IDEs treat files as the primary unit: the file tree serves as the navigator, tabs correspond to files, and "go to definition" jumps across files. Programmers scatter tests into one file, templates into another, and config into a third, leaving their mental model—"this module handles X, composed of these parts, bound to these routes"—nowhere in the tooling. They maintain that model in their heads and project it onto a flat filesystem on every edit.
 
-The `.hd` architectural specification changes what is possible. Because the architecture is machine-readable, the IDE can treat it as ground truth. A module becomes a first-class unit of editing: its functions, types, chains, dispatches, routes, templates, tests, and dependency diagram are different views onto the same concept, arranged around the programmer rather than chased by them. When they focus on a module, the environment materializes all of its surfaces together — prose, code, HTML, and diagram — in a linked workspace. Clicking a chain in the diagram scrolls all panes to the relevant fragment across files. Tests and generated stubs disappear from the file tree because they are build artifacts, regenerated on every save. The diagram becomes the navigator and the file tree becomes implementation detail.
+The `.hd` file changes what the IDE can represent. Because `.hd` encodes the architecture in machine-readable form, the IDE treats it as ground truth and elevates a module into the first-class unit of editing. Every module bundles its functions, types, chains, dispatches, routes, templates, tests, and dependency diagram into synchronized views of one concept. When you focus on a module, the IDE opens all of its surfaces—prose, code, HTML, and diagram—in a linked workspace. When you click a chain in the diagram, the IDE scrolls every pane to the matching fragment across files. Generated tests and stubs disappear from the file tree because the build regenerates them on save, making the diagram the primary navigator and relegating the file tree to an internal detail.
 
-This is not a new idea; it is an old one that required the right foundation. Smalltalk had a class browser because the class was the unit. Lisp machines edited images because the runtime was the unit. Honest Framework makes the **architectural module** the unit, and exposes it through an IDE experience that file-centric tooling has no way to match.
+History already showed the value of non-file IDE units: Smalltalk shipped a class browser because the class was the unit, and Lisp machines edited live images because the runtime was the unit. The Honest Framework makes the **architectural module** the unit and exposes it through an IDE experience file-centric tooling cannot match.
 
-**One polymorphic core, pluggable per-language adapters.** The IDE is built around a single architectural engine that is identical across every language target. That engine owns everything that depends only on the `.hd`: parsing, the intermediate representation, honest-check rules, poka-yoke enforcement, diagram rendering, the dependency graph, the workspace view, the module-as-unit logic, Claude-skill orchestration, and the MCP exposure. It is written once and serves every target.
+**One polymorphic core and pluggable per-language adapters** power the IDE through a single architectural engine shared across every language target. That core owns everything determined by `.hd`: parsing, the intermediate representation, `honest-check` rules, poka-yoke enforcement, diagram rendering, the dependency graph, the workspace view, module-as-unit navigation, Claude-skill orchestration, and MCP exposure.
 
-Each language — Python, JavaScript, Ruby, PHP, Elixir, Go — plugs in through a narrow adapter interface: *introspect this source tree and produce an IR of what the code actually declares*; *given an IR fragment and a target location, emit idiomatic stub code for this language*; *resolve this symbol to a file and line*; *report this side-effect from a boundary function*. The adapter is a few hundred lines of language-specific AST and emit logic. It knows nothing about diagrams, about `.hd` parsing, about Claude skills, or about LSP wire format. Those live in the core.
+Each target language—Python, JavaScript, Ruby, PHP, Elixir, Go—connects through a narrow adapter with four jobs: introspect a source tree into an IR of what the code declares, emit idiomatic stub code for an IR fragment at a target location, resolve a symbol to a file and line, and report side effects from boundary functions. Each adapter needs only a few hundred lines of language-specific AST and emission logic, staying ignorant of diagrams, `.hd` parsing, Claude skills, and LSP wire protocol.
 
-This split is the direct consequence of the Neonto principle: idiomatic runtime code per language, *but* a single shared architectural model and a single shared tooling surface that treats every language target the same way. A Python programmer and a Ruby programmer open their respective repos in the IDE and get the same diagram, the same diagnostics, the same workspace panes, the same scaffolding commands, the same Claude skills — differing only in the code each language adapter emits into its code pane. The `.hd` file is byte-identical across target languages. The honest-check rules fire on the same architectural violations regardless of target. The conformance laws (see `honest-conformance-suite.md`) verify that adapters preserve semantics across targets.
+We split core and adapters following the Neonto principle: production code stays idiomatic to each target language while every language shares one architectural model and tooling surface. Python and Ruby programmers opening their repositories get the same diagram, diagnostics, workspace panes, scaffolding commands, and Claude skills, differing only in the code their language adapter emits. The `.hd` file stays byte-identical across targets, `honest-check` flags the same architectural violations regardless of language, and the conformance laws (`honest-conformance-suite.md`) verify semantic equivalence across adapters.
 
-**Delivery path is incremental.** The first shipped artifact is the polymorphic core plus a Python adapter, exposed over Language Server Protocol. A thin VS Code plugin puts a live diagram preview, synchronized module-workspace layout, scaffolding commands, and a Claude-driven intent panel on top of the LSP. A comparable thin client exists for JetBrains. Every other editor — Neovim, Emacs, Zed, Sublime — gets the diagnostics, completions, jump-to-definition, and quick-fixes through its generic LSP client. Subsequent adapters (JavaScript, Ruby, others) are additive: they bolt into the same core, reuse the same IDE surfaces, and their users get the full experience on day one. One engine, many adapters, many surfaces, no editor or language left behind.
+**Our incremental delivery path** ships the polymorphic core plus a Python adapter over the Language Server Protocol (LSP) first. Thin extensions for VS Code and JetBrains add a live diagram preview, synchronized module workspace, scaffolding commands, and a Claude-driven intent panel on top of the LSP. Other editors—Neovim, Emacs, Zed, Sublime—get diagnostics, completions, go-to-definition, and quick-fixes through their standard LSP clients. Additional language adapters (JavaScript, Ruby, and others) bolt into the same core and reuse the same IDE surfaces on day one, giving every supported language and editor full access through one engine.
 
-**Implementation language for the polymorphic core: Rust.** The core is written once in Rust and shipped as a statically linked, single-file binary per platform (`honest-lsp-macos-arm64`, `honest-lsp-linux-x64`, `honest-lsp-windows-x64.exe`). Binaries live either in the project repo under `.honest/bin/` (vendored, fully reproducible, zero install) or are downloaded by the editor extension on first run at a version pinned in the project config. No Python, Node, or JVM runtime is required on the user's machine regardless of their project's target language. A Ruby team using honest-framework does not need Python installed to get IDE features; a Go team does not need Node.
+**We write the polymorphic core in Rust** and ship a statically linked, single-file binary per platform (`honest-lsp-macos-arm64`, `honest-lsp-linux-x64`, `honest-lsp-windows-x64.exe`). Teams can vendor binaries under `.honest/bin/` for reproducible, zero-install setups or let the editor extension download the pinned version on first run. Users need no Python, Node, or JVM runtime on their machine regardless of project language: a Ruby team never needs Python installed, and a Go team never needs Node.
 
-The Rust choice is driven by three pragmatic factors. First, honest-framework is polyglot at the target-language level, and the tooling must not impose a language tax on any user; a static binary is the only distribution story that satisfies this universally. Second, Rust's structs-plus-pure-functions idiom maps cleanly onto Honest Code's "no classes, dispatch by match, data flows through transformations" philosophy, so the tooling's own source code reads as an exemplar of the principles it enforces. Third, the developer-tooling ecosystem (tower-lsp for the LSP protocol, chumsky or lalrpop for the grammar, serde for JSON-RPC, notify for the filesystem watcher, salsa for incremental re-computation) is already mature in Rust; this is the category of work Rust libraries exist for, and there is no other language where the "write once, ship as zero-dep binary, match the tonal expectations of the framework" constraints all land together.
+Three practical constraints favor Rust. First, because `honest-framework` targets multiple languages, the tooling must not impose an external runtime tax on adopters; a static binary satisfies every team. Second, Rust's structs-plus-pure-functions style aligns directly with Honest Code's "no classes, match dispatch, data flowing through transformations" discipline, so the tooling's own source exemplifies the rules it enforces. Third, Rust already provides mature libraries for language tooling (`tower-lsp` for LSP, `chumsky` or `lalrpop` for grammars, `serde` for JSON-RPC, `notify` for filesystem watching, and `salsa` for incremental recomputation).
 
-Per-language adapters may be written in Rust alongside the core, or in the target language itself if linked via a stable FFI contract; implementation authors pick what they can maintain. The LSP core is agnostic to adapter implementation language — it speaks only the adapter contract.
+Authors may write per-language adapters in Rust alongside the core or in the target language via a stable FFI contract. The LSP core stays agnostic to how an adapter is written and speaks only the adapter contract.
 
-**Performance budget.** Startup latency of the LSP binary is single-digit milliseconds warm, 20–50ms cold; irrelevant to the user because the LSP is long-lived. Per-keystroke diagnostic tick target: under 20ms. Initial workspace scan for a project with 20 modules: under 200ms. Go-to-definition, hover, completion: single-digit ms against cached IR. MCP tool calls from Claude skills: sub-millisecond on the LSP side, dominated by model latency on the Claude side. These numbers are achievable in Rust on modern hardware and guide the shape of the implementation (incremental re-compute via salsa-style memoization, not full re-parse per change).
+**Our performance budget** keeps interaction immediate while the long-lived LSP hides startup latency (single-digit milliseconds warm, 20–50ms cold). The LSP targets under 20ms per keystroke diagnostic tick, under 200ms for an initial 20-module workspace scan, single-digit milliseconds for go-to-definition, hover, and completion against cached IR, and sub-millisecond LSP handling for MCP tool calls from Claude skills (leaving model latency as the sole bottleneck). The core achieves those targets on modern hardware through incremental salsa-style memoization instead of full re-parsing on every edit.
 
 ### Two Audiences, Two Views, One Engine
 
-The IDE serves two distinct audiences, and it treats them as first-class distinct experiences — not as expert-vs-novice modes of the same UI.
+The IDE serves two distinct audiences as separate first-class experiences rather than as expert and novice modes of one UI.
 
-**Framework-author view.** Someone building or extending the framework itself — a new rule in honest-check, a refactor in honest-persist, a new module like honest-queue. This audience sees the full architecture: every honest-* module rendered in 4-column detail, every function, every chain, every dispatch, every cross-module dependency. The workspace diagram is the framework's self-structure, and the audit rules apply at framework-internal granularity (HC-R001 role reachability, HC002 chain type matching within a module, HC-F* rules governing cross-module surface). This is the view the honest-design tool currently ships; it is also the view that core contributors use to reason about the framework's own shape.
+**Framework-author view** serves contributors who build or extend the framework itself—adding a rule in `honest-check`, refactoring `honest-persist`, or creating a new module like `honest-queue`. Contributors see the full architecture: every `honest-*` module rendered in 4-column detail, plus every function, chain, dispatch, and cross-module dependency. The workspace diagram maps the framework's internal structure, and `honest-check` fires framework-internal audit rules (`HC-R001` role reachability, `HC002` intra-module chain type matching, and `HC-F*` cross-module surface rules). `honest-design` currently ships this view for core contributors.
 
-**Application-developer view.** Someone building an application *on* the framework — Maya adding the locations module to a SaaS, or a shop standing up an order-tracking system. This audience never sees the framework's internals. The workspace shows *their* modules as first-class citizens — `locations`, `orders`, `customers` — connected by *their* dependencies on each other. The framework modules they *use* (persistence, alerts, forms, auth, components) appear as opaque *capability pills* labeled by what they do, not as 4-column diagrams of how they work. Calls from application code into framework code appear inline where invoked, the same way a Python developer sees `json.dumps` as an ordinary function call rather than a node in their dependency graph. The honest-check rules that fire are the application-facing subset — no classes, dispatch not if-elif, forms declared correctly, tenant filtering where required — not the framework-internal rules. Her `.hd` imports types and capabilities ambient-style; the LSP resolves them without requiring her to author them.
+**Application-programmer view** serves programmers building an application *on* the framework—for example, adding a `locations` module to a SaaS product or standing up an order-tracking system. Application programmers never see framework internals. Their workspace displays *their* modules (`locations`, `orders`, `customers`) as first-class citizens connected by their own dependencies. Framework capabilities they consume (persistence, alerts, forms, auth, components) appear as opaque *capability pills* labeled by function rather than 4-column internal diagrams. Calls into framework code appear inline where invoked, just as a Python programmer treats `json.dumps` as an ordinary function call rather than a graph node. Only application-facing `honest-check` rules fire—no classes, dispatch tables instead of `if`/`elif`, declared forms, and required tenant filters—while `.hd` files import capabilities ambiently and the LSP resolves them automatically.
 
-**Same engine, same grammar, same files.** The `.hd` grammar is identical in both views. The parser, the LSP, the validator, the diagram renderer — all shared. The difference is a presentation lens applied over identical data, plus a rule-selection policy that knows which honest-check rules apply at each level. A repo's `pyproject.toml` declaring `honest-framework` as a *dependency* triggers application-developer view; a repo that *is* honest-framework triggers framework-author view; explicit override via configuration is available if needed. One engine, two lenses, zero duplication of tooling.
+**Both views share one engine, one grammar, and identical files:** the `.hd` grammar, parser, LSP, validator, and diagram renderer stay unified. They differ only in the presentation lens applied over identical IR and the rule-selection policy choosing which `honest-check` rules fire. When a repository's `pyproject.toml` lists `honest-framework` as a *dependency*, the IDE opens in application-programmer view; when the repository *is* `honest-framework`, the IDE opens in framework-author view, with an explicit config override when needed. One engine provides both lenses with zero tooling duplication.
 
-**Historical context for this split.** The closest analog is the game-engine audience split — Unity, Unreal, Godot — where engine developers and game developers work inside completely different experiences delivered by the same product. The insight is that *frameworks are the same kind of product as game engines*: a capability layer that hundreds of thousands of application developers customize, plus a much smaller group of authors who maintain the capability layer itself. Mainstream application frameworks (Django, Rails, Spring) have never made this split. Everyone sees the same internals whether they want to or not, and that is the root cause of the "too much framework, not enough app" complaint that has dogged framework criticism since the mid-2000s. Honest-framework makes the split a first-class architectural commitment.
+**Game engines offer the closest precedent for this split:** Unity, Unreal, and Godot give engine programmers and game programmers completely different experiences inside one product. Application frameworks share that structure: a small group of authors maintains the capability layer while hundreds of thousands of application programmers build on top of it. Mainstream frameworks such as Django, Rails, and Spring never separated these two audiences, exposing internal machinery to every user and fueling the longstanding complaint of "too much framework, not enough app." The Honest Framework makes that audience split an explicit architectural commitment.
 
 ### The Skill Registry
 
-Claude skills are the intent-heavy layer on top of the LSP: first-class, multi-file operations invoked through natural language, dispatched through MCP to deterministic tooling. A skill is not a scaffolding macro; it is a *codified architectural judgment*. Each skill in the registry encodes a recurring decision pattern that the framework has opinions about — backend choice for persistence, tenant isolation strategy, state-transition validity, form handling convention — and converts a one-sentence intent into the full shape of `.hd`, code, templates, and tests that judgment implies. The skills ride on the LSP (reading authoritative workspace state via MCP, writing files that the LSP re-validates) and every skill's output is backstopped by honest-check, so a skill that classifies wrong produces a deterministic error rather than silent drift.
+Claude skills form the intent-driven layer on top of the LSP: multi-file operations invoked in natural language and dispatched through MCP to deterministic tooling. Each skill encodes a *codified architectural judgment* about a recurring framework choice—such as persistence backend selection, tenant isolation strategy, state-transition validity, or form handling—and translates a one-sentence intent into the matching `.hd` declarations, code, templates, and tests. Skills read authoritative workspace state through the LSP/MCP bridge and write files that the LSP immediately re-validates. Because `honest-check` verifies every output, any misclassified skill action produces a deterministic error rather than silent drift.
 
-The following is the authoritative list of skills the framework ships. Each is developed in its own dedicated conversation that walks four layers: the axes the skill classifies on, the defaults per classification, the questions the skill asks when uncertain, and the guardrails honest-check enforces. The list is ordered roughly by dependency — earlier skills are foundational to later ones.
+Below is the authoritative registry of framework skills. We specify each skill across four layers: classification axes, defaults per classification, clarifying questions when uncertain, and `honest-check` guardrails, ordered roughly by dependency with foundational skills first.
 
-0. **Customize from capabilities** — the foundational meta-skill. Invoked implicitly by every other skill when operating in application-developer view. Composes the application developer's module from framework capabilities (persistence, alerts, forms, auth, components, etc.) without exposing her to the framework's internal structure. Declares capability dependencies in her `.hd` as named surface references (e.g., `uses persistence.table(Location)`), resolves them to framework-module calls at emission time, and enforces that her application code never reaches past the capability surface into framework internals. Every other skill in the registry routes through this one when called from application-developer view.
-1. **DATAOS classification** — the manifest skill for state location. Every new piece of stateful data in a module is routed to exactly one of the six DATAOS owners (DOM-resident, session, user_prefs, tenant storage, configuration, derived) without the developer having to name the owner herself. Axes: scope (request/session/user/tenant/global), lifecycle (ephemeral/persistent/configured/derived), writer (user/system/external), coherence (source-of-truth/cache/view). Guardrails via honest-check: no localStorage / sessionStorage / IndexedDB in client JS; no Redux / Zustand / Recoil / Jotai / MobX / Context imports; no two-writers-to-one-state; derived state must declare its source-of-truth recognizer; DOM-resident state must use declared `hb-*`/`ha-*` attribute vocabulary not hand-rolled `data-*`.
-2. **Persistence** — default Turso for low-write/high-read data; Postgres via queue for high-write; placeholder for the queue implementation until honest-queue is finalized. Redis is not a persistence store and honest-persist carries no Redis backend. It is permitted for one job: operational state shared across horizontally scaled instances, such as sessions, where losing the store logs somebody out rather than losing a record and where every write is a single atomic command. The skill classifies on the durable properties in honest-persist §3.2.1, never on a vendor's current release.
-3. **Multi-tenancy** — tenant identity propagation without polluting signatures; row-level vs. schema-per-tenant vs. database-per-tenant decision tree; honest-check enforcement that no query lacks a tenant filter.
-4. **State machines** — when a recognizer set is a state machine in disguise; a `transitions` primitive in the `.hd` grammar; honest-check enforcement of valid transitions; automatic event emission on transition.
-5. **Forms (genX pattern)** — validation rules declared as `hf-*` attributes on inputs; submission produces a manifest; rejections are data; invalid-state rendering is a pure function of the rejection. No form class, no validator-as-method, no ModelForm.
-6. **Components** — atoms/molecules/organisms boundary; promotion rules; token flow; the convention for `hb-*`/`ha-*` attribute vocabulary per component.
-7. **Tables** — column declarations as a vocabulary; sort, filter, selection, row actions, column visibility, export, pagination-aware selection; table state resident in the DOM (DATAOS), not in a client store.
-8. **Value formatting (honest-format)** — an element declares its format in the value of one attribute (`hf-format="currency"`, `hf-format="date"`) with sibling option attributes (`hf-decimals`, `hf-currency`, `hf-date-format`); pure formatter tables render the value at scan time. The closed format vocabulary is declared as data and resolved by honest-check (HC-REF004). Specified in `specs/03-application-production/honest-format-architecture.md`.
-9. **a11y (genX pattern)** — ARIA expanded from `hb-*` role declarations; keyboard bindings automatic; missing labels and contrast violations surfaced by honest-check.
-10. **i18n (genX pattern)** — `hf-t` attributes for translated strings; resource bundle extraction; hardcoded-string diagnostics; per-locale recognizer sets so every translation key is bounded.
-11. **Search and filtering** — filter fields as recognizer vocabulary; DOM-resident filter state; SQL generation from the filter manifest; debounce defaults.
-12. **Pagination** — offset vs. cursor decision; per-endpoint defaults; HATEOAS-style link generation.
-13. **System notifications** — server-originated SSE events raised off the request/response path (DB save failure, upstream unavailability, queue backpressure, scheduled-job failure). They are NOT in-chain faults (which are data) and NOT pre-request validation errors (which are form rejections). They MAY be routed to a user when the condition requires the user's decision about how to proceed (e.g., "upstream X is down, proceed with cached data from 2 hours ago, retry, or cancel?"). In those cases the notification carries the choice set, the user's response returns through honest-alerts, and the originating operation resumes accordingly.
-14. **User notifications** — product-level, in-app toast / email digest / push; routes through the yet-to-be-named `honest-notify` module; does NOT overlap with system notifications.
-15. **Progress indicators** — operations expected to take more than ~400ms stream progress via honest-alerts SSE; an `hb-progress` binding renders the stream; automatic, not a thing the developer wires by hand.
-16. **Network I/O / external API integration** — auth patterns; retry and backoff defaults; rate-limit handling via honest-features; fault sets enumerated from OpenAPI specs; caching decisions; timeout defaults.
-17. **Authentication and authorization** — session handling, OAuth flows, role checks; whether a boundary_in requires auth; fault-set inclusion of unauthorized; bearer token location; rotation policy.
-18. **Observability** — emission decisions (when does a chain link become an event vs. stay silent), metric granularity, log levels, trace context propagation.
-19. **Error handling and alerting** — which faults email, log, retry, or silently drop; severity classification; rate-limit defaults (wiring into honest-errors).
-20. **Feature flags** — how new features enter the codebase behind a flag; graduation criteria; flag expiry discipline (wiring into honest-features).
-21. **Scheduled jobs / cron** — a `schedule` primitive in `.hd`; where execution happens; observation through honest-observe; failure routing through honest-alerts; overlapping-execution handling.
-22. **File uploads** — multipart handling; content-type recognizer; virus-scan boundary; storage-backend decision tree (local / S3 / Turso blob); sync vs. async.
-23. **Webhook reception** — signature verification; idempotency via event-id recognizer; replay protection; sender-retry tolerance.
-24. **Import / export / bulk ops** — CSV/Excel import as recognizer vocabularies; bulk writes via queue; progress via honest-alerts; multi-tenancy-aware.
-25. **Email delivery** — transactional vs. marketing; locale dispatch; unsubscribe handling; bounce handling; `sent` and `delivered` as distinct honest-observe events.
-26. **PDF and report generation** — server-side rendering pattern; template approach; cache vs. regenerate decisions.
-27. **Search indexing** — Turso FTS vs. external search as a boundary; decision tree mirroring persistence.
-28. **Caching** (distinct from persistence) — memoization validity; invalidation; relationship to honest-features; cache-stampede prevention.
-29. **Configuration** — `pyproject.toml` vs. env vars vs. honest-features flags vs. honest-persist config rows; which knob lives where; promotion rules.
-30. **Migrations** — schema diffs, data migrations, rollout phases, compatibility windows.
-31. **Testing** — example-block expansion into exhaustive assertions; fixture generation; property-test seeding; adequacy rules per chain.
-32. **Refactors** — split orchestrator, extract pure fn, collapse duplicate chain, normalize dispatch, extract module.
-33. **Audit / compliance** — GDPR export; right-to-delete; audit trails; which boundaries get logged, how.
-34. **Deployment** — when to introduce a new service vs. stay monolith; what crosses a process boundary.
+0. **Customize from capabilities** is the foundational meta-skill, invoked implicitly by every other skill in application-programmer view. It composes an application module from framework capabilities (persistence, alerts, forms, auth, components) without exposing framework internals. It declares capability dependencies in `.hd` as named surface references (e.g., `uses persistence.table(Location)`), resolves them to framework calls at emission time, and enforces that application code never reaches past the capability surface into framework internals.
+1. **DATAOS classification** routes every new stateful datum in a module to exactly one of the six DATAOS owners (DOM-resident, session, `user_prefs`, tenant storage, configuration, or derived) without requiring the programmer to name the owner manually. The skill classifies across scope (request/session/user/tenant/global), lifecycle (ephemeral/persistent/configured/derived), writer (user/system/external), and coherence (source-of-truth/cache/view). `honest-check` enforces the guardrails: no `localStorage`/`sessionStorage`/`IndexedDB` in client JS, no Redux/Zustand/Recoil/Jotai/MobX/Context imports, no two writers to one state, explicit source-of-truth recognizers for derived state, and declared `hb-*`/`ha-*` attributes rather than hand-rolled `data-*` attributes for DOM-resident state.
+2. **Persistence** defaults to Turso for low-write/high-read workloads and Postgres via queue for high-write workloads (using a queue placeholder until `honest-queue` is finalized). `honest-persist` excludes Redis as a persistence store and ships no Redis backend; teams may use Redis solely for ephemeral operational state shared across horizontally scaled instances (such as sessions), where losing the store logs a user out rather than losing records and every write is a single atomic command. The skill classifies on the durable properties in `honest-persist` §3.2.1 rather than vendor release specifics.
+3. **Multi-tenancy** propagates tenant identity without polluting function signatures, applies a decision tree across row-level, schema-per-tenant, and database-per-tenant isolation, and relies on `honest-check` to reject any query missing a tenant filter.
+4. **State machines** identifies recognizer sets modeling state machines, declares valid transitions via the `.hd` `transitions` primitive, enforces transition validity in `honest-check`, and emits events automatically on transition.
+5. **Forms (genX pattern)** declares validation rules as `hf-*` attributes on inputs so the boundary parses each submission into a manifest, returns rejections as data, and renders invalid states through a pure function—with no form classes, validator methods, or ModelForms.
+6. **Components** enforces the atoms/molecules/organisms boundary, promotion rules, CSS token flow, and the `hb-*`/`ha-*` attribute vocabulary per component.
+7. **Tables** models column declarations as a vocabulary covering sort, filter, selection, row actions, column visibility, export, and pagination-aware selection, keeping all table state in the DOM (DATAOS) rather than in a client store.
+8. **Value formatting (honest-format)** declares an element's format in one attribute (`hf-format="currency"`, `hf-format="date"`) paired with sibling option attributes (`hf-decimals`, `hf-currency`, `hf-date-format`), rendered at scan time by pure formatter tables. `honest-check` (`HC-REF004`) resolves every authored format against the closed vocabulary declared as data in `specs/03-application-production/honest-format-architecture.md`.
+9. **a11y (genX pattern)** expands ARIA attributes from `hb-*` role declarations, attaches keyboard bindings automatically, and surfaces missing labels or contrast violations through `honest-check`.
+10. **i18n (genX pattern)** marks translated strings with `hf-t` attributes, extracts resource bundles, diagnoses hardcoded strings, and maintains per-locale recognizer sets so every translation key stays bounded.
+11. **Search and filtering** declares filter fields as a recognizer vocabulary, keeps filter state in the DOM, generates SQL from the filter manifest, and applies standard debounce defaults.
+12. **Pagination** chooses between offset and cursor pagination, applies per-endpoint defaults, and generates HATEOAS-style navigation links.
+13. **System notifications** handles server-originated SSE events raised off the request/response path (such as DB save failures, upstream unavailability, queue backpressure, or scheduled-job failures). Unlike in-chain faults (returned data) or pre-request validation errors (form rejections), the server may route a system notification to a user when a human choice is needed (e.g., "upstream X is down: proceed with cached data from 2 hours ago, retry, or cancel?"). In those cases the server attaches the choice set, `honest-alerts` returns the user's choice, and the server resumes the waiting task accordingly.
+14. **User notifications** routes product-level in-app toasts, email digests, and push alerts through the planned `honest-notify` module, keeping them separate from system notifications.
+15. **Progress indicators** streams progress via `honest-alerts` SSE for tasks expected to exceed ~400ms and binds updates automatically through `hb-progress` without manual wiring by the programmer.
+16. **Network I/O / external API integration** configures authentication patterns, retry and backoff defaults, rate-limit handling via `honest-features`, fault sets enumerated from OpenAPI specs, caching policies, and timeout defaults.
+17. **Authentication and authorization** handles session management, OAuth flows, role checks, boundary auth requirements (`boundary_in`), unauthorized fault declarations, bearer token storage, and rotation policies.
+18. **Observability** decides when chain links emit events versus remaining silent, along with metric granularity, log levels, and trace context propagation.
+19. **Error handling and alerting** routes faults to email, logs, retries, or silent drops based on severity classification and rate-limit defaults wired into `honest-errors`.
+20. **Feature flags** introduces new capabilities behind flags, enforces graduation criteria, and tracks flag expiry through `honest-features`.
+21. **Scheduled jobs / cron** declares jobs via a `schedule` primitive in `.hd`, manages execution placement, observes runs through `honest-observe`, routes failures through `honest-alerts`, and handles overlapping runs.
+22. **File uploads** manages multipart parsing, content-type recognition, virus-scan boundaries, storage backend selection (local, S3, or Turso blob), and sync versus async processing.
+23. **Webhook reception** enforces signature verification, idempotency via an event-id recognizer, replay protection, and sender-retry tolerance.
+24. **Import / export / bulk ops** validates CSV and Excel imports as recognizer vocabularies, queues bulk writes, streams progress via `honest-alerts`, and enforces multi-tenancy throughout.
+25. **Email delivery** separates transactional from marketing mail, dispatches by locale, handles unsubscribes and bounces, and records `sent` and `delivered` as distinct `honest-observe` events.
+26. **PDF and report generation** sets server-side rendering patterns, template structure, and cache-versus-regenerate policies.
+27. **Search indexing** models Turso FTS versus external search behind a boundary using a decision tree parallel to persistence.
+28. **Caching (distinct from persistence)** governs memoization validity, invalidation rules, integration with `honest-features`, and cache-stampede prevention.
+29. **Configuration** assigns each setting to `pyproject.toml`, environment variables, `honest-features` flags, or `honest-persist` config rows, and sets promotion rules between them.
+30. **Migrations** coordinates schema diffs, data migrations, rollout phases, and compatibility windows.
+31. **Testing** expands example blocks into exhaustive assertions, generates fixtures, seeds property tests, and enforces adequacy rules per chain.
+32. **Refactors** automates structural refactors including splitting orchestrators, extracting pure functions, collapsing duplicate chains, normalizing dispatch tables, and extracting modules.
+33. **Audit / compliance** implements GDPR export, right-to-delete workflows, audit trails, and boundary logging policies.
+34. **Deployment** guides when to introduce a new service versus staying monolithic and specifies what may cross a process boundary.
 
-Four of these skills (4, 7, 8, 9 — forms, number formatting, a11y, i18n) share the **genX declarative-DOM-attribute pattern**: behavior declared on HTML attributes (`hf-*`, `hb-*`, `ha-*`), expanded by a small client runtime, validated statically by honest-check, tested exhaustively from bounded vocabularies. That pattern extends the same DATAOS philosophy the rest of the framework already embraces — the DOM is state, attributes are declarations, runtime is thin, and nothing lives in a client-side store.
+Four of these skills (5, 8, 9, and 10—forms, value formatting, a11y, and i18n) share the **genX declarative-DOM-attribute pattern**: programmers declare behavior on HTML attributes (`hf-*`, `hb-*`, `ha-*`), a small client runtime expands them, `honest-check` verifies them structurally, and `honest-test` exercises them exhaustively from bounded vocabularies. The client follows DATAOS throughout: the DOM holds state, attributes declare behavior, the runtime stays thin, and no separate client store exists.
 
-Each skill ships as a folder containing a `SKILL.md` (natural-language trigger description for Claude) plus the helper tooling it invokes (honest-framework CLI commands through the LSP/MCP bridge). Skills are distributed through a first-party plugin marketplace and may be shipped per-project via `.claude/skills/` in the repo. The skills are invisible to users with well-authored `SKILL.md` descriptions: developers type intent, Claude matches, the skill runs, the diff appears for review. Misfires are diagnosable by inspecting the `SKILL.md` to see what the skill thought it was doing.
+Each skill ships as a folder containing a `SKILL.md` (natural-language trigger description for Claude) alongside the helper tooling it invokes through the LSP/MCP bridge. We distribute skills via a first-party plugin marketplace or per-project under `.claude/skills/`. With well-authored `SKILL.md` descriptions, skills operate transparently: programmers state their intent, Claude matches the skill, the skill runs, and the resulting diff appears for review. Programmers diagnose any misfire directly by inspecting `SKILL.md`.
 
-**The long-term trajectory is a standalone IDE.** Once the module-as-unit experience is distinct enough that it outgrows general-purpose editors — when synchronized multi-pane layouts, architectural navigation, and architecture-aware refactoring tools are the defining experience — the product splits off as its own application. Not today, not during MVP, but it is the destination. The thin-edge strategy keeps that destination honest: if the LSP-plus-plugin version is already the best way to work with honest-framework code, the category move is real. If it is not, the standalone IDE would not save it.
+**Our long-term trajectory leads to a standalone IDE** once synchronized multi-pane layouts, architectural navigation, and architecture-aware refactoring outgrow general-purpose editors. While a standalone IDE remains a post-MVP goal rather than an immediate deliverable, our thin-edge rollout validates the concept first: if the LSP-plus-plugin workflow already gives programmers the best way to work with `honest-framework` code, a standalone IDE makes sense; otherwise, a standalone shell would not rescue it.
 
-**What this commits the framework to.** The `.hd` format must remain the authoritative architectural model — parseable, round-trippable to and from code, stable enough that tooling can depend on it. The honest-check rules, the introspector, the generator, and the diagram renderer must all share one engine, because inconsistency between them would fracture the IDE experience. Claude skills become a first-class layer for intent-heavy multi-file operations, delivered through an official plugin marketplace. And every future architectural primitive introduced into honest-framework must be designed with its IDE presentation in mind: what it looks like on the diagram, how the LSP surfaces it, how a scaffolding command creates it, how a programmer navigates to and from it.
+**These IDE goals commit the framework to four constraints:** `.hd` must remain the authoritative architectural model—parseable, round-trippable to and from code, and stable enough for tooling to depend on; `honest-check`, the introspector, the generator, and the diagram renderer must share one engine so they never drift out of sync; Claude skills must operate as a first-class layer for intent-driven multi-file edits through an official plugin marketplace; and authors introducing any new architectural primitive into `honest-framework` must specify its IDE presentation up front—how it renders on the diagram, how the LSP surfaces it, how scaffolding creates it, and how a programmer navigates to and from it.
 
-**What is open and what is commercial.** The `.hd` format and the tooling that *reads* it are FOSS; the tooling that *authors it visually* is commercial. Concretely: the format specification (its grammar and semantics), the reference reader (parser → intermediate representation → validator), and the static renderer (intermediate representation → the 4-column diagram) are open, under the framework's standard licence tiers. The interactive design surface — where an architect draws the diagram and the tool emits `.hd`, enforcing the boundary invariant at composition time — is the commercial product, protected by its own trademark, patent on the composition-interaction model, and certification programme, not by the format. This split is deliberate: a file format is not meaningfully protectable, and an open format with an open reader is what lets every other tool and AI agent *consume* `.hd`, which is exactly what makes the commercial visual *producer* valuable. Reading and viewing `.hd` is open; authoring it visually is the commercial line.
+**We draw the open-versus-commercial line between reading and visual authoring:** the `.hd` format and every tool that *reads* it stay FOSS, whereas the tool that *authors it visually* is commercial. Concretely, the `.hd` grammar and semantics, the reference reader (parser → intermediate representation → validator), and the static renderer (intermediate representation → 4-column diagram) remain open under the framework's standard license tiers. The interactive design surface—where an architect draws the diagram and the tool emits `.hd` while enforcing boundary invariants at composition time—is our commercial product, protected by trademark, patent on the composition-interaction model, and a certification program. An open format and reader let external tools and AI agents consume `.hd`, increasing the value of the commercial visual producer.
 
-Every layer of the framework, every principle in *Honest Code*, and every feature of every module is ultimately a line item in the IDE's feature set. That is the correct way to think about what is being built.
+Ultimately, every framework layer, Honest Code principle, and module capability contributes directly to the IDE's feature set.
 
 ---
 
 ## Origin
 
-The Honest Framework did not begin as a framework. It began as a series of articles and papers describing a new approach to web application design: language-agnostic, but deeply opinionated about which language constructs are honest and which are not. Those articles became the book *Honest Code*, whose ethos is simple: **code should do what it says and say what it does.**
+The Honest Framework began as a series of articles and papers describing a language-agnostic approach to web application design grounded in explicit, predictable language constructs. Those articles became the book *Honest Code*, centered on a simple discipline: **code should do what it says and say what it does.**
 
-Writing the book forced a reckoning: the author had already built most of the framework. Across several independent repositories, each solving one piece of the puzzle in isolation, the same principles kept reappearing. A type system here. A persistence layer there. A component model. A client-side attribute library. A checker. A test harness. None of them knew about each other, but all of them were expressions of the same idea.
+When I wrote the book, I realized most of the framework already existed. Across several independent repositories—a type system, a persistence layer, a component model, a client-side attribute library, a contract gate, and a test harness—the same principles kept reappearing even though I had built each repo in isolation.
 
-The Honest Framework is the convergence of those repositories into a single coherent whole, unified around HTMX and a server-rendered, DOM-as-state model, and grounded in the Honest Code principles the book articulates.
+The Honest Framework unifies those repositories around HTMX, a server-rendered DOM-as-state model, and the Honest Code principles from the book.
 
 | Repository | What it was |
 |---|---|
@@ -183,23 +181,23 @@ The Honest Framework is the convergence of those repositories into a single cohe
 
 ## The Patterns and the Implementations
 
-The Honest Framework is a set of patterns, not a single codebase. Each pattern defines a concept: how to classify tokens, how to compose functions, how to bind a type system to HTTP, how to structure components without shared state. Each dynamic language gets its own complete, idiomatic implementation of every pattern. A Python programmer installs `honest-py` and gets everything. A Ruby programmer installs `honest-rails` and gets everything. There is no shared runtime, no cross-language package, and no hub dependency *in production code* — the code that ships to production is pure, idiomatic target-language code with no hidden framework runtime underneath it.
+The Honest Framework defines a set of language-agnostic patterns rather than a single monolithic codebase. Each module spec defines a core mechanism: classifying tokens, composing functions, binding types to HTTP, and structuring components without shared state. Every supported language gets its own complete, idiomatic library implementing every pattern. A Python programmer installs `honest-py` and gets the full stack; a Ruby programmer installs `honest-rails` and gets the full stack. Production code carries no shared cross-language runtime or hidden hub dependency—it ships as plain, idiomatic target-language code.
 
-The **tooling** tells the opposite story, and deliberately so. A single polymorphic engine — parser, validator, intermediate representation, diagram renderer, LSP, MCP surface, skill orchestration — is shared across every language target, and each language plugs in through a narrow adapter that handles AST introspection and idiomatic code emission for its language. The tooling is one codebase; the runtimes are N codebases. This split is the engineering consequence of the Neonto principle: identical architectural experience across every target language, identical production code idioms per target. See "The Third Pillar" below for how the polymorphic core / pluggable adapter split is structured.
+The **tooling** intentionally takes the opposite structure. One polymorphic engine—handling parsing, validation, intermediate representation, diagram rendering, LSP, MCP exposure, and skill orchestration—serves every language target through a narrow per-language adapter for AST introspection and idiomatic code emission. One tooling codebase supports N idiomatic runtimes. We adopt this split from the Neonto principle: every target language shares one architectural workflow while emitting idiomatic production code (see *The Third Pillar* above).
 
-The spec defines what each implementation must do. Each language does it in its own way.
+The spec defines what each language port must satisfy, and each port fulfills it idiomatically.
 
 ### The Patterns
 
 | Pattern | What the programmer gets |
 |---|---|
-| **Honest Code** | The prerequisite. honest framework is strongly opinionated: it requires adoption of the Honest Code principles before the rest of the framework has anything to work with. The two that matter most here: **Dict-Lookup Polymorphism** replaces if/elif/else dispatch chains with dict lookup tables (`HANDLERS = {"email": send_email, "sms": send_sms}`); adding a case means adding a row, not modifying control flow. **Typed Dicts Over Classes** replaces classes with plain dicts (`User = TypedDict("User", {"email": str, "name": str})`); data is just data, no behavior attached. These are not stylistic preferences. They are the structural precondition for everything else in the framework. A codebase that does not follow them cannot use honest-type, cannot be checked by honest-check, and cannot be tested by honest-test. The principles are the foundation. The framework is what the foundation makes possible. And here is what nobody told you: Honest Code is also automatically typed code. Not typed in the TypeScript sense. Typed in the structural sense: every value is a plain dict with declared keys, every dispatch table is a finite set of known values, every function accepts and returns declared shapes. The type information is already in the code. honest-type does not add a type system. It reads the one you already built. |
-| **honest-ui** | The presentation layer that started all of this. The server renders a value into an HTML element as text. The `h*-` attribute on that element is the presentation instruction: `<span hf="currency USD 2">1299.99</span>` tells the formatting module to render this text as currency, USD, 2 decimal places. The element renders as `$1,299.99`. The instruction is inline, on the element it describes, with no indirection. Seventy-three lines of JavaScript become one attribute. |
-| **honest-type** | Once you have adopted Dict-Lookup Polymorphism and Typed Dicts Over Classes, something magical happens: those lookup tables and typed dicts are structurally identical to a type system. A Set used for dispatch is a type declaration. A collection of them is a type system. You built one by following the principles. honest-type makes it explicit: collect your existing tables into a vocabulary, add a binding table that names each slot, call `classify()`. Tokens in. Named dict out. The vast majority of types in an Honest Code codebase are Sets: finite, fully enumerable, and deterministic by definition. The permutation space is closed at definition time and honest-test generates every combination automatically. Predicates (`s.isdigit()`, UUID format checks) handle the edge cases that cannot be fully enumerated; honest-test applies boundary testing there. The same tables power honest-check (pre-commit checker, zero annotations) and honest-test (exhaustive harness, zero test code). The principles created the type system. honest-type named it. |
-| **honest-check** | Type checking for free. honest-check runs as a pre-commit hook, exactly like a compiler: it builds an AST, reads your honest-type declaration tables, and verifies type matching across all possible input combinations without requiring a single type annotation in your code. No mypy. No Pyright. No type declarations cluttering your source. It also checks whether your code is honest according to Honest Code principles, returning errors for serious violations and warnings for lesser ones. Developers hate writing type declarations and hate seeing them in code. honest-check means they never have to. |
-| **honest-test** | Correctness testing at zero effort. The same way Swagger reads your API definition and generates documentation, clients, and test interfaces automatically, honest-test reads your vocabulary definitions and generates every test case. You declare what your function accepts. The framework writes the tests, runs them, and reports. Thousands of cases in milliseconds. Programmers can still add BDD for functional and behavioral testing, but correctness is already covered before they write a single test. |
-| **honest-persist** | Declare your schema as data. The framework computes migrations automatically by diffing your declared schema against the actual database state. No migration files to write, no linear revision chains to manage, no ORM session to reason about. Works with PostgreSQL, SQLite, and Turso with one API. Python `Literal` types become database enums automatically. Supports fluent, Django-style, Prisma-style, and pseudo-SQL query styles. Pseudo-SQL is for developers who think in SQL: write `select("id", "email", from_table="users", where="status = :s", params={"s": "active"})` and get a parameterized, schema-validated query without giving up SQL's clarity. Includes latency instrumentation, an optimistic write queue for high-latency backends, and bulk transfer between databases. |
-| **honest-observe** | Think of it as an accounting ledger for your application. Accountants never change a ledger entry; they add a correcting entry. honest-observe works the same way: every event is an immutable, append-only record. State is derived from events via SQL projections, so you can answer any question about any point in time. Not just "what is the error rate now" but "what was the error rate for this user at 3pm yesterday and what was the exact sequence of events that preceded it." You can replay history, reconstruct any past state, and audit everything. No global loggers, no metric registries, no hidden counters. Exports to OpenTelemetry for teams that need it. Every function is its own print statement. |
+| **Honest Code** | The structural prerequisite for the rest of the framework. Two core practices enable everything downstream: **Dict-Lookup Polymorphism** replaces `if`/`elif`/`else` dispatch chains with lookup tables (`HANDLERS = {"email": send_email, "sms": send_sms}`), so you add a case by adding a row rather than altering control flow; **Typed Dicts Over Classes** replaces stateful classes with plain dicts (`User = TypedDict("User", {"email": str, "name": str})`), keeping data free of attached behavior. A codebase must follow both practices before `honest-type`, `honest-check`, and `honest-test` can operate on it. Honest Code is also structurally typed by default: every datum is a plain dict with declared keys, every dispatch table covers a finite set of known keys, and every function accepts and returns declared shapes, giving `honest-type` a complete structural type system already present in the code. |
+| **honest-ui** | The declarative presentation layer. The server renders a raw value into an HTML element as text, and an `h*-` attribute supplies the presentation instruction inline: `<span hf="currency USD 2">1299.99</span>` tells the formatting module to render `$1,299.99` with no indirection, replacing dozens of lines of JavaScript with a single attribute. |
+| **honest-type** | Turns Dict-Lookup Polymorphism and Typed Dicts into an explicit type system. A `Set` used for dispatch acts as a type declaration, and grouping them forms a vocabulary. By collecting existing tables into a vocabulary, adding a binding table naming each slot, and calling `classify()`, programmers map raw tokens directly to a named dict. Because most types in an Honest Code codebase are finite, enumerable `Set`s, the permutation space closes at definition time and `honest-test` generates every combination automatically. Predicates (`s.isdigit()`, UUID format checks) handle open-ended edge cases via boundary testing. The same tables drive both `honest-check` (pre-commit contract checking with zero inline annotations) and `honest-test` (exhaustive test execution with zero hand-written correctness tests). |
+| **honest-check** | Pre-commit contract and structural checking without type annotations. Running like a compiler before code enters the repository, `honest-check` parses the AST, reads `honest-type` declaration tables, and verifies type compatibility across all possible input combinations—eliminating the need for mypy, Pyright, or inline type annotations. It also enforces Honest Code structural rules, reporting errors for severe violations and warnings for lesser ones. |
+| **honest-test** | Automated exhaustive correctness testing. Just as Swagger generates docs and clients from an API definition, `honest-test` reads vocabulary declarations, generates every input combination, executes thousands of cases in milliseconds, and reports results. Programmers can still add BDD scenarios for behavioral requirements, while exhaustive correctness over declared vocabularies is covered automatically. |
+| **honest-persist** | Declarative schema-first persistence. Programmers declare the schema as data, and the framework computes migrations automatically by diffing the declared schema against live database state—eliminating hand-written migration files, linear revision chains, and ORM sessions. One API supports PostgreSQL, SQLite, and Turso, converts Python `Literal` types into database enums automatically, and supports fluent, Django-style, Prisma-style, and pseudo-SQL queries (`select("id", "email", from_table="users", where="status = :s", params={"s": "active"})` for parameterized, schema-validated SQL). It also includes latency instrumentation, an optimistic write queue for high-latency backends, and bulk cross-database transfer. |
+| **honest-observe** | An append-only accounting ledger for application state. Like accountants who add correcting entries instead of mutating past ones, `honest-observe` records every event immutably and derives state via SQL projections. Teams can query any historical point in time—such as a specific user's error rate at 3pm yesterday and the exact preceding event sequence—replay history, reconstruct prior state, and export to OpenTelemetry without global loggers, metric registries, or hidden counters. |
 
 ### The Implementations
 
@@ -211,134 +209,134 @@ The spec defines what each implementation must do. Each language does it in its 
 | **DB** | honest-db | postgres.js † | postgres.js † | pg gem † | raw PDO † | Postgrex † |
 | **Avoid** | SQLAlchemy | Drizzle, Knex, Prisma | Class components, Redux | ActiveRecord, Sequel | Eloquent, Query Builder | LiveView, Ecto schemas |
 
-† honest-persist port candidate. The pattern is the same in each language: pure functions, SQL strings in, typed dicts or structs out, no model objects.
+† `honest-persist` port candidate. Every language follows the same style: pure functions accept SQL strings and return typed dicts or structs, with no model objects.
 
 **DB notes:**
-- **PHP:** raw PDO is a thin driver wrapper, honest enough, but no query safety conventions. A persistum port is worth it.
-- **Elixir:** Postgrex is raw SQL with typed results. `Ecto.Adapters.SQL.query` also works. Ecto schemas are the dishonest part; skip those, keep the connection pool.
-- **Pure JS / React:** postgres.js is tagged template literals over raw SQL. The most honest JS database library by far.
-- **Ruby:** the pg gem directly is raw SQL. Sequel is less bad than ActiveRecord but still hides state behind method chains.
+- **PHP:** Raw PDO acts as a thin, explicit driver wrapper, though it lacks query safety conventions; a persistum port fills that gap.
+- **Elixir:** Postgrex executes raw SQL with typed results, and `Ecto.Adapters.SQL.query` works as well; skip Ecto schemas while keeping the connection pool.
+- **Pure JS / React:** `postgres.js` uses tagged template literals over raw SQL, making it the cleanest JavaScript database driver for this architecture.
+- **Ruby:** Programmers using the `pg` gem directly get raw SQL; Sequel is cleaner than ActiveRecord but still hides state behind method chains.
 
-Each implementation covers all the patterns in idiomatic code for that language. A pattern without an implementation is a specification waiting for a port. An implementation without a pattern is a one-off library. Together they are a framework.
+Each language port realizes every pattern idiomatically. Unimplemented specs wait for ports, and standalone libraries without shared patterns remain isolated tools; together they form the Honest Framework.
 
 ---
 
 ## Comparison with Compiler-Enforced and Language-Level Purity
 
-The Honest Framework is not the first system to pursue pure-function guarantees. Three tiers of enforcement exist in practice, and the Honest Framework's position among them is deliberate.
+Pure-function guarantees appear across three enforcement tiers in practice, and we place the Honest Framework deliberately among them.
 
 ### Tier 1: Compiler-enforced purity (Haskell, Elm)
 
-Haskell's IO monad makes side effects visible at the type level. A function without `IO` in its return type is provably pure by construction; the compiler rejects any attempt to perform I/O, mutate state, or read global variables without the type signature declaring it. Elm applies the same principle to frontend code. Dependent-type systems (Idris, Agda, Coq) go further still, proving termination and totality.
+Haskell uses the `IO` monad to expose side effects at the type level. Any function without `IO` in its return type is provably pure by construction, because the compiler rejects I/O, state mutation, or global reads outside `IO`. Elm applies the same guarantee on the frontend, and dependently typed languages (Idris, Agda, Coq) go further by proving termination and totality.
 
-These languages achieve the equivalent of L1.18 = 0% by definition. The compiler enforces it. The tradeoff is adoption: Haskell, Elm, and the dependently-typed languages collectively account for fewer than 3% of developer usage. Research on human logical reasoning (the Wason Selection Task; Wason 1966, Evans 2016) predicts this: fewer than 10% of humans solve basic conditional-logic problems correctly on first attempt, and Tier 1 languages demand sustained formal reasoning with no escape hatches. They are the correct theoretical solution and the impractical one.
+These languages achieve the equivalent of `L1.18 = 0%` by definition through compiler enforcement. The tradeoff is adoption: Haskell, Elm, and dependently typed languages together account for fewer than 3% of programmer usage. Research on human logical reasoning (the Wason Selection Task; Wason 1966, Evans 2016) reflects this barrier: fewer than 10% of people solve basic conditional-logic problems correctly on a first attempt, and Tier 1 languages require sustained formal reasoning with no escape hatches.
 
 ### Tier 2: Language-level immutability, convention-enforced purity (Elixir, Clojure, F#, OCaml)
 
-Elixir and Erlang make data structures immutable at the language level. You cannot mutate a list or a map; every transformation produces a new value. But GenServer processes carry mutable state across calls, the BEAM actor model permits side effects (message passing, I/O, ETS table writes) without type-level marking, and nothing in the compiler prevents a GenServer-heavy codebase from exhibiting high mutable-state ratios. Purity in Elixir is a strong cultural norm, not a compiler guarantee.
+Elixir and Erlang keep data structures immutable at the language level so every transform returns a new copy. However, GenServer processes carry mutable state across calls, the BEAM actor model permits message passing, I/O, and ETS writes without type-level tracking, and the compiler does not stop a GenServer-heavy codebase from accumulating mutable state. Elixir teams maintain purity through cultural convention rather than compiler enforcement.
 
-Clojure provides persistent immutable data structures as defaults, but atoms, refs, and agents are explicit mutation points available to any function. F# and OCaml are functional-first but allow mutable references (`ref` cells in OCaml, `mutable` keyword in F#) without type-level distinction.
+Clojure defaults to persistent immutable data structures while exposing atoms, refs, and agents as explicit mutation points available anywhere. F# and OCaml are functional-first yet allow mutable references (`ref` cells in OCaml, the `mutable` keyword in F#) without type-level separation.
 
-All four languages make impurity *inconvenient* without making it *impossible*. A disciplined Elixir codebase can approach L1.18 = 0%; a GenServer-heavy one can exceed 40%. The language nudges; it does not enforce.
+All four languages discourage impurity without forbidding it. A disciplined Elixir codebase can approach `L1.18 = 0%`, whereas a GenServer-heavy one can exceed 40%; the language nudges rather than enforces.
 
 ### Tier 3: Framework-enforced purity (Honest Framework)
 
-The Honest Framework operates in Tier 0 languages — Python, TypeScript, Java, C#, Ruby, PHP — where the compiler offers zero purity enforcement and mutable state is the path of least resistance. It achieves purity guarantees through three mechanisms that together match Tier 1's mathematical strength for bounded input spaces:
+The Honest Framework targets mainstream languages—Python, TypeScript, Java, C#, Ruby, and PHP—where compilers provide zero purity enforcement and mutable state is the default. It establishes purity guarantees through three coordinated tools matching Tier 1's mathematical strength on bounded input spaces:
 
-**honest-check (pre-commit checker).** It runs before code enters the repository, at the point where compiling would happen, and in languages that have no compile step. Its *shape* rules — no hidden state, finite vocabularies, table-lookup instead of branching — are **complete**: they match the shape of the code and cannot be dodged. Its outside-world and run-to-run *watch-lists* are best-effort and may miss a call not on the list — but that gap is about purity, not about limited input, and honest-test covers it (see The Verification Model).
+**`honest-check` (pre-commit structural contract gate)** runs before code enters the repository—at the workflow stage where compilers normally run, even in interpreted languages. Its *shape* rules (no hidden state, finite vocabularies, table-lookup dispatch instead of branching) are **complete** because they match AST structure directly and cannot be bypassed. Its outside-world and run-to-run *watch-lists* are best-effort and may miss an unlisted call, so `honest-test` backstops purity empirically (see *The Verification Model*).
 
-**honest-test (runs every case).** For every function that works over finite vocabularies (Set-based recognizers), honest-test lists *every* valid combination of inputs and runs the function on all of them. It calls each function twice with the same inputs and compares the outputs (a purity check). It watches for reads of hidden state, writes, outside-world calls, and network access. It snapshots inputs before and after each step (to catch writes to the input). It runs every chain twice with the same manifest (a repeat-run check). This is not sampling. Every input, every output, every combination is checked.
+**`honest-test` (exhaustive live execution)** enumerates *every* valid input combination for every function operating over finite vocabularies (Set-based recognizers) and executes all of them. It invokes each function twice on identical inputs to verify purity, monitors for hidden state reads, writes, external calls, and network access, snapshots inputs before and after each step to catch argument mutation, and runs every chain twice with the same manifest to confirm repeatability. It executes every valid input, output, and combination in full rather than sampling.
 
-**honest-type (a finite, listable set of inputs).** The type system that makes running-every-case possible. Set-based recognizers fix a finite input space you can list in full at declaration time. `5 formats × 150 currencies × 4 styles = 3,000 tests`: all run, not sampled. The input space is closed when it is defined; there is no "unknown input" category for Set-based types. Open-ended recognizers (patterns like a UUID-format check) fall back to testing the edges rather than every case — this is where the framework's guarantee is weaker than Tier 1's.
+**`honest-type` (finite, enumerable input spaces)** uses Set-based recognizers to close an enumerable input space at declaration time. For example, `honest-test` executes all `5 formats × 150 currencies × 4 styles = 3,000 tests` in full rather than sampling, leaving no "unknown input" category for Set-based types. Open-ended recognizers (such as UUID format predicates) use boundary and edge testing instead, where the framework's guarantee is narrower than Tier 1's.
 
 ### What the Honest Framework proves vs. what Haskell proves
 
-The two guarantees are on different axes and neither subsumes the other:
+The two guarantees operate on different axes and neither subsumes the other:
 
 | What is proved | Haskell | Honest Framework |
 |---|---|---|
 | **Type correctness** | Yes — the compiler proves the function's type signature is consistent with its body. "This function accepts an Int and returns a String." | Not directly — honest-check verifies chain-level type flow via set intersection, but individual function signatures are not compiler-checked. |
-| **Purity** | Yes — the absence of IO in the return type is a proof of purity. | Yes, for bounded vocabularies — honest-test's double-invocation + instrumentation is an exhaustive empirical proof of purity. For unbounded inputs, it is a strong heuristic, not a proof. |
-| **Behavioural correctness** | No — Haskell's types prove structural properties, not that the function produces the right output for every input. QuickCheck samples; it does not exhaust. | Yes, for bounded vocabularies — every valid input is tested, every output is compared against specification. This is a stronger guarantee than Haskell offers on the behavioural axis. |
+| **Purity** | Yes — omitting IO from the return type proves purity. | Yes, for bounded vocabularies — honest-test's double-invocation + instrumentation provides an exhaustive empirical proof of purity. For unbounded inputs, it is a strong heuristic rather than a proof. |
+| **Behavioural correctness** | No — Haskell's types prove structural properties rather than checking the right output for every input; QuickCheck samples instead of exhausting. | Yes, for bounded vocabularies — `honest-test` executes every valid input and checks every output against spec, offering a stronger behavioral guarantee than Haskell. |
 
-The practical consequence: Haskell proves your code is *well-typed*. The Honest Framework proves your code *produces the correct output for every input in the bounded vocabulary*. For enterprise auditing — where the question is "does this code do what it claims?" rather than "are the types consistent?" — the behavioural guarantee is the one that matters.
+In practice, Haskell proves that code is *well-typed*, whereas the Honest Framework proves that code *produces the specified output for every input in its bounded vocabulary*. For enterprise auditors—who care whether code does what it claims—that behavioral guarantee is decisive.
 
 ### Why not just use Haskell?
 
-Because Haskell solves the problem for 3% of the developer population and 0% of the enterprise installed base. The Honest Framework solves it for the languages enterprises already use — Python, TypeScript, Java, C#, Ruby, PHP — at a cognitive cost that does not require sustained System 2 formal reasoning. The programmer writes familiar code in a familiar language with familiar libraries. The framework enforces purity behind the scenes through tooling, not through the type system. The programmer does not need to understand monads, functors, applicatives, or higher-kinded types. They need to write pure functions with dispatch tables — a pattern that most working programmers already recognize, even if they do not use it by default.
+Haskell serves roughly 3% of the programmer population and almost none of the enterprise installed base. The Honest Framework works in languages enterprises already deploy—Python, TypeScript, Java, C#, Ruby, and PHP—without requiring sustained formal-logic training. Programmers write familiar code in familiar languages with familiar libraries while tooling enforces purity behind the scenes. Instead of mastering monads, functors, applicatives, or higher-kinded types, they write pure functions and dispatch tables—patterns most working programmers already recognize.
 
-The Honest Framework is not "Haskell for Python." It is the observation that Haskell's compiler-level enforcement is one mechanism for achieving a mathematical property (purity), and that exhaustive enumeration of bounded input spaces is another mechanism that achieves the same property — with a different tradeoff: narrower scope (bounded vocabularies only) but incomparably broader adoption surface (every mainstream language).
+Rather than porting Haskell into Python, the Honest Framework uses exhaustive execution over bounded input spaces as an alternative mechanism for achieving purity. That tradeoff narrows exhaustive guarantees to bounded vocabularies while extending adoption across every mainstream language.
 
 ---
 
 ## The Verification Model
 
-Correctness is guaranteed in two stages, and the order is fixed.
+The toolchain enforces correctness in two sequential stages in a fixed order.
 
-**Stage one — honest-check (the structural gate).** Before any code lands, honest-check asks it one question: *can the complete set of tests be generated from what this code declares?* If not, the code is turned away at commit time. This is the gate. It runs at the same point in the workflow where compiling would, but it asks a question a compiler does not — not "do the types line up?" but "can the behaviour of this code be worked out from what it declares?"
+**Stage one — `honest-check` (the structural contract gate):** Before code lands, `honest-check` verifies whether `honest-test` can derive the complete set of tests from the code's declarations, rejecting code at commit time if not. It runs at the same workflow point as a compiler, verifying that declarations make the code's runtime behavior fully enumerable rather than checking only type signatures.
 
-**Stage two — honest-test (generate and run the tests).** For code that passes the gate, honest-test builds the tests from the declarations and runs them. *Defining is testing* — the developer writes no test code. Because stage one made sure the behaviour can be worked out, stage two can work it out.
+**Stage two — `honest-test` (exhaustive test generation and execution):** Once code clears the gate, `honest-test` builds tests from the declarations and executes them. Under *defining is testing*, programmers write no boilerplate correctness tests, because `honest-check` already guaranteed that `honest-test` can enumerate and execute every path completely.
 
-The two stages run one way only: code must pass the structural gate before its behaviour can be checked. So the gate is built before the modules it has to govern — honest-check first, in a minimal form so it can check its own source, on top of the one thing it needs (the shared parser, checked by hand first) — and every module after it, honest-check included, lands only by passing it. **This is Verification First: no code that fails the framework's own gate enters the repository.** The exact build order is in *Bootstrapping a New Language Implementation* below.
+Code must clear the structural gate before `honest-test` verifies behavior. Consequently, teams build the gate before the modules it governs—starting with minimal `honest-check` atop the hand-verified shared parser so it can check its own source—and every subsequent module enters the repository only by passing it. **Under Verification First, no code failing the framework's own gate enters the repository.** See *Bootstrapping a New Language Implementation* below for the exact build order.
 
 ### What the gate actually guarantees
 
-What makes code checkable is **limited input**. Code becomes uncheckable when its inputs are too many or too open-ended to list — there are simply too many combinations to ever test. The framework rules this out by the shape of the code: every value a function receives is a manifest sorted into declared kinds; a finite set of allowed values can be listed in full; an open-ended check is tested at its edges; and a catch-everything recognizer — the one thing that would re-open an endless range of inputs — is refused when the vocabulary is built. Limited input means the behaviour can be listed in full, which means it can be tested in full.
+Code stays checkable when it accepts **limited input** and becomes uncheckable when its inputs are too numerous or open-ended to enumerate. The framework enforces bounded inputs structurally: every function receives a manifest sorted into declared kinds, `honest-test` enumerates every finite set of allowed values in full and probes every open-ended predicate at its boundaries, and `honest-type` rejects any catch-all recognizer when building a vocabulary. With limited inputs, `honest-test` enumerates and executes behavior in full.
 
-This guarantee is **complete, and it defaults to rejecting**, because it is enforced on the shape of the code: nothing unrecognized can slip an unlimited input past it, the same way there is no way to write a class that "no classes" fails to see. A class is always a class; an unlimited set of allowed values cannot be declared in the first place.
+Because `honest-check` enforces this guarantee on AST structure, it is **complete and defaults to rejecting**: unrecognized constructs cannot slip an unlimited input past the gate, just as no class block can evade a rule banning classes.
 
 ### Two kinds of rule
 
-honest-check's rules split by what they can promise:
+`honest-check` divides its rules by the strength of guarantee they provide:
 
-- **Shape rules** — no classes, no hidden state, table-lookup instead of an if/elif that branches on a value, faults carried as data rather than thrown, finite vocabularies, every function reachable from a declared role — match shapes that hold in any language. They are **complete and default to rejecting**, and they carry the limited-input guarantee above.
-- **Watch-list rules** — touching the outside world, and anything that can differ from one run to the next, spotted by the name of the call against a maintained list — answer a *different* question: not "is the input limited?" but "does the same input always give the same output?" They are lists of known-bad names, so they are best-effort: a name not on the list slips through (a new library, a call made indirectly). They are **not what the checkability guarantee rests on** — a missed outside-world call makes a function differ run-to-run for an input that is still limited — and the gap is covered another way: honest-test runs every step twice and compares, rather than the checker having to catch every case.
+- **Shape rules**—no classes, no hidden state, table-lookup dispatch instead of value-branching `if`/`elif`, faults returned as data rather than thrown, finite vocabularies, and every function reachable from a declared role—match AST shapes across every supported language. They are **complete and default to rejecting**, providing the limited-input guarantee above.
+- **Watch-list rules**—spotting external I/O and non-deterministic calls by matching call names against a maintained list—address run-to-run repeatability rather than input boundedness. Because name lists can miss unlisted libraries or indirect calls, watch-list rules are best-effort and `honest-test` backstops them empirically by invoking every step twice on identical inputs and comparing outputs.
 
-So honest-check is **complete on the thing that decides checkability** (limited input) and best-effort on the separate question of purity. "Any code that passes honest-check is honest" is exactly true for the first and true-but-backstopped for the second.
+Thus `honest-check` is **complete on checkability** (limited input) and best-effort (with live-execution backstopping) on purity.
 
 ### Running a line is not the same as testing it
 
-Running every case proves each line ran. It does not prove that a test would fail if the line were wrong. A test can run a line and catch nothing: if the test's expected answer comes from the same code it is checking, the test passes no matter what that code does. Full coverage cannot see this, because the line did run — the gate is green and the line is untested.
+Executing every case proves that each line ran, yet does not prove that a test would fail if the line were wrong. If a test computes its expected output using the same code it tests, the test passes regardless of bugs while reporting 100% coverage.
 
-Two requirements close the gap.
+`honest-test` closes this gap with two strict controls:
 
-**A test's expected answer must come from somewhere other than the code being tested.** It comes from a value written down by hand, from a different module, or from the shared portable contract — the same `suite.json` that checks every language version — never from the output of the function under test. A test that takes its expected answer from the function it is checking will pass whatever that function does, so it proves nothing.
+**Independent test oracles:** Every test must obtain its expected output from outside the code under test—written down explicitly, computed by a separate module, or loaded from the shared portable contract (`suite.json`)—never from the function under test.
 
-**Every change to the code must make at least one test fail.** The source is changed in small, mechanical ways from a fixed list — a comparison loosened from `<` to `<=`, a number shifted by one, a condition flipped, a line deleted — and each changed version is run against the whole suite. If some change makes no test fail, then no test would catch that same mistake in the real code. Coverage cannot reveal this, because the unchanged line still ran. The list of changes is finite and applied in full, the same way the input vocabularies are. This is measured only against a suite that already passes on the unchanged source: a suite failing for any other reason would register every change as caught and prove nothing. A change that cannot alter the result is set aside — but only when that is *demonstrated* (the change leaves the suite's observed output identical), never merely asserted, since an unjustified set-aside re-creates one level up the very self-checking gap this requirement closes. Such changes come in a few recurring kinds — a guard on a value the parser always supplies, a trailing return that falls through to the same value, a constant shifted in a way that preserves order — each listed by name with its reason, not left to pass silently.
+**Mutation adequacy:** `honest-test` modifies source in small, mechanical ways drawn from a finite inventory—loosening `<` to `<=`, shifting a constant by one, flipping a condition, deleting a line—and runs each mutant against the full suite. Any surviving mutant exposes code that could break without failing a test. `honest-test` runs mutations only against a suite already passing on unchanged source (otherwise unrelated failures would falsely mark mutants as caught). Reviewers may set aside a mutant only after demonstrating observational equivalence and logging its name and reason—such as a redundant guard on a parser-guaranteed field, a trailing return matching the fallthrough value, or an order-preserving constant shift—never silently.
 
-The first requirement means a test cannot check itself against itself. The second means that if a line could be wrong without any test failing, the gate stops. The second also *enforces* the first: a test that takes its expected answer from the code under test cannot fail when that code is changed, so it surfaces as a change nothing caught — self-checking is not a separate thing to police by inspection, it shows up structurally as an uncaught change. Coverage shows the line ran; these two show that a mistake in the line would be caught.
+Together, independent oracles and mutation adequacy enforce each other: a self-checking test cannot fail when the code under test mutates, so it surfaces automatically as an uncaught mutant rather than relying on manual review. Coverage proves every line ran; these two controls prove that mistakes in those lines fail tests.
 
 ### One parser, and when in doubt it rejects
 
-Source is read with tree-sitter — the framework's only parser, chosen because the framework is one standard meant to run across many languages, and a single parser family lets the same rule shapes run on Python, Rust, C, and the rest. tree-sitter keeps going when it meets something it cannot read, marking those spots rather than dropping them; honest-check stops at the first such spot (HC-SYN). The gate never passes code it could not fully read.
+`honest-parse` reads all source with tree-sitter, the framework's sole parser family, letting the same structural rules run identically across Python, Rust, C, and other target languages. Because tree-sitter recovers from syntax errors by marking error nodes rather than aborting, `honest-check` halts at the first error node (`HC-SYN`) and never passes code it could not read completely.
 
 ### The input boundary is closed
 
-Conventional web frameworks treat a request as an open channel — a browser running arbitrary JavaScript could send anything — so the server validates defensively against an unknown input space. The honest framework does not. The page is HTML the server rendered; HTMX sends only what the template's own attributes declare (`hx-post`, `hx-vals`, `hx-include`, and the form fields). The developer authored every one of those, so the complete set of tokens that can reach intake is fixed by the templates and readable statically at build time. And JavaScript is not an escape hatch: if a developer shapes a request with JavaScript rather than HTML attributes alone, that JavaScript is itself source they authored — read by the same parser as the templates and the server code, so the request it builds is equally knowable. No input surface escapes inspection; the single parser over every language the application touches — Python, the HTML/HTMX templates, and JavaScript — is exactly why no channel into the application is opaque.
+Conventional web frameworks treat HTTP requests as open channels from arbitrary client JavaScript and validate defensively against an unknown input space. In the Honest Framework, the server renders the HTML page and HTMX sends only what the template's own attributes declare (`hx-post`, `hx-vals`, `hx-include`, and form fields). Because the programmer authored every template, `honest-parse` reads the complete set of intake tokens statically at build time. Client JavaScript offers no escape hatch either: `honest-parse` parses any programmer-authored JavaScript shaping a request alongside the templates and server code, keeping every input channel inspectable.
 
-The input space is therefore closed, just as a Set-based vocabulary is closed at definition time — there is no "unknown input" category. The contract for what enters a chain is **derived, never separately declared**: it is the manifest `classify()` produces at intake (Layer 2, below) from the tokens the templates — and any developer-authored client code — targeting that chain's route send. Requests from outside the application's own UI — third-party webhooks, partner systems — are equally closed: they enter through a declared translator (honest-observe §8c) that converts a known external shape into the canonical manifest. Either way, what reaches a chain's first link is statically knowable, so a tool can check the first link against it without running the application.
+The input space therefore closes at definition time just like a Set-based vocabulary, leaving no "unknown input" category. `honest-check` **derives the chain intake contract directly** from the manifest `classify()` builds at intake (Layer 2 below) out of tokens sent by templates and client code targeting that route. External requests—third-party webhooks or partner systems—stay closed as well because a declared translator (`honest-observe` §8c) maps each known external shape into the canonical manifest. In both cases, `honest-check` knows every token reaching a chain's first link before running the application.
 
-**User state is in the templates, and that is not a runtime question — READ THIS BEFORE YOU CONCLUDE ANYTHING IS "ONLY KNOWN AT RUNTIME."** The same logic covers what the page *holds*, not only what it *sends*. Which parts of the page are user state — and how to read each one — is declared in the templates: the DATAOS manifest and the elements its selectors point at. Code generation from those templates is deterministic — the same templates always produce the same code — so nothing about user state is discovered while the app runs. It is fixed by the templates and fully knowable before a line executes. Therefore any rule about user state — for example, forbidding a second copy of it kept anywhere but the page — is checkable statically, by reading the templates, at the gate. The reflex "a tool can't know which data is user state, that's a runtime thing" is wrong every time: **it is in the templates, and generation is deterministic.** This trips up readers (and tools) repeatedly; it should never trip you up again.
+**Templates declare user state before runtime:** The same architecture governs what a page *holds*, not only what it *sends*. Templates explicitly declare which parts of the page constitute user state and how to read each slot via the DATAOS manifest and its selectors. Because the template generator is deterministic—identical templates always emit identical code—nothing about user state is discovered at runtime. `honest-check` verifies user-state rules, such as forbidding a second copy outside the DOM, directly against the templates at the gate without running the application.
 
 ### Every reference resolves, or the gate stops
 
-A boundary is not only what enters the application; it is also everything a rendered surface *points at*. An artifact the server emits — an HTML fragment, a stylesheet, a behavioural attribute — routinely names identifiers defined in another file: an `hx-get` that must reach a mounted route, an attribute value (`hf-format="currency"`) that must be a member of the closed vocabulary a client runtime recognizes, a class a stylesheet must define, a template include that must exist. Asserting the artifact *contains* the right string proves it was written; it proves nothing about whether the string it *points at* resolves. Two checks can both pass — one describing a control, one describing its target — while the control names a target nothing defines: a dead reference that renders, reports green, and does nothing.
+A boundary covers everything a rendered surface *points at* as well as everything entering the server. Server-emitted HTML fragments, stylesheets, and behavioral attributes routinely reference identifiers defined elsewhere: an `hx-get` targeting a mounted route, an attribute value (`hf-format="currency"`) belonging to a closed client vocabulary, a CSS class defined in a stylesheet, or an included template. Checking only that an artifact contains a string proves it was emitted without proving its target exists; two isolated tests can both pass while a control points to a nonexistent target.
 
-The single parser that makes the input boundary closed makes these references closed as well. The template, the stylesheet, the client code, and the server routes are all source the framework reads, so every identifier one artifact emits can be resolved to a definition in another without running anything. A reference that resolves to no definition is a **structural** fault — the same kind of fact as an undeclared name — so it belongs at the gate, not in a running browser. An end-to-end run is the expensive way to find it: a browser meets a dead reference only incidentally, as the first thing that happens to depend on it, and pays start-up, latency, and flakiness to report what a file read decides for certain.
+Because `honest-parse` reads templates, stylesheets, client scripts, and server routes together, `honest-check` resolves every cross-artifact identifier against its definition without launching a browser. `honest-check` blocks any unresolved reference immediately at the gate rather than waiting for slow, flaky end-to-end browser runs to stumble onto it.
 
-**The architecture declaration is a reference like any other.** Each module states its surface in its `.hd` — `fn name : (params) -> result` for every function it offers — and that declaration names identifiers defined in the source, exactly as a template names a route. So it resolves in both directions or it is false: a declared name the source does not define is an unbuilt promise, and an offered function no declaration names is surface nobody chose, the same defect as an unmodelled route. `HC-REF005` is this rule applied between the two artifacts, and it is built when the declaration layer is (see *The build order* below, step 4). Leaving it out leaves the declaration decorative, and a decorative declaration is worse than none: every other rule that reads it — role reachability, orchestrator discipline, the output-boundary and awaiting rules — silently narrows to whatever subset the `.hd` still happens to name.
+**`honest-check` verifies architecture declarations the same way:** Each module lists its surface in `.hd` (`fn name : (params) -> result`), naming functions defined in host source. `HC-REF005` enforces bidirectional resolution—failing on any declared name missing from source (an unbuilt promise) or any public source function missing from `.hd` (undeclared surface). Teams enable `HC-REF005` as soon as the declaration layer exists (step 4 of *The build order* below) so `.hd` files never drift into decorative docs that silently narrow downstream checks such as role reachability, orchestrator discipline, output boundaries, and `awaited` propagation.
 
-The deeper remedy removes the disagreement at its source. When a feature is correct only if several hand-authored artifacts agree — the markup, the config, the stylesheet — the artifacts should be **generated from one declaration**, so there is nothing left for them to disagree about. That is the same move the framework makes everywhere: one owned declaration, everything else derived from it. The reference-resolves check is the guard that holds until a surface reaches that single-source form.
+Whenever multiple hand-authored artifacts (markup, config, stylesheets) must stay aligned, teams should **generate them from a single owned declaration** so they cannot diverge. Cross-reference checks guard the boundary until every surface reaches single-source generation.
 
 ---
 
 ## Bootstrapping a New Language Implementation
 
-A new language version (after the Python reference) is not built module-first and tested after. It is built **gate-first**, in dependency order, with the checker standing up before the modules it has to certify. This is the required path; it makes the two-stage check above concrete.
+After the Python reference implementation, each new language port is built **gate-first** in dependency order, standing up the structural contract gate before the modules it certifies. This concrete order implements the two-stage verification model above.
 
 ### The build order
 
-The modules depend on each other in one direction, with no cycles. Build them in an order that respects those dependencies. The full set, with each module's upstream dependencies:
+Modules depend on each other strictly in one direction with no cycles. Build them in dependency order according to the graph below:
 
 ```
 # Leaf — depends on nothing. The one true first module, hand-checked.
@@ -409,52 +407,52 @@ boot       → DOM, format, components                the client bootloader and 
                                                     boot does not depend on honest-type.
 ```
 
-Six rules fix this order. The first governs every module; the rest order the modules against each other.
+Six rules determine this build order—one inside every module, and five ordering modules relative to each other:
 
-- **Inside a module, the declaration precedes the code.** The order above says which module comes next. Within each one the order is **spec, then the `.hd` declaration, then a failing test, then code**, because a module's `.hd` is what the conformance rules read it against. So the declaration is never written after the fact and never caught up on in a later pass: adding a module means writing its `.hd`, altering a module means altering its `.hd`, and a change that leaves the `.hd` alone is a change that has not been made. `parse` is the single exception, and only once: the declaration language does not exist while `parse` is being built, so `parse` is declared at step 2 below, as soon as `design` can read a declaration. Every module after that is declared before it is built.
-- **`design` second, right after `parse` and before `type`.** The `.hd` layer needs only the parser (its own tree-sitter `.hd` grammar, alongside the jinja/css grammars), so it can come as soon as `parse` exists; `parse` is the one true leaf, the single artifact that must precede everything, `design` included. It comes *before* `type` — and before the whole code-quality tier — because `.hd` is the layer in which every subsequent module, `type` included, *declares* its architecture, and everything downstream is checked against those declarations. Its one hard consumer is honest-check's **conformance tier** (the rules that verify an implementation matches its declared architecture — role reachability, orchestrator discipline), which reads `design`'s IR. honest-check's **universal tier** needs only `parse` and fires without any `.hd`, so it is independent of `design`; only the conformance pass depends on `design`'s IR and lands once `design` exists. The `.hd` format and the framework's own `.hd` declarations are hand-authored and hand-checked first, before the reader automates the check — the same posture as `parse` being "the shared parser, checked by hand first." `design` is authoring/dev tooling shipped in the repo, never a runtime dependency of an adopter's app. Its full architecture is in `../02-code-quality/honest-design-architecture.md`.
-- **Leaves first, then `errors`.** `parse` and `type` depend on nothing. `errors` depends only on `type` (it returns faults as data in the shared `Result` shape). It normalizes failures into one report, decides behavior as a function of the environment, and throttles repeats. `observe` uses its normalizers and `alerts` uses its behavior table and rate-limiter, so it must precede both.
-- **`gherkin` before `test`.** honest-gherkin is the BDD execution *engine* (parse a feature, match its steps against a registry, fold the scenario, report). honest-test *runs on* it — it generates the step scaffolding and ships the standard step library, and the engine runs them (honest-test §8.1, honest-gherkin §1.3). So the engine must exist before test, not the other way round; the engine itself depends only on `type` (for the `Result`/fault-as-data shape).
-- **`observe` before `persist`.** Every persistence boundary (execute, apply, transactions) emits to the event log: persist instruments *through* observe. (observe's own emit stores via persist, but it receives that writer at the boundary rather than importing persist, so the dependency runs one way: persist → observe.)
-- **Application tier last, and `boot` last of all.** `page`, `DOM`, `format`, `components`, and `alerts` build on the code-quality tier; `components` and `alerts` mount into `page`. `format` sits between `DOM` and `components`: it binds through the DOM's shared observer and `components` render values through its formatters. `boot` — the client bootloader and composition root — comes after them all: it scans the declared `h*-` attributes and loads, inits, and rescans the modules, so it depends on the modules it loads (`DOM`, `format`, `components`). It parses and dispatches the declared attribute tokens against the vocabulary — what the "Attribute parsing and dispatch" section below calls the client's "classify" — matching tokens against the closed vocabularies `honest-type` *declares* (used as data), which is not `honest-type`'s recognition of untrusted input (that runs at the server request boundary). So `boot` does not depend on `honest-type`. Its architecture is in `../03-application-production/honest-boot-architecture.md`.
+- **Inside each module, programmers author `.hd` before code:** Within every module, teams work in order: **spec, then `.hd`, then a failing test, then code**. Because `honest-check` verifies code against `.hd`, programmers update `.hd` alongside every code change rather than backfilling later. `parse` is the sole one-time exception because the `.hd` reader does not exist until step 2 (`design`), when we declare `parse` immediately.
+- **`design` comes second, right after `parse` and before `type`:** Because `.hd` parsing depends only on `parse` (its tree-sitter `.hd` grammar alongside template and CSS grammars), teams build `design` right after `parse`. Placing it before `type` lets every subsequent module declare its architecture in `.hd` from the start. `honest-check`'s **universal tier** needs only `parse` and runs without `.hd`, while its **conformance tier** (role reachability, orchestrator discipline, `HC-REF005`) reads `design`'s IR. `design` ships as repo authoring tooling and never enters adopter runtimes (see `../02-code-quality/honest-design-architecture.md`).
+- **Leaves come first, then `errors`:** `parse` and `type` have no dependencies. `errors` depends only on `type` (returning faults as data in the shared `Result` shape), normalizing failures into one report, mapping behavior by environment, and throttling repeats. Because `observe` consumes its normalizers and `alerts` consumes its policy table and rate-limiter, `errors` must precede both.
+- **`gherkin` precedes `test`:** `honest-gherkin` provides the BDD execution engine (feature parsing, step-registry matching, scenario folding, reporting) and depends only on `type`. `honest-test` builds on it by generating step scaffolding and supplying the standard step library (`honest-test` §8.1, `honest-gherkin` §1.3).
+- **`observe` precedes `persist`:** Every persistence boundary (`execute`, `apply`, transactions) emits events through `observe`. Although `observe` persists its own events via a writer passed at the boundary, it never imports `persist`, keeping the dependency strictly one-way (`persist → observe`).
+- **The application tier comes last, with `boot` final:** `page`, `DOM`, `format`, `components`, and `alerts` sit atop the code-quality tier, with `components` and `alerts` mounting into `page` and `format` bridging `DOM`'s shared observer and `components`' value rendering. `boot`—the client bootloader and composition root—comes last because it scans declared `h*-` attributes and loads, initializes, and rescans `DOM`, `format`, and `components`. Its client-side token dispatch matches already-declared attribute tokens against `honest-type` vocabularies used as data rather than invoking server-boundary input recognition, so `boot` does not depend on `honest-type` (see `../03-application-production/honest-boot-architecture.md`).
 
-**`parse` is the real starting point, not `check`.** The gate depends on the parser, so the parser is built and checked by hand first. A language whose grammar tree-sitter does not yet cover must add that grammar to the parser before anything else; the rest of the framework only ever reaches the parser through this one module, never tree-sitter directly. And `parse` covers more than the programming languages: the checker resolves references *across* the rendered surface — a template's `hx-get` to a mounted route, and in time a `class` to a stylesheet rule or a `{% include %}` to a template — so the template grammar, and later the style grammar, are part of what `parse` must supply before the checker can close those references ("Every reference resolves, or the gate stops," above). A reference kind cannot be checked before its grammar is in `parse`.
+**`parse` is the true starting point:** Because `honest-check` depends on the parser, teams build and hand-verify `parse` first. Any target language lacking a tree-sitter grammar must add that grammar to `parse` first; no other module calls tree-sitter directly. `parse` also includes template and stylesheet grammars, because `honest-check` cannot resolve cross-artifact references (`hx-get` to routes, CSS classes to stylesheets, `{% include %}` to templates) until `parse` supplies those grammars.
 
 ### Build the un-checkable parts first, then turn the gate on
 
-Four modules cannot be checked by the very thing they implement until that thing exists. They are written, then checked once by hand or a small harness, to get started:
+Four foundational modules cannot be verified by the machinery they implement until that machinery exists. Teams bootstrap them in order, verify them manually or with a minimal harness, and then turn on the full gate:
 
-1. **Start `parse`.** Check it by hand against the parser rules: a node's text is exactly the slice of source it covers; the walk visits every node, parents before children; line and column count from 1; it reports an error exactly when the tree has one; the same input gives the same result; only known languages are accepted; text decodes correctly.
-2. **Start `design`.** Write the `.hd` grammar and the reader, declare the framework's own modules in `.hd`, and check both by hand: every declaration parses, every declaration validates, and every name a declaration carries is a name the source defines. From here on a module's surface is stated on the record.
-3. **Start `check`.** Write the shape rules, then run honest-check on its own source until it is clean. From here on the gate exists.
-4. **Close the declaration against the code, before any module lands under the gate.** honest-check's `HC-REF005` reads each module's `.hd` against the functions its source offers and fails on any name present in one and absent from the other, in either direction, and on any disagreement in parameter count. It needs `parse` (to read the source), `design` (to read the declaration), and `check` (to host the rule), so step 4 is the earliest point it can exist. Its first run crosses the three modules that already exist by then, `parse` and `design` and `check` itself, which is also the first automated check of the declarations step 2 wrote by hand. It must also exist here rather than later, because every module from this point on declares its surface in `.hd`, and an unchecked declaration drifts from its first commit. The Python reference implementation deferred this rule and the declarations drifted exactly as predicted. Measured on 2026-10-02 across its sixteen modules, reading the declarations through honest-design rather than by pattern: 219 functions declared, 1,086 defined in the source, and of the names the packages themselves export, 132 functions and 46 types that no declaration mentions. In one module the undeclared set included the function the module is named for. A new language implementation does not repeat that; it turns this rule on at step 4 and never accumulates the backlog. It never accumulates one because there is nowhere for a backlog to come from: every change either adds a module, which means writing its `.hd`, or alters a module, which means altering its `.hd`. The declaration is edited with the code that it describes. So the order of work inside a change is **spec, then declaration, then a failing test, then code**, and a change that leaves the declaration alone is a change that has not been made.
-5. **Start `test`.** Write the generators, then have them check their own rules (a generator that fails to cover a declared finite set is wrong). From here on test generation exists.
-6. **Gate everything else.** Every other module — and re-checking the first four — lands only by passing all six gates: honest-check (shape), the declaration crossed against the code (`HC-REF005` and the rest of the declaration tier), its own conformance suite (behaviour), full line-and-branch coverage, one or more Gherkin scenarios per function (`HC-P009`), and mutation adequacy (every change to its source caught or set aside). No code that fails the framework's own gate enters the repository.
+1. **Start `parse`:** Hand-verify `parse` against its core invariants: every node's text equals its source slice, traversal visits parents before children, lines and columns are 1-indexed, syntax errors report accurately, identical inputs produce identical outputs, only known languages are accepted, and text decodes cleanly.
+2. **Start `design`:** Build the `.hd` grammar and reader, author `.hd` files for the framework's own modules, and hand-verify that `design` parses and validates every `.hd` file and matches every name defined in source.
+3. **Start `check`:** Implement the shape rules and run `honest-check` over its own source until it passes cleanly, establishing the structural gate.
+4. **Enable declaration-to-code checking before gating any other module:** Rule `HC-REF005` compares each module's `.hd` against its source functions and fails on any missing name in either direction or any parameter-count mismatch. Because it needs `parse`, `design`, and `check`, teams turn it on immediately at step 4 to verify `parse`, `design`, and `check` itself and prevent drift from the first commit. When the Python reference team deferred `HC-REF005`, `.hd` files drifted measurably: on 2026-10-02 across 16 modules (read via `honest-design`), `.hd` files listed 219 functions while Python source defined 1,086, leaving 132 exported functions and 46 exported types missing from `.hd`—including, in one module, the module's namesake function. When teams enable `HC-REF005` at step 4, every new language port enforces **spec → `.hd` → failing test → code** from day one.
+5. **Start `test`:** Build the test generators and verify them against their own completeness rules (confirming that every declared finite set is fully enumerated).
+6. **Gate everything else:** Every remaining module—and re-verification of the first four—lands only by clearing all six gates: `honest-check` shape rules, `.hd` conformance (`HC-REF005` and the declaration tier), behavioral conformance suites, 100% line and branch coverage, at least one Gherkin scenario per function (`HC-P009`), and mutation adequacy (every mutant caught or validly set aside).
 
 ### Two proofs per module
 
-Each module carries two proofs, and a new version must produce both:
+Every module carries two complementary proofs, and every language port must supply both:
 
-- **The portable contract — `suite.json`.** A language-neutral list of input/output cases (the module's rules, written as plain data). It is the shared record every version is measured against: the *same* file proves any version correct, with no particular language involved. It stays as plain data for that reason; it cannot express things like predicates, functions, or stand-in dependencies, and it is not rewritten into a language or config format.
-- **The version's own generated proof.** A harness in the host language that feeds the module's own declarations through the generators and checks the module's rules across everything they generate — covering what the data file cannot reach (predicates, functions that throw, multi-part types, stand-in edges of the outside world, malformed input). This is specific to each language; it is where "defining is testing" actually happens for that language.
+- **The portable contract (`suite.json`):** This language-neutral file stores the module's input/output cases as plain data so the *same* file verifies every language port. Because it stays language-neutral data, it omits language-specific constructs such as live predicates, callbacks, or stand-in dependencies.
+- **The host-language generated proof:** A target-language harness feeds the module's `.hd` and vocabulary tables through `honest-test`'s generators and verifies behavior across everything `suite.json` cannot express—predicates, throwing functions, composite types, boundary stubs, and malformed input.
 
-The portable contract says *what every version must satisfy*; the generated proof is *how this version proves itself in full*. Neither replaces the other.
+The portable contract specifies what every port must satisfy, and the generated proof verifies the port's full codebase; neither replaces the other.
 
 ### What carries across languages
 
-A new version is not a rebuild of the whole framework from scratch. Most of the checking machinery already works for any language, and seeing that up front changes how big the job is:
+Teams porting the framework to a new language reuse most of the verification machinery instead of rebuilding from scratch:
 
-- **The shape rules are shared patterns, not code to rewrite.** honest-check's shape rules match patterns in the parsed source — a class, an if/elif that branches on a value, a catch-everything recognizer — and tree-sitter is one parser family across languages. So adding the new language's grammar to the parser lets the *existing* shape rules check the new language's source. The shape stage is extended with a grammar, not rewritten per language. (The watch-list rules are the exception: outside-world and run-to-run calls are spotted by name, and the names differ per language, so each language supplies its own list.)
-- **The portable contracts are shared data.** The `suite.json` files are language-neutral; the new version runs the *same* files. It writes no new contract data, only the host-language harness that loads them.
-- **The generators are shared methods.** Listing a finite set in full, generating near-miss inputs, sampling the edges, walking short sequences of steps — these are plain data transforms, specified once; a port re-creates the method, not a new design.
+- **Shared shape rules:** Because `honest-check`'s shape rules match AST patterns over tree-sitter, adding a language's tree-sitter grammar enables the existing shape rules immediately without rewriting them. Only watch-list rules need per-language call-name lists for external I/O and non-deterministic APIs.
+- **Shared portable contracts:** Each new port runs the existing language-neutral `suite.json` files through a thin host-language loader without rewriting contract data.
+- **Shared generator methods:** We specify full finite-set enumeration, near-miss generation, boundary sampling, and short-sequence walks once as plain data transforms so every port implements the same generator algorithms.
 
-So what is genuinely new per language is narrow: adding the grammar to the parser, the thin edge wrappers (parser, outside-world, database drivers), each language's watch-lists, and the host-language generated proof. The reusable core — rule patterns, contracts, generator methods — is the bulk, and it is reused, not rewritten.
+Each new language port therefore needs only its tree-sitter grammar, thin boundary wrappers (parser, OS/network edges, database drivers), language watch-lists, and host-language generated proof harness.
 
 ### Completeness is measured, not claimed
 
-The generated proof is complete only when it reaches every line and branch of the module. **The bar is 100% line and branch coverage, enforced as a gate — and it is a real test of completeness, not a vanity number:** a line that no rule or example reaches is either dead code (delete it) or a behaviour nothing declares (declare it). Both are faults the coverage gate exposes. A new version wires this gate into its commit step alongside honest-check: nothing lands unless the conformance suites pass *and* coverage is total. The small bits of code that only run when a module is launched as a program are covered by launching it that way, not by leaving them out — the gate has no exceptions.
+A generated proof is complete only when it exercises every line and branch of the module. **The gate requires 100% line and branch coverage as a concrete completeness check:** any uncovered line is either dead code to delete or undeclared behavior to specify. New language ports wire coverage into the commit gate alongside `honest-check`, covering CLI entry-point blocks by invoking the module as a program with no exclusions.
 
-Coverage proves every line ran, but a line can run inside a test that checks nothing ("Running a line is not the same as testing it", above). So the bar has a second half: every mechanical change to the source, drawn from the fixed list, must make some test fail. A new version wires both into its commit step alongside honest-check: nothing lands unless the conformance suites pass, coverage is total, **and** no such change to the code passes every test.
+Because line coverage alone cannot prove that tests catch bugs (*Running a line is not the same as testing it* above), the commit gate also enforces mutation adequacy: every mechanical mutant from the fixed inventory must fail at least one test (or carry a demonstrated equivalence record). Code lands only when conformance suites pass, coverage reaches 100%, and zero undecided mutants survive.
 
 ---
 
@@ -496,17 +494,17 @@ Coverage proves every line ran, but a line can run inside a test that checks not
 
 **Data flow (full request cycle):**
 
-Every request in an honest-framework application passes through three instrumentation layers in sequence. Each layer is governed by its own spec. Each layer emits events to honest-observe automatically, with no developer instrumentation code required at any layer. The three layers are: Frontend (honest-DOM), Middleware (honest-py intake + chain), and Database (honest-persist).
+Every request in an honest-framework application passes through three instrumented layers in sequence: Frontend (`honest-DOM`), Middleware (`honest-py` intake and chain), and Database (`honest-persist`). Each layer follows its own specification and emits events to `honest-observe` automatically, so programmers write no manual instrumentation code at any layer.
 
 ---
 
 **Layer 1: Frontend (outbound)** *Governed by: honest-DOM-architecture.md, honest-page-architecture.md*
 
-The user interacts with the page. DOM state changes. domx detects the change via its MutationObserver and emits `hf.dom.changed` to honest-observe via `sendBeacon()`. The changed manifest slots are recorded: which keys changed and their new values. The browser keeps no copy of prior state, so honest-observe supplies the previous value as a projection over the log.
+When a user interacts with the page and DOM state changes, `domx` detects the change via its `MutationObserver` and emits `hf.dom.changed` to `honest-observe` via `sendBeacon()`. The event records which manifest slots changed and their new values. Because the browser keeps no copy of prior state, `honest-observe` computes the previous value from a projection over the event log.
 
-The interaction triggers an HTMX request. Before the request fires, domx calls `collect(appManifest)` and merges the current DOM state into the request body as `_state`. domx emits `hf.browser.request` to honest-observe: method, URL, trigger, target, manifest keys.
+When the interaction triggers an HTMX request, `domx` first calls `collect(appManifest)`, merges current DOM state into the request body as `_state`, and emits `hf.browser.request` (method, URL, trigger, target, and manifest keys) to `honest-observe`.
 
-The `h*-` attributes on the triggering element declare the presentation intent. They are not classification tokens at this point; they are rendering instructions that the server will honour in the fragment it returns.
+The `h*-` attributes on the triggering element declare presentation intent. At this stage they act as rendering instructions that the server honors in its returned fragment rather than classification tokens.
 
 ```
 User interaction
@@ -520,15 +518,15 @@ User interaction
 
 **Layer 2: Middleware (server boundary)** *Governed by: honest-framework-spec.md, honest-type-architecture.md, honest-check-architecture.md, honest-test-architecture.md*
 
-The request arrives at the server. The intake middleware intercepts it before any route handler runs. It extracts all tokens from three sources: path parameters, query parameters, and `_state` from the request body. Token priority on collision: `_state` wins over query parameters; query parameters win over path parameters. This ordering reflects specificity of intent.
+When the request arrives at the server, the intake middleware intercepts it before any route handler runs and extracts tokens from path parameters, query parameters, and `_state` in the request body. On key collision, `_state` overrides query parameters and query parameters override path parameters, reflecting specificity of intent.
 
-honest-type `classify()` runs the merged token list through the application vocabulary. Every token is either classified into a named slot or recorded as a rejection. The result is a typed manifest: a plain dict of slot names to values. `hf.classify.completed` is emitted to honest-observe: token count, rejection count, duration.
+Next, `honest-type`'s `classify()` runs the merged token list through the application vocabulary, placing each token into a named slot or recording a rejection. It returns a typed manifest (a plain dict mapping slot names to values) and emits `hf.classify.completed` (token count, rejection count, and duration) to `honest-observe`.
 
-The manifest flows into the function chain. Each `@link` receives the manifest, does pure computation, and returns an updated manifest. The `@link` decorator instruments every execution automatically: `hf.link.executed` is emitted for each link with the link name, chain name, input manifest slots, output manifest slots, duration, and result. No developer logging code anywhere.
+The manifest then enters the function chain. Each `@link` function receives the manifest, performs pure computation, and returns an updated manifest. The `@link` decorator instruments every call automatically, emitting `hf.link.executed` with link name, chain name, input and output slots, duration, and result—so programmers write zero logging boilerplate.
 
-If a boundary link calls `emit()` for a business event (`order.placed`, `user.registered`, etc.), that event is appended to the honest-observe event log directly.
+When a boundary link calls `emit()` for a business event (`order.placed`, `user.registered`, and similar), the framework appends that event directly to the `honest-observe` log.
 
-At the end of the request, `@catch_at_boundary` assembles `hf.request.canonical`: one dense record colocating HTTP method, path, status, caller identity, chain name, every link in sequence with results, total query count, total query duration, fault code if any, and total duration. This is the zero-join incident response record for this request.
+At the end of the request, `@catch_at_boundary` assembles `hf.request.canonical`, a single dense record containing HTTP method, path, status, caller identity, chain name, every executed link and result, total query count and duration, any fault code, and total duration. Incident responders read the entire request trace from that single record with zero joins.
 
 ```
 HTTP request arrives
@@ -545,13 +543,13 @@ HTTP request arrives
 
 **Layer 3: Database** *Governed by: honest-persist-architecture.md*
 
-Boundary links in the chain call honest-persist `execute()` to read or write. `execute()` is the only place SQL runs. It emits `hf.persist.query` to honest-observe from inside the call, after execution, without blocking the result: table, operation, row count, duration, `sql_hash` (always), full SQL (development mode only), `request_id` (join key to the canonical event).
+Boundary links in the chain call `honest-persist`'s `execute()` to read or write data, making `execute()` the sole site where SQL runs. After execution, `execute()` emits `hf.persist.query` to `honest-observe` without blocking the return value, recording table, operation, row count, duration, `sql_hash`, full SQL (development mode only), and `request_id` (joining to the canonical event).
 
-Migrations run via `apply()`. Each DDL operation emits `hf.persist.migration`: table, operation, SQL executed, duration, success. Schema history is in the event log.
+Programmers run migrations through `apply()`, where each DDL operation emits `hf.persist.migration` (table, operation, SQL executed, duration, and outcome) so the event log preserves full schema history.
 
-Pool lifecycle events (exhausted, retry, error) emit `hf.persist.pool`. Write queue stalls emit `hf.persist.queue_stalled`. Nothing is silent.
+Pool lifecycle events (exhausted, retry, error) emit `hf.persist.pool`, and write queue stalls emit `hf.persist.queue_stalled`, ensuring no database failure goes unreported.
 
-The chain link assembles the server response: an HTML fragment with `h*-` attributes that carry the presentation instructions for the returned values.
+The chain link then builds the server response: an HTML fragment carrying `h*-` attributes that instruct the browser how to render returned values.
 
 ```
 Boundary link calls execute():
@@ -567,11 +565,11 @@ Boundary link calls execute():
 
 **Layer 1: Frontend (inbound)** *Governed by: honest-DOM-architecture.md*
 
-The HTTP response arrives in the browser. HTMX swaps the fragment into the target element. domx emits `hf.browser.response` to honest-observe: status, target, round-trip duration, `request_id` (joins to the server's canonical event, completing the full trace).
+When the HTTP response reaches the browser, HTMX swaps the fragment into its target element and `domx` emits `hf.browser.response` (status, target, round-trip duration, and `request_id`) to `honest-observe`, joining browser and server traces.
 
-The new fragment contains `h*-` attributes. The honest-ui bootloader scans the swapped subtree, classifies each attribute through the module vocabulary, and dispatches a typed manifest to the appropriate module. `hf.browser.classify` is emitted for each element classification. `$1,299.99` appears where `1299.99` was. The table sorts. The skeleton disappears.
+Because the swapped fragment carries `h*-` attributes, the `honest-ui` bootloader scans the new subtree, matches each attribute against the module vocabulary, and dispatches a typed configuration to the owning module. The bootloader emits `hf.browser.classify` per classified element while modules format `$1,299.99`, sort tables, and clear loading skeletons.
 
-domx observes the DOM changes caused by the swap and by module execution. `hf.dom.changed` is emitted. The manifest is updated. The cycle is complete and ready for the next interaction.
+Finally, `domx` observes the DOM updates from both the swap and module execution, emits `hf.dom.changed`, updates the manifest, and leaves the page ready for the next user interaction.
 
 ```
 HTTP response arrives
@@ -602,17 +600,17 @@ HTTP response arrives
 | 14:23:07.165 | `hf.dom.changed` | frontend | #content-area swapped |
 | 14:23:07.168 | `hf.browser.classify` ×12 | frontend | new elements typed |
 
-One `request_id` joins every event in this sequence. `honest-observe inspect <request_id>` renders all of them interleaved by timestamp, browser and server together, with timing breakdowns: total, server, network, browser. Zero developer instrumentation. Zero print statements.
+A single `request_id` links every event in the sequence. Running `honest-observe inspect <request_id>` prints browser and server events interleaved by timestamp with total, server, network, and browser timing breakdowns—requiring zero programmer instrumentation or print statements.
 
-**A note on performance.** Anyone who suspects this instrumentation layer will slow things down has the architecture backwards. Pure functions doing pure computation with no I/O waiting is what CPUs do best. The honest framework benchmark data at honestcode.software shows what happens when you strip out hidden state, remove synchronization overhead, eliminate the ORM, and use efficient memory layout: the numbers are not worse. They are significantly better. But performance is not the real argument. The real argument is correctness and safety: a system where every boundary is typed, every function is pure, every input is classified before it reaches any logic, and every mutation is detected and reported cannot produce the class of bugs that most production incidents trace back to. Visit honestcode.software for the evidence.
+**A note on performance:** Programmers who worry that built-in instrumentation slows code down overlook how much overhead the framework removes. Pure functions executing in memory with no hidden I/O suit modern CPUs well. Benchmarks at `honestcode.software` show that removing hidden state, synchronization layers, and ORMs speeds up execution rather than slowing it down. Even more valuable than speed are correctness and safety: a system where every boundary is typed, every function is pure, every input is classified before entering business logic, and every mutation is caught prevents the bug classes behind most production incidents. Visit `honestcode.software` for the benchmark evidence.
 
 ---
 
 ## Project 1: `honest-type`
 
-honest-type is specified in full in `../02-code-quality/honest-type-architecture.md`: the recognizers, the vocabulary, the binding table, the two-pass `classify()` algorithm, composed types, Maybe, the chain execution model, fault and rejection semantics, and the cross-language conformance suite. An implementor can build a conformant honest-type from that document alone.
+`honest-type` is specified in full in `../02-code-quality/honest-type-architecture.md`, covering recognizers, vocabularies, binding tables, the two-pass `classify()` algorithm, composed types, `Maybe`, chain execution, fault and rejection semantics, and the cross-language conformance suite. Implementors can build a conformant `honest-type` from that document alone.
 
-`honest-check` and `honest-test` grew out of this project and now have architecture documents of their own, `../02-code-quality/honest-check-architecture.md` and `../02-code-quality/honest-test-architecture.md`.
+`honest-check` and `honest-test` grew out of `honest-type` and have their own specifications in `../02-code-quality/honest-check-architecture.md` and `../02-code-quality/honest-test-architecture.md`.
 
 ---
 
@@ -620,7 +618,7 @@ honest-type is specified in full in `../02-code-quality/honest-type-architecture
 
 ### Purpose
 
-Python server framework. Pure functions, typed boundaries, declarative persistence. Designed to work with FastAPI (or any ASGI server) as the HTTP layer. honest-py is the application architecture inside a web server, not a web server itself.
+`honest-py` is the Python server framework providing pure functions, typed boundaries, and declarative persistence. It sits inside FastAPI (or any ASGI server) as the application architecture rather than replacing the HTTP server itself.
 
 ### Component Map
 
@@ -635,7 +633,7 @@ Python server framework. Pure functions, typed boundaries, declarative persisten
 
 ### honest.routes: Declarative Routing
 
-Routes are a binding table. URL segments and query parameters are tokens. Recognizers classify them. This is Type Magic applied to HTTP.
+`honest.routes` models routes as a binding table: URL segments and query parameters enter as tokens, and recognizers classify them—applying Type Magic directly to HTTP.
 
 ```python
 from honest.routes import routes
@@ -669,15 +667,15 @@ app_routes = routes(
 
 ### honest.intake: Request Binding
 
-The Python HTTP adapter binds request tokens against the application’s declared vocabulary, binding and context before the handler runs. If classification rejects any tokens, the adapter returns HTTP 400 with the rejection data. Otherwise it supplies the typed manifest to the handler. See the [Page intake contract](../03-application-production/honest-page-architecture.md#103-intake-middleware-and-_state).
+The Python HTTP adapter binds request tokens against the application’s declared vocabulary, binding, and context before the handler runs. If `classify()` rejects any tokens, the adapter returns HTTP 400 with the rejection data; otherwise, it passes the typed manifest to the handler. See the [Page intake contract](../03-application-production/honest-page-architecture.md#103-intake-middleware-and-_state).
 
 ### honest.persist: Pure Functional SQL
 
-Persist uses declared schemas and typed values. Query construction is pure. Execution takes place at the I/O boundary with an explicitly supplied connection or pool. SQL parameters carry values independently of the statement text. Migration compares the declared schema with the observed database state and produces the corresponding DDL. See the [Persist architecture](../02-code-quality/honest-persist-architecture.md).
+`honest.persist` builds queries purely from declared schemas and typed values, isolating database execution at the I/O boundary behind an explicitly supplied connection or pool. SQL parameters travel separately from statement text, and migrations diff the declared schema against live database state to generate DDL automatically. See the [Persist architecture](../02-code-quality/honest-persist-architecture.md).
 
 ### honest.fault: Error Flow
 
-Faults propagate as returned data through a chain. A fault has the reserved `is_err` discriminator, always true, and the required fields `code`, `message`, `category`, `results`, and `detail`. The human-readable message and structured detail describe the same facts. Each field is explicit. At the HTTP boundary the adapter maps fault data to the applicable error response, including HTTP 400 or 422 for client faults where appropriate. Successful data proceeds normally. See [Type §13.2](../02-code-quality/honest-type-architecture.md).
+Faults travel through a chain as returned data. Each fault carries the reserved `is_err` discriminator (always `true`) alongside required `code`, `message`, `category`, `results`, and `detail` fields, with human-readable `message` and structured `detail` describing the same facts. At the HTTP boundary, the adapter maps fault data to the matching error response (such as HTTP 400 or 422 for client faults), while successful values pass through normally. See [Type §13.2](../02-code-quality/honest-type-architecture.md).
 
 ### honest.chain: Function Composition
 
@@ -705,15 +703,15 @@ result = await create_user_pipeline(manifest)
 
 ### Purpose
 
-Browser framework. Declarative UI behavior via HTML attributes. DOM as the single source of truth. Typed attribute binding via honest-type.
+`honest-js` is the browser framework delivering declarative UI behavior through HTML attributes, using the DOM as the single source of truth with typed attribute bindings from `honest-type`.
 
 ### Relationship to HTMX
 
-honest-js **sits on top of HTMX**, not instead of it. HTMX handles the HTTP-over-the-wire layer: `hx-get`, `hx-post`, `hx-target`, `hx-swap`, `hx-trigger`. It fetches HTML fragments from the server and swaps them into the DOM. That's HTMX's job and honest-js doesn't duplicate it.
+`honest-js` **sits on top of HTMX** and complements it. HTMX owns the HTTP transport layer (`hx-get`, `hx-post`, `hx-target`, `hx-swap`, `hx-trigger`), fetching server-rendered HTML fragments and swapping them into the DOM without duplication from `honest-js`.
 
-honest-js handles everything else: formatting, accessibility, drag-and-drop, data binding, tables, loading states, DOM state observation. Its `h*-` prefixed attributes complement HTMX's `hx-` attributes. They work together on the same elements.
+`honest-js` owns client-side behavior—formatting, accessibility, drag-and-drop, data binding, tables, loading states, and DOM state observation—through `h*-` attributes that compose cleanly with HTMX's `hx-` attributes on the same elements.
 
-**A React adapter is community, not core.** React owns its own rendering pipeline, so a React adapter cannot sit on HTMX the way the `h*-` modules do; it wraps domx's DOM observation into React hooks (`useDomState`, `useDomValue`) so components read state from the DOM instead of a separate copy — the DATAOS principle inside React's world. But it carries React as a runtime dependency, which would pull unverified third-party code into the framework's dependency-free test closure. So a React adapter is a community contribution, not a shipped or gated framework component (honest-DOM §1.1, §4).
+**A React adapter belongs to the community rather than core.** Because React controls its own rendering pipeline, a React adapter cannot sit directly on HTMX like the `h*-` modules; instead, it wraps `domx`'s DOM observation in React hooks (`useDomState`, `useDomValue`) so components read state directly from the DOM. Because it depends on React at runtime and would pull unverified third-party code into the framework's dependency-free test closure, `honest.react` remains a community contribution rather than a shipped or gated core component (`honest-DOM` §1.1, §4).
 
 ### Component Map
 
@@ -721,7 +719,7 @@ honest-js handles everything else: formatting, accessibility, drag-and-drop, dat
 |---|---|---|---|---|
 | DOM state | **honest.observe** | domx | (none) | Collect, apply, observe DOM state. Single MutationObserver. |
 | Formatting | **honest.format** | genX fmtX | `hf-*` | Currency, dates, numbers, phones, relative time, percentages, file sizes. |
-| Accessibility | **honest.access** | genX accX | `ha-*` | WCAG, ARIA attributes. |
+| Accessibility | **honest.access** (`honest-a11y`) | genX accX | `ha-*` | WCAG, ARIA attributes. |
 | Loading | **honest.load** | genX loadX | `hl-*` | Skeletons, spinners, loading states. |
 | Navigation | **honest.nav** | genX navX | `hn-*` | Client-side routing, URL management. |
 | Drag & drop | **honest.drag** | genX dragX | `hd-*` | Drag sources, drop zones, visual feedback. |
@@ -734,13 +732,11 @@ honest-js handles everything else: formatting, accessibility, drag-and-drop, dat
 
 ### honest-ui: The Type System in the Markup
 
-honest-ui is the name for the `h*-` attribute system as a whole. It is not a separate package; it is the point where honest-type vocabularies surface in the browser. Every `h*-` attribute on an HTML element is a type declaration: inline, at the point of use, with no indirection. The element says what it is where it is. There is no separate schema file to find, no annotation to trace back to an interface, no documentation to consult. The markup is the type system.
-
-This is the deepest expression of the honest principle: code that says what it does, where it does it.
+`honest-ui` names the `h*-` attribute system as a whole—the browser layer where `honest-type` vocabularies appear directly in markup. Every `h*-` attribute on an HTML element acts as an inline type declaration at the point of use, eliminating separate schema files or out-of-band annotations. The element states its behavior right where it lives, putting Honest Code's rule ("code says what it does where it does it") directly into HTML.
 
 ### Attribute parsing and dispatch (the client's "classify")
 
-An `h*-` attribute value is a declared string the developer wrote. The bootloader parses it — including the unordered "Type Magic" form below, where it works out which token is the format, which the currency, which the decimals — and dispatches each to its owning module, matching tokens against the closed vocabularies `honest-type` *declares* (used as data). This parse-and-dispatch of already-declared values is the client's "classify"; it is NOT `honest-type`'s `classify()` of untrusted input, which recognizes an open input space and runs at the server request boundary. The two share only the word — see the glossary entry for **classify**.
+Programmers author every `h*-` attribute string directly in HTML. The bootloader parses that string—including the unordered "Type Magic" shorthand below, distinguishing format, currency, and decimal precision—and dispatches tokens to the owning module by matching them against `honest-type`'s closed vocabularies (used as data). Client-side parsing and dispatch of authored attribute tokens is distinct from `honest-type`'s server-boundary `classify()`, which recognizes untrusted input over an open request channel; see the glossary entry for **classify**.
 
 ```html
 <!-- The attribute value "currency USD 2" is three tokens -->
@@ -750,7 +746,7 @@ An `h*-` attribute value is a declared string the developer wrote. The bootloade
 <span hf="currency USD 2">1299.99</span>
 ```
 
-Both declarations resolve to equivalent format configuration. The bootloader passes the owning module the resolved configuration, including decimal precision as an integer. The declared HTML attribute is the client input boundary. See the [Boot architecture](../03-application-production/honest-boot-architecture.md).
+The bootloader resolves both forms to the same format config and passes it to the owning module with decimal precision parsed as an integer. The declared HTML attribute forms the client input boundary (see the [Boot architecture](../03-application-production/honest-boot-architecture.md)).
 
 ### honest.observe: DOM State (from domx)
 
@@ -793,25 +789,25 @@ function FilterPanel() {
 
 ### Bootloader Architecture
 
-On document readiness, Boot resolves declared `h*-` attributes against the local vocabulary and loads only the modules required by the page from its module registry. It supplies each owner with its resolved configuration. Boot subscribes once to the shared observer supplied by honest-DOM, rescans swapped or inserted content and carries forward loaded module handles. See the [Boot architecture](../03-application-production/honest-boot-architecture.md).
+On document readiness, `honest.boot` resolves declared `h*-` attributes against the local vocabulary, loads only the modules the page requires from its module registry, and passes each module its resolved configuration. `honest.boot` subscribes once to the shared observer provided by `honest-DOM`, rescans swapped or inserted subtrees, and reuses loaded module handles. See the [Boot architecture](../03-application-production/honest-boot-architecture.md).
 
 ---
 
 ## Rails Integration: `honest-rails`
 
-A gem that bolts honest-type onto Rails via Rack middleware and ActiveSupport conventions.
+`honest-rails` integrates `honest-type` into Rails through Rack middleware and ActiveSupport conventions.
 
 ### Rack Middleware (The Chokepoint)
 
-The Rack adapter classifies request tokens against the configured vocabulary, binding and context before controller execution. Rejected requests receive HTTP 400 with a JSON rejection payload. Accepted requests carry a typed manifest in the request environment. Recognition and binding follow the [Type architecture](../02-code-quality/honest-type-architecture.md).
+The Rack adapter classifies request tokens against the configured vocabulary, binding, and context before controller execution. It returns HTTP 400 with a JSON rejection payload for rejected requests, and attaches a typed manifest to the request environment for accepted requests. The adapter follows the [Type architecture](../02-code-quality/honest-type-architecture.md) for recognition and binding.
 
 ### Railtie Integration
 
-Rails integration registers the Rack adapter with the application’s declared vocabulary, binding and context during application setup.
+The Railtie registers the Rack adapter with the application’s declared vocabulary, binding, and context during application startup.
 
 ### Controller Integration
 
-Controllers read the typed request manifest. Controller-specific vocabularies and bindings compose with application declarations. For example, card type can be constrained to note, reference or bookmark, priority to low, medium, high or critical, and ID to the declared UUID recognizer. Persistence follows the framework’s explicit I/O boundary and the [Persist architecture](../02-code-quality/honest-persist-architecture.md).
+Controllers read the typed request manifest and compose controller-specific vocabularies and bindings with application declarations—for example, constraining card type to `note`, `reference`, or `bookmark`, priority to `low`, `medium`, `high`, or `critical`, and ID to the declared UUID recognizer. Persistence follows the framework’s explicit I/O boundary and the [Persist architecture](../02-code-quality/honest-persist-architecture.md).
 
 ---
 
@@ -832,19 +828,19 @@ Controllers read the typed request manifest. Controller-specific vocabularies an
 
 ### Internal Naming Rules
 
-1. **No classes.** Everything is a function or a dict/object. If you find yourself writing `class`, stop.
+1. **No classes.** Programmers model everything as functions and plain dicts/objects; whenever a design calls for `class`, rewrite it as functions over data.
 2. **Functions are verbs:** `classify`, `recognize`, `bind`, `chain`, `check`, `collect`, `observe`, `emit`, `query`, `migrate`.
 3. **Data structures are nouns:** `vocabulary`, `binding`, `manifest`, `ticket`, `rejection`, `fault`, `link`, `token`.
-4. **Composition uses `|` (pipe/merge):** `vocab_a | vocab_b` merges vocabularies. `binding_a | binding_b` merges bindings.
-5. **No abbreviations except established ones:** `hf-` (honest format), `hd-` (honest drag), etc. for HTML attribute prefixes.
-6. **Attribute prefixes are two letters:** `h` + first letter of module name. This mirrors the existing genX convention but unifies under `h`.
+4. **Composition uses `|` (pipe/merge):** `vocab_a | vocab_b` merges vocabularies, and `binding_a | binding_b` merges bindings.
+5. **No abbreviations except established ones:** HTML attribute prefixes use established short forms such as `hf-` (honest format) and `hd-` (honest drag).
+6. **Attribute prefixes are two letters:** Each prefix combines `h` with the first letter of its module name, unifying the existing genX convention under `h`.
 
 ### HTML Attribute Prefix Registry
 
 | Prefix | Module | Example |
 |---|---|---|
 | `hf-` | honest.format | `<span hf-format="currency" hf-currency="USD">` |
-| `ha-` | honest.access | `<button ha-label="Submit form">` |
+| `ha-` | honest.access (`honest-a11y`) | `<button ha-label="Submit form">` |
 | `hl-` | honest.load | `<div hl-skeleton="3 lines">` |
 | `hn-` | honest.nav | `<a hn-route="/users">` |
 | `hd-` | honest.drag | `<div hd-draggable="card">` |
@@ -858,62 +854,60 @@ Controllers read the typed request manifest. Controller-specific vocabularies an
 
 ### Phase 1: Core (honest-type)
 
-This is the foundation. Nothing else works without it.
+`honest-type` forms the foundation that every downstream module depends on:
 
-1. **Recognizer engine:** Set membership + predicate evaluation. Both Python and JS.
+1. **Recognizer engine:** Set membership and predicate evaluation in both Python and JavaScript.
 2. **Vocabulary composition:** Merge operator (`|`) with conflict detection.
-3. **Flat binding:** Type → slot resolution.
-4. **Context-sensitive binding:** (context_type, token_type) → slot resolution.
-5. **Manifest construction:** Token sequence → classified, bound manifest.
-6. **Rejection handling:** Unrecognized tokens as data, not exceptions.
-7. **honest-check:** Chain validation via set intersection.
-8. **honest-test harness:** Exhaustive permutation testing, purity verification, chain contract testing, rejection boundary testing, idempotency proof. The Swagger of type systems.
-9. **Test suite for honest-type itself:** Exhaustive. Every permutation of every bounded vocabulary. This is the proof that bounded vocabularies are exhaustively testable.
+3. **Flat binding:** Type-to-slot resolution.
+4. **Context-sensitive binding:** `(context_type, token_type)`-to-slot resolution.
+5. **Manifest construction:** Token sequence mapping to a classified, bound manifest.
+6. **Rejection handling:** Unrecognized tokens returned as data rather than exceptions.
+7. **`honest-check`:** Chain validation via set intersection and structural contract checks.
+8. **`honest-test` harness:** Exhaustive permutation testing, purity verification, chain contract testing, rejection boundary testing, and idempotency verification.
+9. **Test suite for `honest-type` itself:** An exhaustive suite covering every permutation of every bounded vocabulary, demonstrating full testability of closed sets.
 
 ### Phase 2: Server (honest-py)
 
-Build on existing declaro work.
+Phase 2 builds on the existing `declaro` libraries:
 
-1. **honest.intake:** ASGI middleware for request classification. The server-side chokepoint.
-2. **honest.chain:** Function composition with typed links and fault propagation.
-3. **honest.fault:** Rejection/error flow as data through chains.
-4. **honest.routes:** Declarative route tables using honest-type vocabularies.
-5. **honest.persist:** Port declaro-persistum under new namespace.
-6. **honest.emit:** Port declaro-observe under new namespace.
+1. **`honest.intake`:** ASGI middleware for request classification at the server chokepoint.
+2. **`honest.chain`:** Function composition with typed links and fault propagation.
+3. **`honest.fault`:** Rejection and error flow as data through chains.
+4. **`honest.routes`:** Declarative route tables backed by `honest-type` vocabularies.
+5. **`honest.persist`:** Port of `declaro-persistum` under the new namespace.
+6. **`honest.emit`:** Port of `declaro-observe` under the new namespace.
 
 ### Phase 3: Client (honest-js)
 
-Build on existing genX/domx/stateless work.
+Phase 3 builds on the existing `genX`, `domx`, and `stateless` libraries:
 
-1. **honest.boot:** Bootloader rewritten to scan for `h*-` prefixes.
-2. **honest.bridge:** Centralized MutationObserver (port domx-bridge).
-3. **honest.observe:** DOM state collection/observation (port domx).
-4. **Attribute classification:** honest-type integration into the bootloader. Attribute values pass through `classify()` before reaching modules.
-5. **honest.format:** Port fmtX with honest-type attribute binding.
-6. **Remaining modules:** Port each genX module under `h*-` prefix.
-7. **honest.react:** Port stateless hooks, backed by honest.observe.
+1. **`honest.boot`:** Bootloader scanning for `h*-` prefixes.
+2. **`honest.bridge`:** Centralized `MutationObserver` ported from `domx-bridge`.
+3. **`honest.observe`:** DOM state collection and observation ported from `domx`.
+4. **Attribute classification:** Bootloader integration matching declared attribute tokens against `honest-type` vocabularies before dispatching to modules.
+5. **`honest.format`:** Port of `fmtX` with `honest-type` attribute binding.
+6. **Remaining modules:** Port of each remaining `genX` module under its `h*-` prefix.
+7. **`honest.react`:** Community port of `stateless` hooks backed by `honest.observe`.
 
 ### Phase 4: Rails (honest-rails)
 
-After core is stable.
+Phase 4 begins once the core modules stabilize:
 
-1. **Rack middleware:** honest-type classification in the request pipeline.
+1. **Rack middleware:** `honest-type` classification in the request pipeline.
 2. **Controller mixin:** `Honest::Typed` with `honest_vocab` and `honest_bind` DSL.
-3. **View helpers:** Generate `h*-` prefixed attributes from server-side vocabularies.
+3. **View helpers:** Helpers emitting `h*-` attributes from server-side vocabularies.
 4. **Generator:** `rails generate honest:vocabulary currencies` scaffolding.
 
 ---
 
 ## The Credibility Argument
 
-The framework extracts and codifies principles that have been validated at production scale across multiple complex applications.
+The Honest Framework codifies practices validated at production scale across multiple complex applications.
 
-The Honest Code book establishes the philosophical case. Type Magic (the future book) establishes the theoretical case. The Honest Framework is the implementation.
-
-The sequence:
-1. **Honest Code** (published): tears down the justification for class-based programming
-2. **The Honest Framework** (this): provides the replacement
-3. **Type Magic** (future book): explains why it works, formally
+Three works cover the philosophy, implementation, and theory in sequence:
+1. ***Honest Code*** (published) dismantles the case for class-based stateful programming.
+2. **The Honest Framework** (this specification) supplies the concrete replacement.
+3. ***Type Magic*** (forthcoming) presents the formal theory explaining why it works.
 
 ---
 
@@ -922,7 +916,7 @@ The sequence:
 | Concern | Django/Rails/Next.js | Honest Framework |
 |---|---|---|
 | Type system | Language-native or bolted-on (mypy, TS) | Pure function tables. Same mechanism everywhere. |
-| Static checking | Separate tool, different semantics than runtime | Same predicate tables at pre-commit and runtime. Zero drift. |
+| Pre-commit checking | Separate tool, different semantics than runtime | Same predicate tables at pre-commit and runtime. Zero drift. |
 | State management | Redux, Zustand, signals, etc. | DOM is the state. No sync layer. |
 | Frontend behavior | JavaScript files | HTML attributes. No JS to write. |
 | Persistence | ORM (ActiveRecord, SQLAlchemy) | Pure SQL, schema-first, state-diffing migrations. |
@@ -934,28 +928,22 @@ The sequence:
 
 ## Related Work and Prior Art
 
-The specific formulation of pure function tables as a type system appears to be novel. No published research or academic paper directly describes this approach.
+Formulating pure function tables as a runtime and build-time type system appears novel across published literature. Researchers in adjacent fields have tackled related problems from different directions:
 
-**Adjacent fields:**
+- **Predicate dispatch** (Ernst et al.) generalizes multiple dispatch via predicates inside statically typed languages.
+- **Predicate subtyping** (PVS, Typed Racket) refines existing types rather than classifying raw input strings.
+- **Qualified Types** (Mark Jones) attaches predicates to types in Haskell at compile time.
+- **Intent detection and slot filling** (NLP) solves token classification probabilistically rather than deterministically.
+- **Declarative Signals** (2024 browser proposals) move toward attribute-driven client behavior without a unified type system.
+- **HTMX, Unpoly, and Turbo** pair server-rendered HTML with DOM swaps without a unified cross-boundary type model.
 
-- **Predicate dispatch** (Ernst et al.): generalizes multiple dispatch via predicates, but within typed languages
-- **Predicate subtyping** (PVS, Typed Racket): predicates refine existing types, not classify raw strings
-- **Qualified Types** (Mark Jones): predicates on types in Haskell, but compile-time and statically-typed
-- **Intent detection and slot filling** (NLP): solves the same problem probabilistically, which is the exact inverse of this approach
-- **Declarative Signals** (2024 browser proposals): moving toward attribute-driven behavior, but without a type system framing
-- **htmx, Unpoly, Turbo:** server-rendered HTML with DOM swaps, but no unified type story across boundaries
-
-**The thesis that appears unoccupied:**
-
-A Set used to check whether a value belongs has the same shape as a type declaration. A collection of such checks is a type system. A table mapping recognized types to named slots is a binding rule set. Together they sort untyped inputs into typed slots without needing a compiler, a static type system, or guesswork.
-
-The enemy of early type checking is classes, not dynamicism.
+**The unoccupied thesis:** A `Set` checking membership shares the exact structure of a type declaration, a vocabulary of recognizers forms a type system, and a binding table maps recognized types to named slots. Together, they sort untyped inputs into typed slots without a compiler, inline type annotations, or probabilistic guessing. Stateful classes—rather than dynamic typing—block early type checking.
 
 ---
 
 ## Language Roadmap
 
-honest-type is implementable in any language with Sets and first-class functions. The priority is driven by community size, receptiveness to the thesis, and book audience alignment.
+Any language with `Set`s and first-class functions can implement `honest-type`. We prioritize languages by community size, fit with the thesis, and alignment with the book audience.
 
 ### Phase 1: Core (Build First)
 
@@ -981,14 +969,14 @@ honest-type is implementable in any language with Sets and first-class functions
 
 | Language | Package | Why |
 |---|---|---|
-| **Go** | `honest-type` | Not dynamic, but deliberately simple type system. Go developers already use map lookups as dispatch tables. honest-type would feel native. |
+| **Go** | `honest-type` | Not dynamic, but deliberately simple type system. Go programmers already use map lookups as dispatch tables. honest-type would feel native. |
 
 ### Languages to Skip
 
-- **Java/Kotlin/C#/Swift:** Static, class-based. These are the *target* of the critique, not the audience. Porting would dilute the argument.
-- **Rust:** Already has the strongest type system. No need.
-- **Lua:** Tables are already the only data structure. Lua is already a pure function table language. Worth mentioning in Type Magic as "Lua was honest all along."
-- **Dart:** Too class-heavy, too Google-controlled.
+- **Java, Kotlin, C#, and Swift:** These static, class-oriented languages are the subject of the critique rather than the target audience for ports.
+- **Rust:** Rust already provides a strong static type system, so no runtime type port is needed.
+- **Lua:** Because tables are Lua's sole data structure, Lua already behaves like a pure function-table language and warrants a note in *Type Magic*.
+- **Dart:** Dart is heavily class-oriented and closely tied to a single vendor ecosystem.
 
 ### Package Name Availability (All Verified March 2026)
 
@@ -1004,39 +992,39 @@ honest-type is implementable in any language with Sets and first-class functions
 
 ## Reference Materials
 
-The following are included in this repository for reference:
+This repository includes two reference directories:
 
-- `honestcode/`: Honest Code companion website (landing page, chapter evidence, testimonials)
-- `honest-code-traces/`: Execution traces for all 13 chapters across multiple languages (Python, JavaScript, TypeScript, Java, C#, Kotlin, Swift, PHP, Ruby, Dart, C++, Go). Includes Dockerfile, generation harness, and raw results. These traces power the honestcode.software comparison tool.
+- `honestcode/`: Companion website for *Honest Code* (landing page, chapter evidence, and testimonials).
+- `honest-code-traces/`: Execution traces for all 13 chapters across 12 languages (Python, JavaScript, TypeScript, Java, C#, Kotlin, Swift, PHP, Ruby, Dart, C++, and Go), including the Dockerfile, generation harness, and raw results powering `honestcode.software`.
 
 ---
 
 ## Companion Specifications
 
-The following documents extend and distill the framework specification. They are canonical: when they conflict with this document, they are newer and correct. Every module in the build order above appears here, except `parse`, which is specified in prose in this document and by `specs/features/honest-parse.feature`.
+The companion specs below extend and detail the framework and are canonical where they supersede this overview. Every module in the build order appears below except `parse`, which we specify in this document and in `specs/features/honest-parse.feature`.
 
 ### Code Quality Axis
 
-- **`honest-code-principles.md`:** Twenty practices that describe what correct code looks like at the level of daily programming decisions. The distillation of the code quality axis.
-- **`honest-persist-architecture.md`:** Language-agnostic architecture specification for honest-persist. Defines exact algorithms, data structures, and conformance requirements. An implementor can build a conformant honest-persist from this document alone.
-- **`honest-type-architecture.md`:** Architecture specification for honest-type. Includes the classify() algorithm, composed types, maybe bindings, chain execution model, fault semantics, and conformance suite.
-- **`honest-check-architecture.md`:** Complete rule set for the static checker. CLI, LSP, startup integration, and all HC and HC-P rules with algorithms.
-- **`honest-design-architecture.md`:** The `.hd` architecture-declaration language: the grammar, the four-column model it expresses, the reader that produces the IR, the validator, and the static renderer. Second in the build order, right after `parse`.
-- **`honest-errors-architecture.md`:** The report IR, normalization, the behaviour policy table, the rate limiter, and the email-body formatter. Its normalizers are used by observe and its policy by alerts.
-- **`honest-gherkin-architecture.md`:** The BDD execution engine: the source-level IR, pattern compilation, the step registry, the execution model, and the fault vocabulary. honest-test runs on it.
-- **`honest-rca-architecture.md`:** The causal-completeness solver, apophasis applied to debugging: the causal IR, evidence hashing, edge construction, fixpoint traversal, and the attestation that makes a fake root cause unrepresentable.
-- **`honest-auth-architecture.md`:** The `AuthProvider` contract, provider registration, and boundary actor resolution. Authentication only; what an actor may do is ordinary business logic.
-- **`honest-features-architecture.md`:** Feature flags as a bounded vocabulary, flag state as a value, the handler table pattern, the toggle API, and the A/B middleware.
-- **`honest-estimate-architecture.md`:** Size, cost, and duration estimated from the `.hd` surface, in three dimensions never fused into one number. Authoring tooling, not in the build order.
-- **`honest-test-architecture.md`:** Complete specification for the test harness. Auto-generated tests, honesty tests, BDD runner, state machine testing, and coverage model.
-- **`honest-state-architecture.md`:** The six kinds of state, the single-mutator law, and each kind's home module (user state is DATAOS in honest-DOM; state machines are honest-type). honest-state defines no primitives of its own.
-- **`honest-observe-architecture.md`:** Event sourcing, projections, OTel export, and honest-framework semantic conventions.
+- **`honest-code-principles.md`** documents twenty daily programming practices distilling the code quality axis.
+- **`honest-persist-architecture.md`** specifies the language-agnostic `honest-persist` architecture—algorithms, data structures, and conformance requirements—so implementors can build a conformant port from it alone.
+- **`honest-type-architecture.md`** specifies `honest-type`, covering the `classify()` algorithm, composed types, `Maybe` bindings, chain execution, fault semantics, and the conformance suite.
+- **`honest-check-architecture.md`** specifies the complete rule set for the structural contract gate, including CLI, LSP, startup integration, and all `HC` and `HC-P` rules with algorithms.
+- **`honest-design-architecture.md`** specifies the `.hd` architecture-declaration language—grammar, four-column model, IR reader, validator, and static diagram renderer (second in the build order after `parse`).
+- **`honest-errors-architecture.md`** specifies the error report IR, normalizers (used by `observe`), environment behavior policy table (used by `alerts`), rate limiter, and email-body formatter.
+- **`honest-gherkin-architecture.md`** specifies the BDD execution engine powering `honest-test`, including source IR, pattern compilation, step registry, execution model, and fault vocabulary.
+- **`honest-rca-architecture.md`** specifies the causal-completeness solver applying apophasis to debugging—causal IR, evidence hashing, edge construction, fixpoint traversal, and attestations making fabricated root causes unrepresentable.
+- **`honest-auth-architecture.md`** specifies the `AuthProvider` contract, provider registration, and boundary actor resolution (authentication only; teams keep authorization in ordinary business logic).
+- **`honest-features-architecture.md`** specifies feature flags as a bounded vocabulary, flag state as data, handler tables, toggle APIs, and A/B middleware.
+- **`honest-estimate-architecture.md`** specifies size, cost, and duration estimation from the `.hd` surface across three separate dimensions (authoring tooling outside the runtime build order).
+- **`honest-test-architecture.md`** specifies the test harness, including auto-generated exhaustive tests, honesty checks, BDD runner, state-machine testing, and coverage and mutation adequacy gates.
+- **`honest-state-architecture.md`** specifies the six kinds of state, the single-mutator law, and each kind's owning module (user state lives in `honest-DOM`; state machines live in `honest-type`), without introducing standalone primitives.
+- **`honest-observe-architecture.md`** specifies event sourcing, SQL projections, OpenTelemetry export, and Honest Framework semantic conventions.
 
 ### Application Production Axis
 
-- **`honest-components-architecture.md`:** Three-tier component hierarchy (atoms, molecules, organisms). Language-agnostic interface contract. Multi-target implementation structure. The Neonto principle: one component package, one idiomatic implementation per target language, no runtime abstraction layer in production.
-- **`honest-page-architecture.md`:** Base page contract: six required surfaces, bootstrap sequence, honest-alerts SSE wiring, CSS custom property token set, dark mode switching, Jinja2 block contract, and honest-py intake integration.
-- **`honest-DOM-architecture.md`:** Client-side DATAOS implementation: collect(), apply(), observe(). Reference implementations: domx and stateless.
-- **`honest-alerts-architecture.md`:** Actor model message passing. Mailbox as projection. send_and_wait() coroutine primitive.
-- **`honest-format-architecture.md`:** Declarative value formatting: the `hf-*` attribute grammar, the format vocabulary, the formatter contract, and the declared vocabulary manifest HC-REF004 resolves authored values against.
-- **`honest-boot-architecture.md`:** The client bootloader and composition root. On load it scans the declared `h*-` attributes, loads and initialises the owning module, and rescans on HTMX swaps. Last in the build order.
+- **`honest-components-architecture.md`** specifies the three-tier component hierarchy (atoms, molecules, organisms), language-agnostic interface contracts, and the Neonto principle (one component package emitting idiomatic target-language code with no runtime abstraction layer).
+- **`honest-page-architecture.md`** specifies the base page contract: six required surfaces, bootstrap sequence, `honest-alerts` SSE wiring, CSS custom property tokens, dark mode switching, Jinja2 blocks, and `honest-py` intake integration.
+- **`honest-DOM-architecture.md`** specifies client-side DATAOS (`collect()`, `apply()`, `observe()`) with reference implementations in `domx` and `stateless`.
+- **`honest-alerts-architecture.md`** specifies actor-model message passing, mailbox projections, and the `send_and_wait()` coroutine primitive.
+- **`honest-format-architecture.md`** specifies declarative value formatting: `hf-*` attribute grammar, format vocabulary, formatter contract, and the vocabulary manifest that `HC-REF004` validates against.
+- **`honest-boot-architecture.md`** specifies the client bootloader and composition root (last in the build order), which scans declared `h*-` attributes, initializes owning modules, and rescans on HTMX swaps.

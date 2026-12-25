@@ -1,18 +1,18 @@
 # Adding a rule
 
-A new rule touches four places that gates cross-check, not just the one where you write the check. Miss one and a gate stops you, so register all four.
+When you add a rule, you must update four cross-checked locations. The repository gates verify all four and fail the build if you miss one:
 
-1. **The check and its registry.** Write `check_hc_pNNN(root, source, path)` in the right rule-family module (`honest_code_rules.py` for the structural principles), and add it to `_ALL_CHECKS` in `rules.py`, with its import. A check returns diagnostics; it reads the parse tree and nothing else.
-2. **The catalogue.** Add the rule's record to `specs/rules.json`, with `emitted_by_honest_check` set true. Without it, `rules-check.py` reports the rule as undeclared and fails.
-3. **The adoption level.** Place the rule in a level in `adoption.py`. An unplaced rule reports as info and blocks nothing, which `rules-check.py` also flags.
-4. **The level counts.** The laws in `conformance/laws_hc.py` pin the rule totals and each level's membership by hand. Update the "N of N rules enforced" header counts, the JSON `enforced_rules` count, and the `expected_membership` set for the level you placed the rule in.
+1. **Check function and registry:** Write `check_hc_pNNN(root, source, path)` in the appropriate rule-family module (such as `honest_code_rules.py` for structural rules), then import and register it in `_ALL_CHECKS` in `rules.py`. Your check function reads only the parse tree and returns diagnostics.
+2. **Rule catalogue:** Add the rule to `specs/rules.json` with `emitted_by_honest_check` set to `true`. Otherwise, `rules-check.py` flags it as undeclared and fails the build.
+3. **Adoption level:** Assign the rule to a level in `adoption.py`. Otherwise, `honest-check` emits it only at `info` severity without blocking builds, and `rules-check.py` flags the omission.
+4. **Level counts:** Update the hand-pinned totals in `conformance/laws_hc.py`: bump the `"N of N rules enforced"` header counts, increment the JSON `enforced_rules` count, and add the rule ID to `expected_membership` for its assigned level.
 
-A rule also needs one gherkin scenario, named for the check, in `specs/features/honest-check.feature`. The feature gate holds one scenario per function, so a new check with no scenario fails the bijection.
+You must also add a Gherkin scenario named after your check function in `specs/features/honest-check.feature`. The feature gate enforces a one-to-one mapping between check functions and scenarios.
 
 ## Build order
 
-Spec first, then the feature scenario, then the test cases, then the code, then the three registry files above. The spec is `specs/02-code-quality/honest-check-architecture.md`: add a row to the rule table, a row to the rationale table, and a detail section. The test cases are a conformance entry in `conformance/suite.json` and generative cases in `conformance/laws_hc_rules.py`, each with the input that must fire the rule and the input that must not.
+Follow this sequence: update the specification first, add the feature scenario, write the test cases, implement the check function, and finally update the three registry files above. In `specs/02-code-quality/honest-check-architecture.md`, add a row to the rule table, a row to the rationale table, and a detail section. For tests, add a conformance entry in `conformance/suite.json` and generative cases in `conformance/laws_hc_rules.py` with both firing and non-firing inputs.
 
 ## Coverage
 
-honest-check holds itself to full line and branch coverage. A new check must have no dead branch. A guard that cannot be false, such as a check for an argument node that a call always carries, is dead code the coverage gate will catch, and it is also a defensive interior check the principles forbid. Leave it out.
+`honest-check` requires 100% line and branch coverage across its own source, so your new check function must contain no unreachable branches. Omit redundant defensive guards (such as testing whether a required grammar argument node exists), because the coverage gate catches dead branches and Honest Code forbids defensive interior checks.

@@ -1,52 +1,41 @@
 # The Type System That Nobody Designed
 
-## How removing classes revealed that pure functions were types all along
+## How removing stateful classes showed that pure validation tables already act as a type system
 
-I didn't set out to invent a type system. I set out to keep my code honest.
+I did not start out trying to build a type system; I started out trying to keep my code honest.
 
-Honest Code has one demand: every function should be transparent about what it does. What goes in, what comes out, what it touches, what it changes. No hidden state. No action at a distance. No method on an object that silently mutates three fields and triggers a cascade through an observer chain that nobody can trace.
+Honest Code asks you to make every function's inputs, outputs, side effects, and state changes explicit. A reader should never have to hunt through a class to discover that one method silently mutates three fields on `self` and triggers an observer chain somewhere else in the codebase.
 
-When you follow that demand rigorously, classes become difficult to justify. Classes make dishonesty easy. A class is a bag of state with methods that can reach into that bag at any time, from any method, in any order. The state is hidden behind `self`. The mutations are implicit. The interactions between methods are invisible. You have to read every method to understand any method. That's not transparent. That's not honest.
+When you hold code to that standard, classes quickly get in the way. A class bundles mutable state behind `self` and lets any method read or change it in any order, so you cannot understand one method without reading the entire class. I stopped reaching for classes because every time I tried to write transparent code inside one, the class worked against me. When I switched to pure functions, plain dictionaries with named keys, one-way pipelines, and I/O isolated at the boundaries, my code became simpler to read, test, and reason about.
 
-So I stopped reaching for classes — not as a dogmatic stance, but because every time I tried to write honest code inside a class, the class fought me. Pure functions, typed dictionaries, flat composition, I/O at the boundary. The code became easier to write, easier to read, easier to test, easier to trust. Not because I'd adopted a methodology, but because honesty has structural consequences.
-
-What I didn't expect was what happened next: a type system fell out of the honest architecture. Not one I designed. One that was already there, hidden behind the dishonesty I'd removed.
+To my surprise, those exact structural choices also produced a working type system on their own.
 
 ---
 
-## The problem that revealed it
+## The problem that surfaced it
 
-The Honest Framework has a browser library that adds behavior to HTML through attributes. You write `hf-format="currency"` and `hf-currency="USD"` on a `<span>`, and the framework formats the number inside it as US dollars. No JavaScript to write. The attribute declares the intent; the library handles the mechanism.
+The Honest Framework ships a browser library attaching behavior to HTML tags through attributes. When you write `hf-format="currency"` and `hf-currency="USD"` on a `<span>`, the library formats the text inside it as US dollars without custom JavaScript. When each parameter has its own attribute name (`hf-format`, `hf-currency`, `hf-decimals`), the parser knows immediately which slot each value fills.
 
-This works cleanly when each attribute has its own name: `hf-format`, `hf-currency`, `hf-decimals`. The attribute name tells you the slot. The value tells you the content. Straightforward parsing.
-
-But I kept running into cases where a single attribute would be cleaner:
+In real markup, however, a single compact attribute is often much cleaner:
 
 ```html
 <span hf="currency USD 2">1299.99</span>
 ```
 
-Three tokens. No attribute names to separate them. Just a space-delimited string. The question becomes: which token means what?
+Here you have three space-separated tokens in one string, with no attribute names telling the parser which token fills which slot. In a compiled language with nominal types, the compiler can inspect the types of `"currency"`, `"USD"`, and `"2"` and bind them automatically—Java's Manifold project does this with adjacent expressions. In a browser attribute, however, you only receive a plain string.
 
-In a statically typed language, this is easy. The compiler knows that `"currency"` is a format name, `"USD"` is a currency code, and `"2"` is an integer. It resolves them to parameters based on their types. Java's Manifold project does exactly this: adjacent expressions bind based on compile-time type information.
+Programmers usually reach for one of two ways to parse that string, and both have serious downsides:
 
-But I don't have a compiler. I have a browser. Everything is a string. There are no types.
+- **Positional parsing:** You assume token 1 is always the format, token 2 is the currency, and token 3 is the decimal count. The parser breaks as soon as you omit an optional parameter or add a new one, and readers have to memorize argument order instead of reading self-identifying values.
+- **Heuristic detection:** You run each token through regexes and guess with confidence scores, treating `"100"` as probably a number and maybe a year. Guessing introduces ambiguity, non-determinism, and fallback branches whenever scores are close.
 
-The standard solutions are:
-
-**Positional parsing.** Token 1 is the format, token 2 is the currency, token 3 is the decimal count. Rigid, fragile, breaks the moment you want to skip a parameter or add a new one. Also dishonest: the meaning is determined by memorized order, not by the data itself.
-
-**Heuristic detection.** Run each token through a series of regex patterns, assign confidence scores, pick the best match. `"100"` is *probably* a number (85% confidence), *maybe* a year (40%). Ambiguous, non-deterministic, and requires fallback logic for low-confidence matches. The opposite of honest.
-
-Neither option was acceptable. Positional parsing is too brittle. Heuristic detection is too uncertain. And both violate the core Honest Code principle: **the data should say what it is, not rely on position or guessing.**
+Both approaches break the core rule of Honest Code: values should carry their own unambiguous meaning instead of relying on position or guesswork.
 
 ---
 
-## The insight that was already there
+## Seeing validation tables as types
 
-I was staring at the problem when I noticed something I'd been doing all along without naming it.
-
-In the formatting library, I already had sets of known values:
+While working through that parsing snag, I realized my formatting library already contained everything I needed. I had already written finite sets of known values:
 
 ```javascript
 const FORMAT_NAMES   = new Set(['currency', 'number', 'percent', 'date', 'phone'])
@@ -54,40 +43,32 @@ const CURRENCY_CODES = new Set(['USD', 'EUR', 'GBP', 'JPY', 'CAD'])
 const STYLE_NAMES    = new Set(['short', 'medium', 'long', 'full'])
 ```
 
-And I already had predicate functions for open patterns:
+I had also written predicate functions for open-ended patterns:
 
 ```javascript
 const isInteger = (s) => /^\d+$/.test(s)
 const isBoolean = (s) => s === 'true' || s === 'false'
 ```
 
-These were just validation helpers. I'd written them as utilities without thinking about what they actually were. But when I looked at them through the lens of the binding problem, I saw it:
+I had treated those sets and predicates as routine validation helpers, yet each one already behaves as a type declaration. `FORMAT_NAMES` states that a token has type `format_name` if and only if it belongs to that set. You express the exact same membership rule as `class FormatName` in Java, using a direct set lookup instead of class instantiation.
 
-**Each of those functions is a type.**
+Any type system performs three jobs, and pure boolean recognizers handle all three:
 
-`FORMAT_NAMES` is a type declaration. It says: "a token is of type *format_name* if and only if it is a member of this set." That's the same thing `class FormatName` says in Java: it defines membership in a category. The mechanism differs (set lookup vs. class instantiation), but the logical structure is identical.
+- For **classification**, `CURRENCY_CODES.has("USD")` returns `true`, so the recognizer assigns `"USD"` to the `currency_code` category.
+- For **legal bindings**, a binding table maps `currency_code` to the `currency` slot, telling the pipeline where to place the token in the input dictionary.
+- For **deterministic rejection**, `CURRENCY_CODES.has("banana")` returns `false`. The recognizer never assigns a confidence score or falls back silently; it rejects unrecognized values cleanly every time.
 
-A type system does three things:
-
-1. Classifies values into categories
-2. Defines legal operations between categories
-3. Rejects invalid combinations
-
-A pure function that returns a boolean does all three:
-
-1. **Classification:** `CURRENCY_CODES.has("USD")` returns `true`. "USD" is classified as a currency code.
-2. **Operations:** A binding table says "if a token is classified as *currency_code*, it fills the *currency* slot." That's a legal operation between a type and a semantic role.
-3. **Rejection:** `CURRENCY_CODES.has("banana")` returns `false`. "banana" is not a currency code. It's not approximately a currency code. It's not a currency code with 12% confidence. It's rejected. Deterministically. Every time.
-
-I didn't need a compiler. I didn't need type annotations. I didn't need Pydantic or Zod or TypeScript. The sets and predicates I'd already written for validation *were* the type system. I just hadn't called them that.
+I did not need a compiler, inline annotations, Pydantic, Zod, or TypeScript to resolve those tokens. The validation sets and predicates I had already written were already acting as a type system.
 
 ---
 
-## From insight to architecture
+## Turning the pattern into a two-layer design
 
-Once I saw it, the rest followed quickly.
+Once I saw how those pieces fit together, I split the design into two small layers.
 
-**Layer 1: Vocabulary.** Every pure function from `String → Boolean` is a type predicate. A collection of them is a vocabulary. Sets handle closed domains; predicates handle open ones.
+### Layer 1: Vocabulary
+
+Every pure function from `String -> Boolean` acts as a type recognizer, and you group them into a vocabulary. You use finite sets for closed domains and predicate functions for open ones:
 
 ```python
 format_vocab = vocabulary({
@@ -98,7 +79,9 @@ format_vocab = vocabulary({
 })
 ```
 
-**Layer 2: Binding.** A flat table that maps resolved type names to semantic slot names in the manifest. This is all the binding machinery that exists: a dict lookup.
+### Layer 2: Binding
+
+You map classified type names to named keys (slots) in the **manifest**—the plain dictionary your downstream function receives—using a flat binding table:
 
 ```python
 format_binding = binding({
@@ -109,17 +92,19 @@ format_binding = binding({
 })
 ```
 
-`classify(["currency", "USD", "2"], format_vocab, format_binding)` returns:
+When you call `classify(["currency", "USD", "2"], format_vocab, format_binding)`, it returns:
 
 ```python
 {"format": "currency", "currency": "USD", "precision": "2"}
 ```
 
-Order independent. `["USD", "2", "currency"]` produces the same result.
+Because the classifier inspects each token's value instead of its index, `["USD", "2", "currency"]` produces the exact same dictionary.
 
-**Composed types.** The obvious solution to context-sensitive binding is a third mechanism: a side table keyed on pairs of types. An integer after `"currency"` means decimals; after `"date"` it means year. But a side table is a separate moving part, and it breaks order independence unless you define what "after" means. Composed types handle context inside the vocabulary itself, with no third mechanism required.
+### Composed types for context-sensitive slots
 
-A composed type matches when specific base type classifications are all present in the input, and captures the value of one of them:
+Sometimes a token's meaning depends on what else arrived in the same input. For instance, you want an integer paired with `"currency"` to mean decimal places, while an integer paired with `"date"` might mean a year. If you build a separate pair-keyed side table for those cases, you add another moving part and risk breaking order independence. Instead, you express context directly inside the vocabulary with composed types.
+
+A composed type matches when every required base type appears in the input and captures the value of one of them:
 
 ```python
 format_vocab = vocabulary(
@@ -144,17 +129,19 @@ format_binding = binding({
 })
 ```
 
-`classify(["currency", "USD", "2"], format_vocab, format_binding)` returns:
+Now `classify(["currency", "USD", "2"], format_vocab, format_binding)` returns:
 
 ```python
 {"format": "currency", "currency": "USD", "decimals": "2"}
 ```
 
-Note that `"precision"` is absent. The integer was captured by `currency_precision`, so its base binding was suppressed. Change the input to `["number", "USD", "2"]` and `currency_precision`'s requirement is not met; the integer falls through to its base binding and `"precision": "2"` appears instead.
+Notice `"precision"` does not appear in the output: because `currency_precision` captured the integer token, the classifier suppressed the base `"integer"` binding. If you pass `["number", "USD", "2"]` instead, `currency_precision` does not match, so the integer binds to `"precision": "2"` as usual.
 
-The classify algorithm runs two passes to guarantee order independence: pass one classifies every token against base types; pass two resolves composed types against the full ticket set, then binds everything. No token's classification depends on what came before it in the input.
+To guarantee order independence, `classify` runs two passes. Pass one classifies every token against the base types, and pass two evaluates composed types against the complete token set before writing the final bindings. A token never changes meaning just because it appeared earlier or later in the string.
 
-**Maybe.** Slots can be declared optional. A maybe binding means: if no token matches this type, the slot is present in the manifest with value `Nothing` rather than absent or rejected. The manifest shape is fully predictable from the binding table regardless of what tokens arrive.
+### Optional slots with `maybe`
+
+When an input slot is optional, you wrap its target name in `maybe(...)` so the classifier still writes the key into the manifest with value `Nothing` whenever no matching token arrives. You can predict the exact manifest keys from the binding table alone:
 
 ```python
 binding({
@@ -164,92 +151,67 @@ binding({
 })
 ```
 
-The examples above are Python, and the notation is idiomatic Python. Implementations for every dynamic language that would benefit from this pattern are in progress: the same vocabulary, binding, and composition model expressed in the natural idioms of each language. Not every dynamic language is a target; statically typed languages already have type systems and don't need this one. But for the languages that are, the underlying algorithm is identical and the API surface adapts to what feels natural in that language.
+The snippets above use Python, and we are building matching idiomatic implementations for other dynamic languages. Statically typed languages already ship their own type systems, whereas dynamic languages share the exact same vocabulary, binding, and two-pass algorithm with APIs tailored to each language.
 
-There is a learning curve. Vocabularies, composed types, maybe bindings, two-pass classification: these are new concepts even for experienced programmers, and the notation makes that density visible. A VS Code extension is in development that substantially eases the burden: inline type resolution showing what each token classifies to, chain visualization, overlap detection, and honest-test integration running the exhaustive suite directly in the editor. The notation stays; the cognitive load of navigating it drops considerably.
+Vocabularies, composed types, `maybe` bindings, and two-pass classification do have a real learning curve, even for experienced programmers. To keep that overhead low, we are building a VS Code plugin that displays inline token classifications, visualizes pipelines, flags overlapping recognizers, and runs `honest-test` directly inside the editor.
 
-The same two-layer structure applies anywhere untyped strings arrive and typed, named data needs to come out the other side. Classification puts each token into a category; binding delivers it to the right slot in the manifest, which the downstream function receives as a plain dict with named keys. That delivery step is what "routed" means here: the manifest is the dispatch table.
-
-`classify(["currency", "USD", "2"], format_vocab, format_binding)` returns `{"format": "currency", "currency": "USD", "decimals": "2"}`.
-
-Order independent. Deterministic. Exhaustive. A token either matches or it doesn't. There is no confidence score, no fallback, no "probably."
+Anywhere raw strings enter your app and validated, named fields must come out, these two layers work identically: the recognizer assigns each token a category, and the binder routes it into the manifest dictionary your downstream function receives. Either a token matches a declared recognizer or the boundary rejects it explicitly—with no confidence scores and no silent fallbacks.
 
 ---
 
-## Stop guessing, start counting
+## Why bounded sets beat open type algebras for verification
 
-Here's where it gets interesting.
+Because a set has a known, finite size, you get a closed input space when you combine sets. With 150 `CURRENCY_CODES`, 4 `STYLE_NAMES`, and 5 `FORMAT_NAMES`, a three-token binding produces exactly `5 * 150 * 4 = 3,000` valid combinations. `honest-check` can verify that finite space structurally before commit, and `honest-test` can execute every combination live in milliseconds.
 
-A Set has a known, finite number of members. `CURRENCY_CODES` has 150 entries. `STYLE_NAMES` has 4. `FORMAT_NAMES` has 5. The total permutation space of a three-token binding across those vocabularies is `5 * 150 * 4 = 3,000`. That's not just statically checkable. It's exhaustively testable. You could enumerate every valid and invalid combination in a test suite that runs in milliseconds.
+Class-based type systems move in the opposite direction. In Java, unconstrained generics (`List<T>`) and wildcards (`List<?>`, `List<? extends Foo>`) leave the space of possible type states unbounded, forcing the compiler to rely on complex symbolic reasoning.
 
-Compare that to a class-based type system. In Java, generics blow the permutation space open. `List<T>` where T is unconstrained means the compiler has to reason about every possible type that could ever be substituted. Wildcard generics (`List<?>`, `List<? extends Foo>`) make it worse. The type space becomes effectively unbounded despite the nominal type system's apparent rigidity.
+With bounded vocabularies, you close the combination space the moment you write the tables. Before commit, `honest-check` walks every pipeline, collects the vocabulary tables at each step, and checks via set intersection that step *N+1* accepts every output step *N* can produce. In tests, `honest-test` executes every bounded combination live against your real code. At runtime, `honest-type` validates incoming tokens with the exact same tables.
 
-Pure function tables with bounded vocabularies invert this completely. The permutation space is closed at definition time. A pre-commit hook can walk every function chain, collect the recognizer tables at each link, and verify that the output classifications of one link are a subset of the accepted inputs of the next. Set intersection is the mechanism: trivial to implement, guaranteed correct because the vocabulary is exhaustive by construction.
+Compare that with mainstream tools:
 
-So the static checker and the runtime validator are the same operation, just invoked at different times. Same predicate tables, same results, zero drift between what the checker thinks and what the runtime does.
+- **TypeScript** checks types during compilation, then erases them before your code runs, leaving a gap between build time and production.
+- **Pydantic** validates fields when you construct objects at runtime, without a shared pre-commit contract check or exhaustive pipeline generator reading the same tables.
 
-TypeScript can't say that. The static checker and the runtime are fundamentally different beasts. The types literally don't exist when the code runs.
-
-Pydantic can't say that either. The runtime validator is real, but there's no static equivalent. The schema is checked at object construction time, not at the boundary where tokens arrive.
-
-Pure function tables check at both times, with the same code. That's something you’ve never seen before.
+When you drive pre-commit contract checks, exhaustive live tests, and runtime boundary validation from the same lookup tables, you close that gap completely.
 
 ---
 
-## The pipeline is the type system
+## Cheap validation lets every boundary be typed
 
-The real insight isn't about types. It's about cost. The framing "pure function tables are a type system" is true but undersells it.
+If you only think of pure lookup tables as a type system, you miss a huge practical payoff: speed.
 
-Set lookup is O(1). Predicate evaluation is a single function call. The classification chokepoint is so computationally cheap that it stops being an architectural concern. You can put it everywhere, at every function boundary, at every HTTP endpoint, at every DOM attribute, with zero guilt about performance.
+A set lookup runs in O(1) time, and a predicate is a single function call. Because the classifier costs almost nothing, you never have to trade safety for throughput by checking inputs only at the outer HTTP edge and trusting internal calls blindly. Contrast that with Pydantic's object instantiation, coercion, and error accumulation, or JSON Schema's recursive tree traversal.
 
-Compare that to Pydantic, which does object construction, field coercion, and error accumulation on every validation call. Or JSON Schema validation, which is recursive tree traversal. Or TypeScript, which does nothing at runtime at all.
-
-If validation is effectively free, you stop making tradeoffs between safety and performance. You don't skip validation at internal service boundaries to save cycles. You don't batch-validate at the edge and trust everything downstream. Every function boundary can be a typed boundary and the cost is negligible.
-
-But instead of sprinkling validation all over a codebase like fairy dust, the Honest Code path is to make it a compositional part of a function chain:
+Instead of scattering manual guards through individual functions, Honest Code builds classification and binding straight into the pipeline between steps:
 
 ```
 raw tokens → classify → bind → dispatch → next function → classify → bind → ...
 ```
 
-Every link in the chain declares its vocabulary. The chain itself handles classification and binding before dispatch. The function never sees an unclassified token. It only ever receives a resolved, named argument.
-
-This has a property worth naming: **it makes invalid states unrepresentable not through type annotations but through the structure of the pipeline itself.** A function downstream in the chain cannot receive an unrecognized token because the chain architecture physically prevents it from arriving. That's stronger than a type annotation, which is advisory. Stronger than a runtime validator, which is incidental. The pipeline is the type system.
+You declare a vocabulary for each pipeline link, and the pipeline runs classification and binding before invoking your code. A downstream function never sees an unclassified token because the pipeline physically stops invalid values before dispatch. Unlike advisory type annotations disappearing at runtime or manual checks someone can forget to call, the pipeline enforces the contract at every handoff.
 
 ---
 
-## The enemy of type safety is dishonesty
+## Hidden state is what makes dynamic code hard to verify
 
-I started with a simple demand: keep the code honest. Every function transparent about its inputs, outputs, and effects. Following that demand meant classes fell away, not because I banned them, but because they couldn't meet the standard. And in their absence, without intending to, I arrived at a type system that:
+Looking back, when I insisted on explicit inputs, explicit outputs, and pure functions, I pushed classes out of my codebase and uncovered a type system with six useful traits:
 
-- Works identically at pre-commit time and runtime
-- Has bounded, exhaustively testable permutation spaces
-- Costs effectively nothing to evaluate
-- Requires no compiler, no build step, no toolchain
-- Works in every dynamic language with zero modification
-- Composes by merging dictionaries
+- Runs the exact same vocabulary and binding tables for pre-commit checks, live exhaustive tests, and runtime validation
+- Produces finite, exhaustively testable input spaces on closed domains
+- Evaluates in O(1) set lookups with negligible runtime cost
+- Requires no compiler, build step, or annotation syntax
+- Works naturally across dynamic languages
+- Composes cleanly by merging dictionaries
 
-None of this was designed. It was discovered. The pure functions and sets were already there, doing honest validation work. The type system was latent in the code, waiting for someone to notice that a Set used for membership testing is structurally isomorphic to a type declaration.
-
-The standard industry argument has always been: *dynamic languages are unsafe because they lack a type system. You need static typing to catch errors early.*
-
-The honest counterargument is: *the enemy of early type checking is not dynamicism. It is dishonesty.*
-
-Classes make dishonesty easy. Hidden state, implicit mutation, unbounded permutation spaces: these are all forms of dishonesty, and they're what makes static analysis hard, slow, and occasionally wrong. When you demand honesty, transparent functions, explicit data flow, bounded vocabularies, the permutation space collapses to something a pre-commit hook can verify via set intersection in milliseconds.
-
-The entire "dynamic vs. static" framing is a thirty-year red herring. The real variable was always whether your code was honest about its types or hiding them behind class machinery. Honesty made the types visible. The type system was a consequence, not a goal.
+The usual industry line claims dynamic languages are unsafe because they lack static compilation, so teams must adopt a compiled type system to catch mistakes early. My experience with Honest Code points to a different culprit: hidden state, implicit mutation, and unbounded class hierarchies are what defeat early verification, not dynamic execution itself. When you write pure functions, pass plain dicts through one-way pipelines, and declare bounded sets, `honest-check` and `honest-test` catch contract errors in milliseconds.
 
 ---
 
-## What comes next
+## Where `honest-type` goes next
 
-The Honest Framework implements this as `honest-type`. Python and JavaScript ship first; Ruby and PHP follow. The goal is an idiomatic implementation for every dynamic language that can benefit from it, with the same recognizer tables and binding tables running at every boundary in the stack. HTTP request parameters, DOM attribute values, function chain inputs, database query results. One mechanism, every layer.
+The Honest Framework packages this model as `honest-type`, shipping for Python and JavaScript first, with Ruby and PHP to follow. Across every supported language, you put the same recognizer and binding tables at every boundary in the stack—HTML attributes in the browser, HTTP parameters in middleware, inputs to a pipeline, and results from database queries.
 
-The browser library classifies HTML attribute tokens. The server middleware classifies HTTP parameters. The function chain validates inputs at every link. The pre-commit checker verifies chain compatibility. All of them use the same code: a pure function that takes a string and returns a boolean.
-
-A Set membership check is the most primitive possible expression of "this value belongs to this category." Every type system ever built, classes, annotations, compilers, inheritance hierarchies, generic constraints, is a more elaborate way of answering that same question. The elaboration was never the goal. It was the cost of working around class-based architecture. Remove the classes, and the primitive is all you need.
-
-I didn't design a type system. I demanded honesty from my code, and the type system was what honesty looked like when the dishonesty was gone.
+When you check membership in a set, you ask the simplest possible question about types: does this token belong to this category? Classes, annotations, inheritance hierarchies, and generic constraints grew into elaborate machinery because teams tried to answer that question while tangling state and dispatch inside objects. Once you strip away stateful classes and keep domains explicit, simple sets and pure predicates give you the type safety you wanted from the start.
 
 ---
 

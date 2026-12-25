@@ -1,19 +1,19 @@
 # honest-check — intent notes
 
-honest-check is the static checker that enforces the Honest Code principles, and it is one of the two modules that are also the toolchain. It parses source with tree-sitter and reports violations as diagnostics. It never runs the code it checks. Every rule cites the spec rule it implements.
+`honest-check` enforces Honest Code structural contracts and `.hd` conformance, serving in the framework's toolchain alongside `honest-test`. It parses source files and `.hd` files with tree-sitter and reports structural violations without executing target code; `honest-test` and the runtime gates handle live verification (exhaustive closed-domain tests, 100% branch coverage, and mutation adequacy). Every diagnostic cites the rule it implements.
 
-These notes record why the code is shaped the way it is. They are the public half of that record: the formal contract lives in `specs/02-code-quality/honest-check-architecture.md`, and the working session notes live in the gitignored `.agents.md`. A note here is something we chose to publish for a reader, human or agent, who needs the reasoning and not just the rules.
+These notes explain why we shaped the implementation this way. You can find the formal contract in `specs/02-code-quality/honest-check-architecture.md` and local working notes in the gitignored `.agents.md`. We publish notes in this directory so programmers and agents can follow the design reasoning.
 
 ## Key subtleties
 
-A diagnostic carries a severity, and only an error blocks a commit. A warning and an info report and let the commit through. A rule lands as a warning when the codebase does not yet obey it, and is promoted to an error once the code is clean.
+Every diagnostic carries a severity, and only `error` blocks a commit. `honest-check` reports `warning` and `info` diagnostics without failing the build. We usually introduce new rules as warnings while migrating existing code, then promote them to errors once the codebase is clean.
 
-The rule catalogue is `specs/rules.json`, and it is the single list of every rule. The spec tables and the code must both agree with it, and `rules-check.py` fails the build when they drift. A rule the code emits but the catalogue does not name is undeclared; a rule the catalogue names but the code never emits is a phantom. Both are caught.
+`specs/rules.json` holds the single authoritative catalogue of rules. Both the specification tables and the Python implementation must match it, and `rules-check.py` fails the build on any drift. It catches undeclared rules (emitted by code but absent from the catalogue) and phantom rules (listed in the catalogue but never emitted).
 
-An adoption level is a named, closed set of rules a codebase declares it holds. `adoption.py` defines the levels. A rule not placed in any level still runs, but reports as info and blocks nothing, so a rule meant to have teeth must be placed.
+`adoption.py` defines adoption levels as named, closed sets of rules for a codebase. When you omit a rule from all levels, `honest-check` still runs it at `info` severity without blocking commits, so you must assign every blocking rule to a level.
 
-Every rule honest-check emits, honest-check's own code must pass. The module checks itself.
+`honest-check` enforces every rule it implements against its own source code.
 
 ## File Index
 
-- [adding-a-rule.md](adding-a-rule.md) — the four places a new rule must be registered, and the order to build it in. Read this before adding a rule; three of the four are easy to forget and a gate catches each.
+- [adding-a-rule.md](adding-a-rule.md) explains the four registration points and build order for adding a new rule, each verified by an automated gate.

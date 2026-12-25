@@ -1,163 +1,169 @@
 # honest-rca: Architecture Specification
 
-**Date:** July 2026 **Status:** Active **Author:** Adam Zachary Wasserman
+**Date:** July 2026 | **Status:** Active | **Author:** Adam Zachary Wasserman
 
 ---
 
-honest-rca is the debugging expression of the framework's *via negativa*. It finds the root cause of a failure without lying about having found it. It never says "X is the root cause" — a positive claim about causation is unfalsifiable, because you can never demonstrate that nothing upstream contributed. It says the honest thing instead: *under a stated evidence set and a stated method, the causal chain terminates at X, and no upstream factor was identified.* That claim is falsifiable (widen the evidence or sharpen the method and an upstream factor may appear) and reproducible (re-run under the same evidence and method). It is the same epistemology as the gate — attest what cannot be found, bound the claim, state the limit. The methodology is in `methodology/root-cause-analysis.md`; this spec turns it into a module of pure functions.
+`honest-rca` implements the framework's apophatic debugging discipline as a module of pure functions (see `methodology/root-cause-analysis.md`). You can never prove that no upstream factor contributed to an incident, so `honest-rca` never asserts "X is the root cause." Instead, it produces a falsifiable, reproducible negative claim: *under a stated evidence set and a stated method, the causal chain terminates at X, and no upstream factor was identified.* When you widen the evidence or sharpen the method, you may uncover an upstream factor; when you re-run with identical inputs, you reproduce the exact output.
 
 ## 1. Purpose and Scope
 
 ### 1.1 The abstract requirement
 
-Given a precisely-stated failure, a bounded body of evidence, and a versioned causal method, honest-rca traces the causal chain to a fixpoint and emits a **bounded-completeness attestation**: a record that names the terminus, the evidence it searched, the method it used, the edges it could only judge (not ground), and the bound — what may lie outside the evidence or be invisible to the method. The attestation is the negative claim, never the positive one.
+Given a precisely stated symptom, a bounded set of evidence, and a versioned causal method, `honest-rca` traces upstream edges to a fixpoint and returns a **bounded-completeness attestation** (`Attestation`). `honest-rca` records the terminus, the evidence searched, the method version, any judgment-only edges, and the explicit bound (items outside the evidence or invisible to the method), always expressing a bounded negative claim.
 
 ### 1.2 Which bug categories this eliminates (poka-yoke)
 
-honest-rca exists to make a specific category of bug structurally impossible: **the fake root cause** — a positive, unbounded causal claim paired with a local patch ("it failed because `X` was `None`" → add a `None` check). Fake RCA is recognizable by what it omits: no evidence set, no method, no termination, no bound. It reads as done and usually is not — the *category* of failure stays reachable and the next instance wears a different mask.
+`honest-rca` prevents **fake root cause analysis**, where someone pairs an unbounded causal guess with a local patch (such as "it failed because `X` was `None`, so add a `None` check"). Without an evidence set, method version, termination point, or bound, local patches leave the underlying bug category reachable elsewhere.
 
-The poka-yoke: a root-cause claim is representable in honest-rca only as an `Attestation`, and an `Attestation` is well-formed only when it carries its evidence hash, its method version, its terminus, its marked (judgment) edges, and its bound. A claim missing any of these is not a weaker attestation — it is not an `Attestation` at all; `validate_attestation` refuses it. The positive, unbounded claim has no representation. Additionally, when the terminus is a **design root** — a bug category, not an instance — the attestation is well-formed only when it names the category and the poka-yoke that closes it, enforcing the methodology's rule that a fix which cannot name the category it eliminates has not reached a design root.
+To keep unbounded guesses unrepresentable, `honest-rca` accepts root-cause claims only as `Attestation` records. `validate_attestation` rejects any `Attestation` missing its `evidence_hash`, `method_version`, `terminus`, `marked_edges`, or `bound`. When the terminus represents a **design root** (a bug category rather than a single incident), `validate_attestation` also requires both `category` and `poka_yoke`, ensuring you name the bug category a fix closes.
 
 ### 1.3 Relationships
 
-honest-rca composes three already-built modules and owns none of their concerns:
+`honest-rca` composes three existing modules without duplicating their responsibilities:
 
-- **honest-observe** is where the evidence comes from. The unified event log and the canonical per-request record colocate control flow, queries, faults, and timing, so the causal graph is read from recorded fact rather than reconstructed by guess. honest-rca reads observe's records as evidence items; it does not emit or store events.
-- **honest-parse / honest-check** ground the *deterministic* causal edges. A data-flow or control-flow dependency between two code sites is a parsed fact, not a judgment. honest-rca reads those relations; it does not re-parse.
-- **poka-yoke** (`principles/poka-yoke.md`) is where a design-root terminus goes. honest-rca finds the fixpoint; the poka-yoke closes the category. honest-rca records the named category and the poka-yoke reference; it does not implement the fix.
+- **`honest-observe`** supplies recorded event evidence. Its unified event log and per-request records colocate control flow, queries, faults, and timestamps so `honest-rca` reads observed facts instead of guessing; `honest-rca` never emits or stores events.
+- **`honest-parse` and `honest-check`** supply deterministic code relations. Data-flow and control-flow links between code sites come from parsed syntax trees; `honest-rca` reads those relations without re-parsing.
+- **`poka-yoke`** (`principles/poka-yoke.md`) receives design-root findings. `honest-rca` locates the fixpoint and records `category` and `poka_yoke`, while programmers implement the structural fix elsewhere.
 
 ### 1.4 What honest-rca covers
 
-- The evidence set `E`: a bounded, snapshot-hashable body of evidence items.
-- The method `M`: a versioned set of enabled causal signals and a traversal rule.
-- The causal graph built by applying `M`'s signals to `E`.
-- The fixpoint traversal from the symptom to the terminus `X`.
-- The attestation: the bounded-completeness statement, and its validation.
-- The bound: what lies outside `E` or is invisible to `M`, computed and stated.
-- The design-root obligation: name the category and the poka-yoke.
+`honest-rca` defines seven core elements:
+
+- `EvidenceSet` (`E`), a bounded, snapshot-hashable collection of evidence items;
+- `Method` (`M`), a versioned set of enabled causal signals plus an upstream traversal rule;
+- `CausalGraph`, built by applying `M`'s enabled signals to `E`;
+- fixpoint traversal (`trace` and `terminus`) from a symptom to `X`;
+- `Attestation` assembly (`attest`) and validation (`validate_attestation`);
+- `Bound` computation (`bound`) stating what lies outside `E` or stays invisible to `M`; and
+- design-root enforcement requiring `category` and `poka_yoke`.
 
 ### 1.5 What honest-rca does not cover
 
-- Collecting evidence from the world (reading logs, running blame, querying traces). honest-rca does not do that collecting; a Symptom is described by a person, and the evidence is assembled from honest-observe, honest-parse, and version history.
-- Deciding the fix or applying it — honest-rca finds and bounds the terminus; poka-yoke design and the patch are elsewhere.
-- Program analysis from scratch — the deterministic relations (data/control flow, change sets, timestamps) are read from parse/observe/history, not recomputed.
+`honest-rca` leaves three tasks outside the module:
+
+- **Collecting evidence:** Callers describe `Symptom` and assemble `EvidenceItem` lists from `honest-observe`, `honest-parse`, and git history.
+- **Choosing or writing fixes:** `honest-rca` identifies and bounds the terminus, while programmers design and apply the poka-yoke fix.
+- **Re-analyzing source code:** `honest-rca` consumes precomputed data-flow, control-flow, co-change, and timing relations rather than re-parsing source.
 
 ---
 
 ## 2. The Causal IR
 
-Every value honest-rca handles is a plain record — data, no behaviour. The records are language-agnostic patterns; a language implementation realizes them as its idiomatic immutable record.
+`honest-rca` operates exclusively on immutable data records with no attached methods. Implementers in each target language represent these records using their idiomatic immutable record type.
 
-- **`Symptom`** — the observed failure, stated precisely and kept separate from any guess at its cause: `{id, description, site}` where `site` is the evidence-item id where the failure was observed. A `Symptom` names *what happened*, never *why*.
-- **`EvidenceItem`** — one piece of the bounded evidence: `{id, kind, ref, flows_to, controls, changed_with, precedes, category}`. `kind` is an evidence kind (§2.1). `ref` locates the item (a code site, an event id, a commit, a config key, a deploy-timeline entry). The four relation fields carry the *recorded* relations honest-rca grounds edges on, one per deterministic signal, each a list of downstream item ids (the effects this item causes): `flows_to` (data dependency, from parse), `controls` (control-flow gating, from parse), `changed_with` (co-change, from history), `precedes` (temporal happens-before, from observe). An item that carries no relation to a given node cannot be linked to it by a deterministic signal. `category`, when non-empty, marks the item as a **design root** (§8) and names the bug category it represents; an ordinary evidence item leaves it empty.
-- **`EvidenceSet`** (`E`) — `{items, hash}`. `hash` is derived by `evidence_hash` (§3) and is the reproducibility key: the same items yield the same hash, and an attestation is re-verifiable only against the `E` its hash names.
-- **`CausalEdge`** — a directed cause→effect link: `{cause, effect, signal, marked}`. `signal` is a signal kind (§2.1). `marked` is `true` exactly when `signal` is `judgment` — the "pseudo" in a pseudo-proof, reproducible only up to the judge's version. A grounded edge (`marked = false`) is a recorded fact; a marked edge is a reserved judgment.
-- **`Method`** (`M`) — `{version, signals, traversal}`. `version` makes the method reproducible. `signals` is the set of enabled signal kinds (which grounds `M` will accept). `traversal` is the upstream-traversal rule (§6). More enabled deterministic signals means fewer marked edges means closer to a proof.
-- **`CausalGraph`** — `{nodes, edges}` over `E`: the edges `M` produced from `E`'s recorded relations.
-- **`Bound`** — the stated limit: `{outside_evidence, invisible_to_method}`. `outside_evidence` lists item ids referenced by the evidence but absent from `E` (a cause may lie there). `invisible_to_method` lists endpoints of referenced deterministic edges whose own signal did not ground them (a cause may hide in a signal `M` did not run). A `Bound` is always present, even when both lists are empty — an empty bound is a *stated* empty bound, not an omitted one.
-- **`Attestation`** — the output, the negative claim: `{symptom, evidence_hash, method_version, terminus, chain, marked_edges, bound, category, poka_yoke}`. `terminus` is the node past which the bounded search finds nothing. `chain` is the traced path from symptom to terminus. `marked_edges` are the judgment edges the chain relied on. `bound` is the `Bound`. In a valid attestation, `category` and `poka_yoke` are both non-empty strings exactly when the terminus is a design root (§8). Both fields are the empty string for an ordinary terminus. The record has no field that asserts "X is the root"; its semantics are fixed as the negative — *terminates at `terminus`; no upstream factor identified under `evidence_hash` and `method_version`.*
+- **`Symptom`** captures `{id, description, site}`, where `site` names the evidence-item id where you observed the failure. You write *what happened* in `Symptom`, never *why*.
+- **`EvidenceItem`** captures `{id, kind, ref, flows_to, controls, changed_with, precedes, category}`. `kind` comes from the evidence vocabulary (§2.1), and `ref` locates the artifact (code site, event id, commit, config key, or deploy entry). Four relation lists store downstream item ids for deterministic signals: `flows_to` (data dependency from `honest-parse`), `controls` (control-flow gating from `honest-parse`), `changed_with` (co-change from history), and `precedes` (temporal happens-before from `honest-observe`). Without a recorded relation to a target, deterministic detectors emit no edge to it. When non-empty, `category` marks a **design root** (§8) and names its bug category; ordinary items set `category` to `""`.
+- **`EvidenceSet` (`E`)** stores `{items, hash}`. `evidence_hash` (§3) computes `hash` as the reproducibility key so identical items always yield the same digest and auditors can re-verify against the exact `E`.
+- **`CausalEdge`** stores a directed cause→effect link `{cause, effect, signal, marked}`, where `signal` comes from §2.1. `marked` is `true` if and only if `signal` is `judgment`, distinguishing reserved human judgments from grounded factual edges (`marked = false`).
+- **`Method` (`M`)** stores `{version, signals, traversal}`. `version` pins reproducibility, `signals` lists enabled signal kinds, and `traversal` names the upstream rule (§6). When you enable more deterministic signals, `honest-rca` grounds more of the chain in recorded facts and relies on fewer judgment edges.
+- **`CausalGraph`** stores `{nodes, edges}` built from `E` under `M`.
+- **`Bound`** stores `{outside_evidence, invisible_to_method}`. `outside_evidence` lists item ids referenced by relations in `E` yet absent from `E`. `invisible_to_method` lists endpoints of referenced deterministic edges left ungrounded by their own signal. `honest-rca` always populates `Bound`, so an empty bound states explicitly that no gaps were found.
+- **`Attestation`** stores `{symptom, evidence_hash, method_version, terminus, chain, marked_edges, bound, category, poka_yoke}`. `terminus` names where the bounded search stopped, `chain` lists the path from symptom to terminus, `marked_edges` lists the judgment edges used along `chain`, and `bound` holds the `Bound`. In any valid `Attestation`, `category` and `poka_yoke` are both non-empty if and only if `terminus` is a design root (§8); otherwise both are `""`. No field asserts "X is the root"—`Attestation` always states *terminates at `terminus`; no upstream factor identified under `evidence_hash` and `method_version`.*
 
 ### 2.1 Bounded vocabularies
 
-Three closed vocabularies make honest-rca exhaustively testable (honest-test builds the Cartesian product):
+We close three vocabularies so `honest-test` can generate exhaustive Cartesian-product suites:
 
-- **Evidence kinds:** `code`, `event`, `history`, `config`, `deploy`. The five sources the methodology names.
-- **Signal kinds:** `dataflow`, `controlflow`, `change_correlation`, `temporal`, `judgment`. The first four are deterministic grounds; `judgment` is the marked, reserved-judgment edge.
-- **Bound kinds:** `outside_evidence`, `invisible_to_method`. The two ways the bounded search can be incomplete.
+- **Evidence kinds:** `code`, `event`, `history`, `config`, and `deploy` (the five methodology sources).
+- **Signal kinds:** `dataflow`, `controlflow`, `change_correlation`, `temporal`, and `judgment` (four deterministic grounds plus reserved judgment).
+- **Bound kinds:** `outside_evidence` and `invisible_to_method` (the two completeness limits).
 
 ---
 
 ## 3. Evidence Assembly and the Hash
 
-`evidence_set(items) -> EvidenceSet` assembles a bounded evidence set and stamps its `hash`. `evidence_hash(items) -> str` is a pure, order-independent digest of the items: the same set of items in any order yields the same hash, and any change to an item's id, kind, ref, or relations changes it. The hash is what makes an attestation reproducible — re-deriving `E` and re-running `M` must reproduce the attestation exactly, and the hash is the key that proves the same `E` was searched.
+`evidence_set(items) -> EvidenceSet` builds a bounded evidence set and stamps its digest via `evidence_hash(items) -> str`. `evidence_hash` computes a pure, order-independent digest: reordering `items` keeps the hash identical, while changing any item's `id`, `kind`, `ref`, or relations alters it. Auditors verify reproducibility by checking that re-derived `E` matches `evidence_hash` and re-running `M` produces the exact same `Attestation`.
 
-The items come from observe's log, from blame, and from config; honest-rca does not read any of those. `evidence_set` takes the items and stamps the set's hash.
+Callers assemble `items` from `honest-observe` logs, version history, and config; `honest-rca` performs no I/O to gather them.
 
 ---
 
 ## 4. The Method
 
-A `Method` is the record `{version, signals, traversal}`, reproducible by construction. `M` is versioned because a marked (judgment) edge is reproducible only up to the judge's version; the attestation records `method_version` so a re-run is compared against the same method. `signals` is the enabled subset of the deterministic signal kinds plus, optionally, `judgment`; an edge whose signal is not enabled is not built. `traversal` names the upstream-traversal rule (§6). The more deterministic signals `M` enables, the more of the chain is grounded fact and the fewer edges are marked.
+`Method` carries `{version, signals, traversal}`. Because marked (`judgment`) edges reproduce only up to the judge's version, `attest` records `method_version` so auditors compare re-runs against the same method. `signals` enables a subset of deterministic signal kinds plus optional `judgment`, and `causal_graph` omits edges for disabled signals. `traversal` selects the upstream traversal rule (§6).
 
 ---
 
 ## 5. Edge Construction
 
-`causal_graph(evidence, method, judgments) -> CausalGraph` builds the graph by applying each enabled signal's detector to `E`, then adds the supplied `judgments` (marked edges) only when `judgment` is enabled in `M`. Detection is pure and dispatched by signal kind through a table, never an if/elif chain, and one detector serves every kind:
+`causal_graph(evidence, method, judgments) -> CausalGraph` runs each enabled deterministic detector on `E` and appends supplied `judgments` (marked edges) only when `judgment` is enabled in `M`. `honest-rca` dispatches purely by signal kind through a lookup table rather than an `if`/`elif` chain, using one parameterized detector:
 
-- **`signal_edges(evidence, kind) -> [CausalEdge]`** — a grounded edge for each recorded relation of one signal kind, read from the evidence-item key the kind maps to: `dataflow` from `flows_to` (the cause's value reaches the effect, read from parse), `controlflow` from `controls` (the cause's branch determines whether the effect executes, read from parse), `change_correlation` from `changed_with` (the cause changed together with the failure, read from history), and `temporal` from `precedes` (strict happens-before in the event log, read from observe). Empty where the relation is absent. One detector parameterized by the kind rather than one copy per signal.
+- **`signal_edges(evidence, kind) -> [CausalEdge]`** emits one grounded edge per recorded relation for `kind`, reading the mapped field on each `EvidenceItem`: `dataflow` reads `flows_to` (from `honest-parse`), `controlflow` reads `controls` (from `honest-parse`), `change_correlation` reads `changed_with` (from git history), and `temporal` reads `precedes` (from `honest-observe`). When a relation is absent, `signal_edges` returns an empty list.
 
-Each detector emits only edges its signal can ground from the recorded relations; a relation absent from the evidence produces no edge. `judgment` builds no edges of its own — a judgment edge is supplied explicitly, `marked = true`, for a link no deterministic signal can settle, and it enters the graph only when `judgment` is enabled in `M`.
+Each detector emits only edges supported by recorded relations. `judgment` generates no edges automatically; callers supply judgment edges explicitly with `marked = true` for links no deterministic signal settles, and `causal_graph` includes them only when `M` enables `judgment`.
 
 ---
 
 ## 6. Fixpoint Traversal
 
-`trace(graph, symptom) -> [id]` follows the graph upstream from the symptom's site, cause by cause, until it reaches a **fixpoint**: a node with no unvisited upstream cause in the graph scoped by `M`. At each step, select the lexicographically smallest unvisited cause id. Other causes remain in the graph. The returned chain is a duplicate-free path from the symptom to the terminus. On a cycle the traversal stops before revisiting a node, and the last unique node in the chain is the terminus. The result is independent of edge order. The terminus identifies where this bounded path stopped.
+`trace(graph, symptom) -> [id]` walks upstream from `symptom.site` until it reaches a **fixpoint** (a node with no unvisited upstream cause in `graph`). At each step, `trace` selects the lexicographically smallest unvisited cause id while leaving alternative causes in `graph`. `trace` returns a duplicate-free path from symptom to terminus regardless of edge order, stopping before revisiting any node on a cycle so the last unique node becomes the terminus.
 
-`terminus(chain) -> id` is the last node of a non-empty chain. When the symptom's site has no upstream edge at all, the chain is the symptom's site alone and the terminus is the symptom's site — a bounded search that found nothing upstream is itself an honest, if shallow, result.
+`terminus(chain) -> id` returns the final node of a non-empty chain. When `symptom.site` has no upstream edges, `trace` returns `[symptom.site]` and `terminus` returns `symptom.site`, reporting honestly that the bounded search found nothing upstream.
 
 ---
 
 ## 7. The Attestation and Its Validation
 
-`attest(symptom, evidence, method, graph, chain, poka_yoke) -> Attestation` assembles a draft of the negative claim: the terminus, the chain, the marked edges the chain relied on (read from `graph`), and the bound (§7.1). For each adjacent effect and cause in chain order, prefer a grounded edge over a parallel judgment. Include a judgment only when it supplies that selected step, with at most one judgment per step. It reads `evidence_hash` and `method_version` into the record so the claim carries its own reproducibility keys, and it copies the terminus item's `category` (empty for an ordinary terminus) and the supplied `poka_yoke` reference as given. The draft may contain a mismatched pair so `validate_attestation` can report the fault alongside other validation failures.
+`attest(symptom, evidence, method, graph, chain, poka_yoke) -> Attestation` builds a draft `Attestation` containing `terminus`, `chain`, the `marked_edges` used along `chain`, and `bound` (§7.1). For each adjacent `(effect, cause)` step in `chain`, `attest` prefers a grounded edge over a parallel judgment edge and includes at most one judgment edge per step (only when no grounded edge covers that step). `attest` copies `evidence_hash`, `method_version`, the terminus item's `category` (`""` for an ordinary terminus), and `poka_yoke` verbatim so `validate_attestation` can report any mismatch alongside other faults.
 
-`validate_attestation(attestation) -> [fault]` is the poka-yoke guard. It returns a fault for each missing element or category/poka-yoke mismatch:
+`validate_attestation(attestation) -> [fault]` checks every completeness requirement and returns a fault for each violation:
 
-- a `missing_evidence_hash` fault when the evidence hash is empty,
-- a `missing_method_version` fault when the method version is empty,
-- a `missing_terminus` fault when there is no terminus,
-- a `missing_bound` fault when the bound is absent (an *empty* bound is present and valid; an *absent* bound is not),
-- a `missing_poka_yoke` fault when the terminus is a design root — the attestation carries a `category` — but no poka-yoke is named (§8);
-- an `unexpected_poka_yoke` fault when the terminus is ordinary — the attestation carries an empty `category` — but a poka-yoke is named. Both poka-yoke faults identify `detail.field` as `poka_yoke`.
+- `missing_evidence_hash` when `evidence_hash` is empty;
+- `missing_method_version` when `method_version` is empty;
+- `missing_terminus` when `terminus` is empty;
+- `missing_bound` when `bound` is absent (an empty `Bound` is valid, while a missing `Bound` is not);
+- `missing_poka_yoke` when `category` is non-empty (design root) yet `poka_yoke` is empty (§8); and
+- `unexpected_poka_yoke` when `category` is empty (ordinary terminus) yet `poka_yoke` is non-empty. Both poka-yoke faults set `detail.field` to `"poka_yoke"`.
 
-An attestation for which `validate_attestation` returns no faults is a real RCA. One that omits its bound, its evidence, or its method is fake RCA, and it cannot pass. There is no positive-claim shape to validate — the fake claim is simply unrepresentable as a valid `Attestation`.
+When `validate_attestation` returns an empty list, `attestation` is a valid bounded-completeness RCA. Because `Attestation` has no schema for an unbounded positive claim and `validate_attestation` rejects missing hashes, versions, or bounds, fake RCA cannot pass validation.
 
 ### 7.1 The bound is computed, not asserted
 
-`bound(evidence, graph) -> Bound` derives the limit from fact. `outside_evidence` is the set of item ids that the evidence's relations reference but that are not themselves items in `E` — a cause may lie in one of them. `invisible_to_method` is the set of referenced deterministic edges that the graph did not ground with the same cause, effect, and signal. A judgment or a different deterministic signal on the same endpoints does not ground the missing signal. Report a cause and effect as one `cause->effect` string whether one or several missing signals connect them. The bound is stated on the attestation's face; it is what makes the claim honest and checkable, exactly the discipline that a positive "X is the root" hides.
+`bound(evidence, graph) -> Bound` computes search limits directly from `E` and `graph`. It puts every referenced item id absent from `E` into `outside_evidence`, and puts every referenced deterministic edge left ungrounded by its matching `(cause, effect, signal)` into `invisible_to_method`. Neither a judgment edge nor a different deterministic signal between the same endpoints grounds a missing signal. `bound` emits each affected pair once as `cause->effect` even when multiple signals miss it.
 
 ---
 
 ## 8. The Design Root and the Poka-Yoke
 
-`terminus_is_design_root(item) -> bool` holds when the terminus item carries a non-empty `category` — that is, when it is a design decision rather than an instance: a missing invariant, an unowned mutation, an unbounded input, a bug *category*. When it holds, the honest fix is the poka-yoke that makes the category unrepresentable, and the attestation must name both the category it eliminates and the poka-yoke that closes it. The `category` is carried on the attestation, copied from the terminus item; `validate_attestation` enforces the other half: a design-root attestation — one carrying a `category` — with no `poka_yoke` fails, as does an ordinary attestation carrying a `poka_yoke`. This is the methodology's rule made structural — a fix that cannot name the category it eliminates has not reached a design root, and honest-rca will not attest that it has.
+`terminus_is_design_root(item) -> bool` returns `true` when `item.category` is non-empty, marking a systemic bug category (such as a missing invariant, an unowned mutation, or an unbounded input) rather than a one-off incident. For a design root, programmers close the category with a poka-yoke, and `Attestation` must name both `category` and `poka_yoke`. `attest` copies `category` from the terminus item while `validate_attestation` rejects design roots lacking `poka_yoke` and ordinary termini carrying one.
 
 ---
 
 ## 9. honest-check Integration
 
-honest-rca adds no new static rule of its own; the guard it needs is a *runtime* one and lives in `validate_attestation` (§7), because an attestation's completeness is a property of a produced value, not of source text — the same division honest-check and honest-test hold everywhere. The static surface honest-check already enforces (no classes, dict-dispatch, pure functions, I/O at the boundary) applies to honest-rca's own source unchanged.
+`honest-rca` adds no new structural check rule to `honest-check`; instead, `validate_attestation` (§7) enforces completeness at runtime on produced `Attestation` records. `honest-check` applies all existing structural rules (no classes, dict-dispatch, pure functions, I/O at boundaries) directly to `honest-rca`'s source code.
 
 ---
 
 ## 10. honest-test Integration
 
-Because the signal, evidence, and bound vocabularies are closed (§2.1), honest-test generates exhaustive tests automatically: every signal detector is exercised over evidence with and without its recorded relation; every evidence kind appears at a terminus; every way an attestation can be malformed is verified to produce its fault; and the bounded-completeness invariant is checked — the same `E` and `M` reproduce the same attestation. No developer input is required beyond the vocabularies.
+Because the signal, evidence, and bound vocabularies are closed (§2.1), `honest-test` generates exhaustive tests automatically. The test suite exercises every signal detector with and without recorded relations, places every evidence kind at a terminus, verifies that every malformed `Attestation` yields its expected fault, and confirms reproducibility (identical `E` and `M` produce identical attestations). Programmers supply only the vocabularies.
 
 ---
 
 ## 11. Composition Contracts
 
-- **reads observe:** evidence items of kind `event` carry `precedes` from observe's log ordering and request-id join; honest-rca never emits events.
-- **reads parse/check:** evidence items of kind `code` carry `flows_to` from parse's data/control-flow facts; honest-rca never re-parses.
-- **reads history:** evidence items of kind `history` carry `changed_with` from blame/change sets.
-- **feeds poka-yoke:** a design-root attestation names the category and references the poka-yoke; honest-rca does not implement the fix.
+`honest-rca` connects to four adjacent modules purely through data:
 
-honest-rca's decisions are pure functions of the evidence, the symptom, and the method it works on.
+- **`honest-observe`:** `event` items supply `precedes` from log ordering and request-id joins; `honest-rca` never emits events.
+- **`honest-parse` and `honest-check`:** `code` items supply `flows_to` and `controls` from syntax-tree analysis; `honest-rca` never re-parses source.
+- **Version history:** `history` items supply `changed_with` from commit and blame sets.
+- **Poka-yoke fixes:** Design-root attestations name `category` and `poka_yoke`, while programmers implement the fix separately.
+
+All `honest-rca` functions compute purely from the supplied evidence, symptom, and method.
 
 ---
 
 ## 12. Conformance
 
-honest-rca's conformance is the apophatic discipline made checkable:
+`honest-rca` verifies its apophatic contract through six conformance invariants:
 
-- `evidence_hash` is order-independent and change-sensitive; the same items reproduce the same hash.
-- each deterministic signal detector emits exactly the grounded edges its recorded relation supports, and none where the relation is absent.
-- `trace` reaches a fixpoint on every graph, including cyclic ones, and returns the symptom's site alone when nothing is upstream.
-- `bound` lists every referenced-but-absent item and every ungrounded referenced edge, and an empty bound is stated, not omitted.
-- `validate_attestation` returns no faults for a well-formed attestation and the precise fault for each omission, including the design-root category and poka-yoke obligations.
-- the bounded-completeness invariant: a fixed `E` and `M` reproduce an identical attestation.
+- `evidence_hash` is order-independent and change-sensitive so identical items reproduce the same hash.
+- `signal_edges` emits exactly the grounded edges supported by recorded relations and none where a relation is absent.
+- `trace` reaches a fixpoint on every graph—including cyclic ones—and returns `[symptom.site]` when nothing lies upstream.
+- `bound` lists every referenced-but-absent item and every ungrounded deterministic edge, always emitting an explicit `Bound` even when empty.
+- `validate_attestation` returns no faults on valid attestations and emits the exact fault code for each omission or design-root mismatch.
+- Re-running with fixed `E` and `M` reproduces an identical `Attestation`.
 
-The conformance suite is `python/honest-rca/conformance/suite.json`, beside the module and proved by the value oracle on every run; its cases assert each contract above on planted evidence sets, and that no attestation asserts a positive "X is the root."
+The verification gate runs `python/honest-rca/conformance/suite.json` as a portable value oracle, testing each invariant on planted evidence sets and confirming that no `Attestation` asserts an unbounded positive "X is the root" claim.

@@ -6,17 +6,17 @@
 
 ## 1. Purpose and Scope
 
-honest-DOM is the client-side DATAOS implementation layer of the Honest Framework. It provides the JavaScript primitives that make the DOM the authority on state in honest-framework applications: `collect()`, `apply()`, `observe()`, `on()`, `send()`, and `replay()`.
+honest-DOM is the browser DATAOS layer of the Honest Framework. It provides the JavaScript primitives making the DOM the authority on state in honest-framework apps: `collect()`, `apply()`, `observe()`, `on()`, `send()`, and `replay()`.
 
-honest-DOM is not a framework. It is not a component library. It is a small, pure-function library that implements the DATAOS pattern — DOM As The Authority On State — defined in `honest-state-architecture.md`.
+honest-DOM is a small, pure-function library implementing the DATAOS pattern (DOM As The Authority On State) defined in `honest-state-architecture.md`.
 
 ### 1.1 Reference Implementation
 
-honest-DOM has one reference implementation, deliberately dependency-free:
+honest-DOM has one dependency-free reference module:
 
-**domx** — the canonical vanilla JavaScript implementation. Under 1KB gzipped. No dependencies. Works with HTMX, vanilla fetch, or any other transport. Available at [domx.software](https://domx.software).
+**domx** is the canonical vanilla JavaScript module. It ships under 1 KB gzipped with zero runtime dependencies, works with HTMX, vanilla `fetch`, or any other transport, and is available at [domx.software](https://domx.software).
 
-The zero-dependency rule is not incidental: it keeps the framework's test suite a closed system. Nothing external enters the gate, so every branch is reachable and provable from the framework's own code. A reference implementation that pulled in a UI framework (React, Vue, Svelte) would test against unverified third-party code and destroy that closure. Those framework adapters are therefore community contributions (§4), not reference implementations — the Foundation neither ships nor gates them and makes no conformance claim about them. `domx` is the normative reference for the API contract.
+Because we keep the reference module dependency-free, the test suite remains a closed system: every branch is reachable and verifiable from the framework's own code without pulling in unverified third-party libraries. Because UI framework adapters (React, Vue, Svelte) carry third-party dependencies, they belong to the community (§4) rather than the reference tier. The Foundation neither ships nor gates those adapters and makes no conformance claim about them; `domx` is the sole normative reference for the API contract.
 
 ### 1.2 What honest-DOM Owns
 
@@ -57,7 +57,7 @@ collect(manifest) → { [key]: value | [value] | null }
 - Returns a plain object; never modifies the DOM
 - Every call extracts fresh from the current DOM; no caching
 
-The manifest is the **static declaration of user state**: its keys are the user-state fields, and each entry's `selector` says which template elements hold that field. Because the templates are source the shared parser reads, and code generation from them is deterministic, the full set of user-state fields is knowable before the app runs. This is why honest-check can enforce the DOM-as-single-store rule (no second copy of user state outside the page) statically, from the templates — it is never a runtime question (honest-state §3).
+The manifest declares the app's user state: its keys name the state fields, and each entry's `selector` identifies the template elements holding that field. Because the shared parser reads templates deterministically, you know the complete set of state fields before the app runs, allowing the gate to enforce the DOM-as-single-store rule (no duplicate copy of user state outside the page) directly from templates at check time (honest-state §3).
 
 **Manifest entry format:**
 ```javascript
@@ -192,7 +192,7 @@ Removes the `domx:lastRequest` localStorage entry.
 
 ## 3. The HTMX Extension
 
-honest-DOM provides an HTMX extension that collects state automatically before every HTMX request. When the extension is active, developers never call `collect()` manually for HTMX interactions.
+honest-DOM provides an HTMX plugin collecting state automatically before every HTMX request. While the plugin is active, programmers never call `collect()` manually for HTMX interactions.
 
 **Activation:**
 ```html
@@ -222,21 +222,21 @@ The state is included as a flat JSON string in `_state`. Server-side, honest-py 
 </div>
 ```
 
-The nearest ancestor's `dx-manifest` wins. This allows scoped manifests for components that have independent state from the global application state.
+The nearest ancestor's `dx-manifest` wins, allowing scoped manifests for components holding independent state separate from the global app state.
 
 ---
 
 ## 4. Framework Adapters (community)
 
-Adapters that bind `domx` to a UI framework — React, Vue, Svelte — are community contributions, not reference implementations. Each carries its framework as a runtime dependency, so the Foundation ships none of them, gates none of them, and makes no conformance claim about any of them (§1.1). They are listed in §7.
+Adapters binding `domx` to a UI framework (React, Vue, Svelte) are community contributions listed in §7. Because each carries its framework as a runtime dependency, the Foundation does not ship, gate, or make conformance claims about them (§1.1).
 
-Every adapter obeys one contract, so DATAOS is preserved across frameworks:
+Every adapter obeys three rules to preserve DATAOS across frameworks:
 
-- **Re-export, do not reimplement.** Re-export `collect`, `apply`, and `observe` from `domx`; the read/write/observe semantics are `domx`'s, not the adapter's.
-- **Read the DOM through the framework's external-store primitive, never a duplicate store.** The DOM stays the single source of truth. A React adapter reads through `useSyncExternalStore` (subscribing via `observe`, snapshotting via `collect`) and never mirrors state into `useState`; an equivalent primitive is used elsewhere (Vue's `shallowRef` + `watchEffect`, Svelte stores). Any adapter that keeps a second copy of user state in framework state violates DATAOS and HC-ST002.
-- **No lifecycle hooks.** `useEffect`, `componentDidMount`, `ngOnInit`, and their kin are forbidden (§6, HC-P011). Subscription and teardown go through the external-store primitive's own subscribe/unsubscribe, which returns `observe`'s unsubscribe.
+- **Re-export rather than reimplement:** Re-export `collect`, `apply`, and `observe` from `domx`; `domx` owns the read, write, and observe semantics.
+- **Read the DOM through the framework's external-store primitive:** The DOM remains the single source of truth. A React adapter reads through `useSyncExternalStore` (subscribing via `observe` and snapshotting via `collect`) instead of mirroring state into `useState`; Vue (`shallowRef` + `watchEffect`) and Svelte (stores) use their equivalent primitives. If an adapter keeps a second copy of user state in framework state, it violates DATAOS and HC-ST002.
+- **Forbid lifecycle hooks:** `useEffect`, `componentDidMount`, `ngOnInit`, and equivalent lifecycle hooks are forbidden (§6, HC-P011). Route subscription and teardown through the external-store primitive's subscribe callback, returning `observe`'s unsubscribe function.
 
-A conventional React adapter surfaces `useDomState(manifest)`, `useDomValue(selector, read)`, `useDomArray(selector, read)`, and `useDomMap(selector, keyRead, valueRead)`, each a thin wrapper over `collect` on the matching manifest. These names are a convention for community adapters, not a framework-gated surface.
+By convention, a React adapter exposes `useDomState(manifest)`, `useDomValue(selector, read)`, `useDomArray(selector, read)`, and `useDomMap(selector, keyRead, valueRead)` as thin wrappers over `collect` on the corresponding manifest. These names are a community convention rather than a framework-gated surface.
 
 ---
 
@@ -244,7 +244,7 @@ A conventional React adapter surfaces `useDomState(manifest)`, `useDomValue(sele
 
 honest-DOM is the browser-side instrumentation layer for honest-observe. It emits events automatically via `navigator.sendBeacon()` to `/api/observe/ingest`. These events land in the same event log as server events and are joined by `request_id`.
 
-No developer code is required. The bootloader and domx instrument everything automatically. Every attribute classification, every DOM state change, every HTMX request and response is recorded.
+No programmer code is required. The bootloader and domx instrument attribute classification, DOM state changes, and HTMX requests and responses automatically.
 
 ### 5.1 Browser Event Envelope
 
@@ -278,7 +278,7 @@ domx emits four event types automatically. See `honest-observe-architecture.md �
 | `hf.browser.response` | HTMX response arrives (`htmx:afterRequest`) |
 | `hf.dom.changed` | `observe()` detects a manifest state change |
 
-**`hf.dom.changed` carries the changed slots and their new values only — never the previous value.** The browser keeps no copy of prior state: the DOM is the current state, and the *previous* value of any slot is already in the event log (event sourcing). honest-observe reconstructs it as a projection — the last recorded value for that slot — when the event lands. So the browser sends `{changed_keys, to}`; the `from` in the projected record is honest-observe's, derived from the log, kept by no one as a second copy. Asking the browser to send `from` would force exactly the hidden shadow copy DATAOS forbids.
+**`hf.dom.changed` carries only the changed slots and their new values, never previous values.** The browser keeps no copy of prior state: the DOM holds current state, and the event log already holds prior values. When an event arrives, honest-observe projects the previous value (`from`) from the last recorded value for that slot. The browser therefore sends `{changed_keys, to}`, avoiding any hidden shadow copy of state that DATAOS forbids.
 
 ### 5.4 Privacy
 
@@ -293,7 +293,7 @@ domx reads this tag at boot. If absent or not `"development"`, values are omitte
 
 ### 5.5 Reload Recovery
 
-A full page reload re-renders the page from the server and discards whatever user state lived only in the DOM — a half-filled form, a set of active filters. domx guards against that loss the same way `send`/`replay` cache a request (§2.5-2.7), but on *every* state change, not only on a server round-trip: each time `observe` detects a manifest change, domx writes the current manifest state to `localStorage` (a `cookie` where the value must survive a storage-cleared reload). This is the cache pattern (`honest-state-architecture.md §1.2`), not a shadow copy: it is written from the DOM on every change and read only after a reload, when the DOM it mirrors no longer exists, so it can never drift into a competing source of truth during normal operation. On load, domx restores from the cache — applying it over the freshly rendered page — so a change that never reached the server survives the reload. The cache is keyed and time-bounded exactly as `replay`'s is.
+A full page reload re-renders the page from the server and discards user state that lived only in the DOM, such as a half-filled form or active filters. To guard against that loss, domx applies the cache-and-restore pattern from `send()`/`replay()` (§2.5–§2.7) on every state change rather than only on server round-trips. Whenever `observe()` detects a manifest change, domx writes the current manifest state to `localStorage` (or a `cookie` when the value must survive a storage-cleared reload). On page load, domx reads that cache and applies it over the freshly rendered page so unsent changes survive the reload. Because the cache is written from the DOM on every change and read only after reload when the previous DOM no longer exists, it acts strictly as a recovery cache (`honest-state-architecture.md §1.2`) and cannot drift into a competing source of truth. The cache uses the same keying and TTL bounds as `replay()`.
 
 ---
 
@@ -301,21 +301,21 @@ A full page reload re-renders the page from the server and discards whatever use
 
 These patterns violate DATAOS and are forbidden in honest-framework applications. honest-check HC-P011 flags client-side lifecycle hooks that indicate these patterns.
 
-**Caching extracted state for backend requests.** Extract fresh immediately before every backend call. Never store extracted state in a variable and reuse it across multiple calls.
+**Caching extracted state for backend requests:** Extract fresh state immediately before every backend call instead of storing extracted state in a variable and reusing it across calls.
 
-**Hidden state in JavaScript variables.** Any variable that holds a copy of what the DOM says is a second source of truth. The DOM is the state.
+**Hidden state in JavaScript variables:** If you store a copy of DOM state in a JavaScript variable, you create a second source of truth; read directly from the DOM instead.
 
-**Extracting before DOM updates complete.** The HTMX extension handles timing automatically. For manual fetch calls, extract inside the function that sends the request, not before.
+**Extracting before DOM updates complete:** The HTMX plugin handles timing automatically. For manual `fetch` calls, extract state inside the function sending the request rather than beforehand.
 
-**Not using a manifest.** Scattered inline `querySelector` calls through business logic are not honest-DOM. The manifest is the declaration of what constitutes state. Use it.
+**Bypassing the manifest:** Replace scattered inline `querySelector` calls in business logic with a declared manifest so you explicitly enumerate all user state.
 
-**Using lifecycle hooks.** `useEffect`, `componentDidMount`, `addEventListener`, `ngOnInit` — these signal imperative DOM manipulation. HTMX attributes and `observe` handle all state synchronization declaratively; a framework adapter (§4) routes through its external-store primitive, never a lifecycle hook.
+**Using lifecycle hooks:** Lifecycle and listener hooks (`useEffect`, `componentDidMount`, `addEventListener`, `ngOnInit`) indicate imperative DOM manipulation. You should use HTMX attributes and `observe()` for declarative state synchronization, and route framework adapters (§4) through their external-store primitives.
 
 ---
 
 ## 7. Language Mapping
 
-honest-DOM is a client-side library. It runs in the browser. The implementation language is always JavaScript or TypeScript.
+honest-DOM is a browser-side library implemented in JavaScript or TypeScript.
 
 | Environment | Implementation | Status |
 |---|---|---|

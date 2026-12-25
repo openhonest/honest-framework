@@ -1,71 +1,71 @@
-# Glossary — the Honest Framework standard
+# Glossary — Honest Framework
 
-The specifications prefer plain language. A technical term appears in them only where a plain phrase would lose needed precision, and **every such term is defined here, in plain words.** If a term is not in this list, it should not be in the specs; if it is in the specs, it must be here. This is the standard's register of earned vocabulary, maintained as the specs change.
+We write the specifications in plain English wherever possible. We introduce a specialized term only when a paraphrase would blur an exact technical distinction, and we define every such term below.
 
-Two kinds of term earn a place: words the framework coins for its own concepts (which a plain phrase cannot replace without losing the concept), and the few general computing terms that are genuinely shorter and clearer than their plain paraphrase. Everything else is written out in plain language in the text itself.
+This glossary covers two groups of terms: names we coin for Honest Framework concepts, and standard computing terms we keep because they are shorter and clearer than repeating a paraphrase across the specs.
 
 ---
 
-## Words the framework coins
+## Framework terms
 
 | Term | Plain meaning |
 |---|---|
-| **manifest** | The flat bag of named values that flows through a request — `{name: value}`. The typed input every step receives and passes on. |
-| **recognizer** | A rule that looks at one input value and says which named kind it is, or says it matches nothing. |
-| **vocabulary** | The named set of kinds an application declares — its list of recognizers. The application's set of allowed shapes. |
-| **link** | One step in handling a request: a function that takes the manifest and returns it changed, or returns a fault. Marked as a boundary step when it is allowed to touch the outside world. |
-| **chain** | An ordered list of steps the manifest flows through, stopping at the first fault. A chain is itself a step, so chains nest. |
-| **guard** | An ordinary early-return precondition a developer writes in a link before a write — plain code, the same as any other business rule. |
-| **fault** | A reported problem, carried as plain data `{code, message, who-is-at-fault, detail}` — never thrown as an exception except at the outer edge. |
-| **rejection** | An input that could not be recognized or placed, carried as data in the manifest — not an error that stops the program. |
-| **`.hd`** | A module's architecture written down as data: its types, its functions and the column each belongs to, its chains, its boundaries, and its routes — in a form a machine can check and draw, independent of the language the module is written in. |
-| **column** | Which of the four parts of a module a function belongs to: the input boundary, the orchestrators, the pure functions, or the output boundary. A function's role fixes its column. |
-| **4-column diagram** | The framework's standard picture of a module, drawn left to right: input boundary, orchestrators, pure functions, output boundary. |
-| **intermediate representation (IR)** | The plain-data form the `.hd` reader produces from an `.hd` file — the single value the validator, the diagram renderer, and honest-check all read, so none of them touches the grammar directly. |
-| **static renderer** | The function that draws the 4-column diagram from the IR. It draws a given `.hd`; it does not let anyone draw *into* `.hd` (that is the commercial authoring surface). |
-| **slot** | The name a recognized value is stored under in the manifest. |
-| **binding** | The table that says which recognized kind goes into which slot. |
-| **boundary** | The edge of the program, and the only place a step may touch the outside world (read input, write output, read the clock, use the database). Everything inside is pure. |
-| **pure (function/step)** | Same input always gives the same output; it reads and writes nothing outside what it is handed. |
-| **mutator** | The one piece of code allowed to change a given piece of state. The rule: every declared piece of state has exactly one. |
-| **role** | The kind a function is declared as — recognizer, helper, link, orchestrator, or boundary. honest-check assigns it; honest-test picks a testing strategy from it. |
-| **supervisory function** | A function that wires pieces together and passes data along (an orchestrator, or a chain) rather than computing anything itself — tested by checking its joins, not by listing its inputs. |
-| **event log** | The append-only record of everything that happened — the single source of truth that projections are built from. |
-| **projection** | A derived view computed from the event log by a pure function (a dashboard, a count, a timeline). Recomputed from events, never stored as primary data. |
-| **aggregate** | The single thing a stream of events is grouped under (one order, one account); events for the same aggregate are numbered in order. |
-| **orphan** | A function with no declared role that nothing with a role can reach — so the test generator cannot reach it either (flagged HC-R001). |
-| **poka-yoke** | The guiding rule: every framework decision must make some named kind of bug impossible to even write, or it does not earn its place. |
-| **Set** | A finite, written-out list of allowed values for a kind — so every value can be listed and tested in full. (Capitalized to mark the framework concept, distinct from a general set.) |
-| **state machine** | A lookup table that says, for each current condition and each event, what the next condition is. Plain data; looking up the next condition is a pure step. |
-| **transition** | One row of a state machine: a (condition, event) pair and the condition it leads to. |
-| **Verification First** | The build order rule: the checker is built and turned on before the code it governs, so no code that fails the framework's own gate ever enters the repository. |
-| **conformance** | Meeting the standard. A conformance suite is the shared set of input/output cases an implementation must pass to count as correct. |
-| **Big State** (the thing the framework refuses) | Hidden state, undifferentiated state, and more than one source of truth — the failure modes the framework will not let you express. |
-| **DATAOS** | "DOM As The Authority On State" — the page itself holds the user's state; there is no separate copy of it in client-side code. |
-| **atom / molecule / organism** | The three component tiers: an atom is the smallest piece (a button, an input); a molecule composes atoms into one unit (a labelled field); an organism is a self-contained page section that talks to the server. |
-| **tenant** | One customer organization in a shared deployment; data and addressing can be scoped to a tenant. |
-| **subscriber** | In pub-sub messaging, something that registers to receive every message matching a topic. |
+| **manifest** | A manifest holds a flat dictionary of named values (`{name: value}`) flowing through a request. Each function in the pipeline receives the manifest and returns an updated copy or a fault. |
+| **recognizer** | A recognizer inspects a single raw input value and either assigns it to a named kind or reports no match. |
+| **vocabulary** | A vocabulary lists the closed, named set of kinds your app declares through its recognizers, fixing every input shape your app accepts. |
+| **link** | A link is one function in a request pipeline: it takes the manifest and returns an updated manifest or a fault. You mark a link as a boundary only when it touches the outside world. |
+| **chain** | A chain runs an ordered list of links over the manifest and stops at the first fault. Because a chain exposes the same input/output shape as a link, you can nest chains cleanly. |
+| **guard** | A guard is an ordinary early-return precondition a programmer writes inside a link before a write — standard business logic rather than special framework syntax. |
+| **fault** | A fault carries a reported problem as plain data (`{code, message, who-is-at-fault, detail}`) instead of raising an exception. Only the outer boundary catches exceptions and converts them. |
+| **rejection** | A rejection records an external input a boundary could not recognize or place. The boundary passes it as ordinary data in the manifest so your declared input policy can decide how to respond. |
+| **`.hd`** | A `.hd` file declares a module's architecture as language-independent data — its types, functions, columns, chains, boundaries, side effects, and routes — so tools verify source code against it and render diagrams from it. |
+| **column** | A column places a function into one of four structural zones: input boundary, orchestrators, pure functions, or output boundary. You assign the column by declaring the function's role. |
+| **4-column diagram** | A 4-column diagram draws a module left to right across its four zones: input boundary → orchestrators → pure functions → output boundary. |
+| **intermediate representation (IR)** | The `.hd` reader produces this plain-data structure from a `.hd` file. The validator, diagram renderer, and `honest-check` all read the IR instead of parsing `.hd` text directly. |
+| **static renderer** | The static renderer draws a 4-column diagram from a `.hd` IR. It only renders an existing `.hd` file, while interactive visual editing lives in the commercial authoring tool. |
+| **slot** | A slot names the manifest key under which `classify()` stores a recognized value. |
+| **binding** | A binding maps each recognized kind to its target slot in the manifest. |
+| **boundary** | A boundary forms the outer edge of a module and is the only place a function may touch the outside world (HTTP input, output, clock, or database). Every function inside the boundary stays pure. |
+| **pure (function)** | A pure function always returns the same output for the same inputs and neither reads nor modifies anything outside its parameters. |
+| **mutator** | A mutator is the single function allowed to update a given piece of state. You declare one mutator per state kind so you can trace and verify every update. |
+| **role** | A role labels what a function does (`recognizer`, `helper`, `link`, `orchestrator`, or `boundary`). `honest-check` checks the function body against its role, and `honest-test` picks the live test strategy from it. |
+| **supervisory function** | A supervisory function (an orchestrator or chain) wires modules together and passes data along rather than computing values itself. `honest-test` checks its joins instead of enumerating domain values. |
+| **event log** | The event log appends every domain event in order and serves as the single source of truth from which pure folds derive projections. |
+| **projection** | A projection computes a derived view (such as a dashboard, count, or timeline) from the event log via a pure fold function instead of storing a duplicate primary copy. |
+| **aggregate** | An aggregate groups related events under one entity (such as one order or one account). `honest-observe` numbers events in each aggregate monotonically. |
+| **orphan** | An orphan is a function with no declared role that no roled function calls. Because `honest-test` cannot reach it, `honest-check` flags it (`HC-R001`). |
+| **poka-yoke** | Poka-yoke guides every framework rule: we ship a constraint only when it prevents a specific, named category of bug (for example, banning `dict.get(key, default)` so a typo cannot silently return a default value). |
+| **Set** | A `Set` lists a finite, explicit set of allowed values for a kind so `honest-test` can execute every value exhaustively. We capitalize it to distinguish it from a general Python or mathematical set. |
+| **state machine** | A state machine stores a plain-data lookup table mapping each `(state, event)` pair to the next state. `transition()` looks up the next state purely and returns an explicit `no_transition` fault for any unlisted pair. |
+| **transition** | A transition is one row of a state machine pairing `(state, event)` with the next state. |
+| **Verification First** | Verification First orders the build so you stand up the verification gate before the modules it governs, keeping unverified code out of the repository from day one. |
+| **conformance** | Conformance means a package passes the standard's shared verification bar. Every language implementation must pass the same language-independent `suite.json` cases. |
+| **Big State** | Big State refers to hidden mutable state, unowned globals, or duplicate copies of the same truth (such as caching DOM values in a JavaScript variable drifting out of sync with the page). Honest Framework rules out these patterns structurally and at runtime. |
+| **DATAOS** | DATAOS ("DOM As The Authority On State") keeps UI state inside the rendered DOM instead of duplicating it in client-side JavaScript memory. |
+| **atom / molecule / organism** | These three tiers organize UI components: an atom renders one primitive (a button or input), a molecule combines atoms into a labeled unit, and an organism forms a self-contained page section talking to the server. |
+| **tenant** | A tenant represents one customer organization in a shared deployment, letting you scope data and routing per customer. |
+| **subscriber** | In pub-sub messaging, a subscriber registers to receive every message matching a topic. |
 
 ## General computing terms kept for brevity
 
 | Term | Plain meaning |
 |---|---|
-| **idempotent** | Doing it a second time changes nothing more than doing it once. |
-| **deterministic** | Always gives the same result for the same inputs — no randomness, no dependence on the time or outside state. |
-| **fold** | The pure function at the heart of a projection: it takes the running result and one event and returns the new running result (also the name of that field). |
-| **monotonic** | Only ever increases, never goes back down. |
-| **heuristic** | Best-effort, a rule of thumb — catches the common cases but is not guaranteed to catch every one. |
-| **bounded / unbounded** | Bounded = limited to a known, finite set of values, so every value can be listed and tested; unbounded (open-ended) = not. |
-| **classify** | Two distinct jobs that unfortunately share the word. (1) *honest-type's classify* — recognizing an untrusted, open input into one of its declared kinds, at the server request boundary; this is the type system doing real recognition. (2) *the client's "classify"* — the bootloader parsing a declared `h*-` attribute's tokens (including the unordered "Type Magic" form) and dispatching each to its module, by matching against the closed vocabularies honest-type declares (used as data). The second is parse-and-dispatch of already-declared values, not recognition of untrusted input, and needs no honest-type engine on the client. When a spec says the bootloader "classifies," it means sense (2). |
-| **closed** | Knowable and checkable in full before the code runs: every possible value can be listed and verified ahead of time, because its source is inspectable — the templates and serve code that generate the HTML, and, for `h*-` attributes, the CDN the checker is free to read. Closed is about knowability, not isolation: a closed system may still load its parts or reach the network at runtime; what makes it closed is that nothing about its inputs is hidden from a pre-commit check. (Distinct from the *closed test gate*: the reference implementation pulls in no unverified third-party code, so every branch in the gate is provable from the framework's own code.) |
-| **enumerate** | List out every case, one by one (used when a set of values is finite, so the full list is possible). |
-| **exhaustive** | Covering every case, not a sample. |
-| **adversarial neighbours** | The near-miss inputs around a valid value (one character changed, a look-alike letter, an added control character) that a correct recognizer must reject. |
-| **atomic / all-or-nothing** | A step that either happens completely or not at all; no other transaction ever sees it half-done. |
-| **mutation adequacy** | A measure of a test suite, beyond coverage: change the source in small mechanical ways, one at a time from a fixed list (a comparison loosened, a number shifted by one, a line deleted), and require some test to fail on each change. A change no test catches is a line no test would notice was wrong — a gap coverage cannot show, because the unchanged line still ran. Measured only against a suite that already passes on the unchanged source. |
-| **caught (change)** | A change to the source that makes at least one test fail — proof that some test would notice that mistake in the real code. (The mutation-testing literature calls this a *killed* mutant.) |
-| **set-aside change** | A change that cannot alter any result, so no test could fail on it — listed by name with the reason it is harmless, kept distinct from a change nothing caught. Allowed only when the harmlessness is demonstrated, not merely asserted. (The literature calls this an *equivalent* mutant.) |
-| **uncaught change** | A change that no test fails on and that was not set aside: a place where a mistake could slip through unnoticed. The gate stops on any. (The literature calls this a *surviving* mutant.) |
+| **idempotent** | An idempotent operation leaves the same final state whether you run it once or multiple times. |
+| **deterministic** | A deterministic function always returns the same output for the same inputs, with no randomness, clock reads, or hidden external state. |
+| **fold** | A fold function takes the running accumulator and one event and returns the next accumulator; projections use folds to build views from an event log. |
+| **monotonic** | A monotonic value moves in only one direction (for example, sequence numbers increasing without ever going down). |
+| **heuristic** | A heuristic applies a best-effort rule of thumb catching common cases without guaranteeing complete coverage. |
+| **bounded / unbounded** | Bounded domains restrict inputs to a known finite set so `honest-test` executes every case exhaustively. Unbounded domains are open-ended (such as arbitrary strings or integers), so `honest-test` probes them deterministically and marks them `BOUNDED_PROBED`. |
+| **classify** | The specs use `classify` in two distinct places. First, `honest-type`'s `classify()` recognizes untrusted external input into declared kinds at a server boundary. Second, `honest-boot` parses already-declared `h*-` HTML attribute tokens (including unordered "Type Magic" tokens) and dispatches them against closed vocabularies exported as data — no `honest-type` engine runs on the client. |
+| **closed** | A closed system keeps all allowed inputs knowable before the code runs: `honest-check` can inspect templates, server code, and declared attribute vocabularies ahead of time. Closed describes knowability rather than network isolation, so a closed app may still call external services at runtime as long as its declared vocabularies stay visible pre-commit. (Separately, the reference repo's *closed test gate* avoids unverified third-party logic so every gate branch comes from verified framework code.) |
+| **enumerate** | You enumerate a finite domain by listing every allowed value one by one. |
+| **exhaustive** | An exhaustive test suite executes every declared case in a finite domain rather than sampling a subset. |
+| **adversarial neighbours** | Adversarial neighbours are near-miss inputs around a valid value — such as a one-character typo, a look-alike letter, or an embedded control character — that a recognizer must reject cleanly. |
+| **atomic / all-or-nothing** | An atomic write either finishes completely or leaves stored state untouched, so concurrent readers never see half-applied changes. |
+| **mutation adequacy** | Mutation adequacy measures test quality beyond line and branch coverage. `mutate.py` makes one small mechanical edit to module source at a time (loosening a comparison, shifting a constant by one, or deleting a line) and requires at least one test to fail on each edit. When every test stays green after an edit, you have found a logic gap coverage alone misses. |
+| **caught (change)** | A caught change makes at least one test fail, proving the test suite detects that mistake (known in academic papers as a *killed* mutant). |
+| **set-aside change** | A set-aside change cannot alter observable behavior; you list it by name with a documented justification so it stays separate from real gaps (known in academic papers as an *equivalent* mutant). |
+| **uncaught change** | An uncaught change breaks zero tests and carries no equivalence justification, so `mutate.py` fails the gate immediately (known in academic papers as a *surviving* mutant). |
 
 ## Failure & Outcome Contrast Table *(Normative Vocabulary)*
 
@@ -73,16 +73,16 @@ Two kinds of term earn a place: words the framework coins for its own concepts (
 
 | Term | What it means | What happens next |
 |---|---|---|
-| **rejection** | A boundary could not classify external input. | Ordinary data goes to the declared input policy (`rejection_policy`). |
-| **NoMatch** | A dispatch key matched no named row. | The final catch-all row returns `accepted` and `arrived`; the value travels as ordinary data and leaves the chain running. |
-| **Fault** | A declared policy decided to halt. | The tagged `is_err` value short-circuits the chain and travels to the boundary. |
-| **exception** | The host or runtime raised outside the declared decision logic. | The designated boundary translates it into the declared failure outcome (`@catch_at_boundary`). |
+| **rejection** | A boundary could not classify external input. | The boundary forwards the rejected value as ordinary data to `rejection_policy`. |
+| **NoMatch** | A lookup or dispatch table key matched no named row. | The mandatory final `no_match` row returns what the table expected (`accepted`) and what arrived (`arrived`); the caller's declared policy decides whether to continue or halt. |
+| **Fault** | A declared policy decided to halt. | The chain short-circuits on the tagged `is_err` value and returns it cleanly to the boundary. |
+| **exception** | The host runtime raised an error outside declared decision tables. | The designated boundary catches and translates it via `@catch_at_boundary`. |
 
 ## Formal-Tier Terms
 
 | Term | Plain meaning |
 |---|---|
-| **Pure Kernel** | The small, versioned, per-language allowlist of deterministic, side-effect-free host operations a pure `fn` is permitted to call at the `Formal` level — replacing an open-ended blacklist of forbidden I/O calls with a closed allowlist. |
-| **Formal (adoption level)** | The strictest `honest-check` level, above `Declared`: every `.hd` proposition (role, closed-world purity, call graph, boundary effect kinds, faults/raises/emits, structural types) is proved statically with fail-closed semantics and zero soundness suppressions. |
-| **FormalAttestation** | The reproducible, machine-generated proof record emitted when a module passes both `honest-check --adoption Formal` and `honest-test`, recording TCB digests, per-function domain class (`FINITE_EXHAUSTIVE` vs. `BOUNDED_PROBED`), totality, mutation adequacy, and the explicit `Bound`. |
-| **Trusted Computing Base (TCB)** | The small, versioned set of components whose correctness the formal attestation rests on (host runtime, `honest-parse`, `honest-check`, Pure Kernel allowlist, effect-primitive map, toolchain configuration, and any declared `foreign_effects`). |
+| **Pure Kernel** | The Pure Kernel lists the small, versioned, per-language allowlist of deterministic, side-effect-free host operations a pure `fn` may call at the `Formal` tier, replacing an open-ended blacklist of forbidden I/O functions. |
+| **Formal (adoption level)** | `Formal` is the strictest `honest-check` tier, above `Declared`. `honest-check` verifies every `.hd` proposition (role, closed-world purity, call graph, boundary effect kinds, faults/raises/emits, and structural types) with fail-closed semantics and zero soundness suppressions, while `honest-test` pairs it with live exhaustive execution and mutation adequacy. |
+| **FormalAttestation** | The toolchain emits a `FormalAttestation` proof record when a module passes both `honest-check --adoption Formal` and `honest-test`. The record captures TCB digests, per-function domain classes (`FINITE_EXHAUSTIVE` vs. `BOUNDED_PROBED`), totality, mutation adequacy, and the explicit `Bound`. |
+| **Trusted Computing Base (TCB)** | The TCB lists the small, versioned components a `FormalAttestation` trusts: the host runtime, `honest-parse`, `honest-check`, the Pure Kernel allowlist, the effect-primitive map, toolchain configuration, and any declared `foreign_effects`. |

@@ -1,58 +1,58 @@
 # Contract Testing Methodology
 
-How to verify that a feature works end-to-end by mapping the user journey, tracing it to functions, documenting contracts between them, and writing meaningful tests.
+Use this workflow to verify a feature end-to-end: map the user journey, trace every step to a function, write down the contracts between functions, and test every branch and boundary.
 
 ## Why This Exists
 
-Testing individual functions in isolation proves nothing if you don't know whether you're testing the right thing. A function can pass all its unit tests and still be broken because:
+Isolated unit tests can all pass while the feature itself breaks in production. Teams usually hit four gaps:
 
-- The caller passes different arguments than the test assumes
-- The output format doesn't match what the consumer expects
-- A branch in the journey was never tested
-- The wire format between two systems has an undocumented constraint
+- A caller passes different arguments than the unit test assumed.
+- A function returns a shape that breaks what the consumer expects.
+- The test suite never exercises a branch in the user journey.
+- Two systems share a wire format with an undocumented constraint.
 
-This methodology forces you to start from the user's perspective and work inward, so every test is anchored to a real behavior.
+When you start from the user's actions and work inward, you anchor every test to real behavior.
 
 ## Step 1: Map the User Journey
 
-Start from the user's first action and trace every step to the final visible result. Include ALL branches — not just the happy path.
+Start from the user's first action and trace every step to the final visible screen. Record every branch, including errors and edge cases, rather than stopping at the happy path.
 
-**How to do it:**
+Follow five steps to build the map:
 
-1. Open the UI. Click the thing the user clicks. Write down what happens.
-2. For each step, ask: "What else could happen here?" Document every branch.
-3. Number every node. Use tree notation for branches:
+1. Open the UI, perform the user's action, and write down what happens.
+2. At each step, ask what else could happen and write down every branch.
+3. Number each node and show branches with tree notation:
    ```
    8.  POST /api/endpoint
    9.  ├─ 9A: Validation fails → error HTML
        ├─ 9B: Auth expired → redirect
        └─ 9C: Valid → continues
    ```
-4. Follow parallel paths (background tasks, SSE streams, WebSockets) as separate tracks joined to the main journey.
-5. Include lifecycle events: timeouts, reconnections, server restarts.
+4. Track parallel paths—such as background tasks, SSE streams, and WebSockets—as separate tracks joining back into the main journey.
+5. Include lifecycle events such as timeouts, reconnections, and server restarts.
 
-**The number at the end matters.** If you have 10 nodes and 2 branches, you haven't looked hard enough. A real user journey through a non-trivial feature has 20-40 nodes and 10-20 branches.
+Use the node and branch totals as a sanity check. If you end up with only 10 nodes and 2 branches, you have probably missed error paths or lifecycle transitions. Non-trivial features typically produce 20–40 nodes and 10–20 branches.
 
 ## Step 2: Trace Each Step to a Function
 
-For every numbered node, identify:
+For every numbered node in your map, record three details:
 
-- The **file and function** that handles it
-- The **caller** (what invokes this function)
-- The **consumer** (what uses this function's output)
+- The **file and function** handling the step
+- The **caller** invoking that function
+- The **consumer** reading the function's output
 
-This creates a chain. Every link in the chain is a contract.
+When you trace these links end-to-end, you get a call chain where every edge defines a contract.
 
 ## Step 3: Document Contracts
 
-A contract is the agreement between a caller and a function. It has:
+Write down the exact agreement between caller and callee for every function:
 
-- **Input:** What the caller provides (types, valid ranges, edge cases)
-- **Output:** What the function returns (type, structure, possible values)
-- **Side effects:** What the function mutates (state, DOM, database, network)
-- **Invariants:** What must always be true (e.g., "reassembled output == original input")
+- **Inputs** specify what the caller provides (types, valid ranges, and edge cases).
+- **Outputs** specify what the function returns (type, shape, and possible values).
+- **Side effects** specify what the function mutates (state, DOM, database, or network).
+- **Invariants** specify conditions you must preserve on every call (for example, "reassembled output == original input").
 
-Write contracts as tables or structured text, not prose:
+Write contracts as tables or structured entries rather than loose prose:
 
 ```
 CONTRACT: _render_progress_html(progress_dict) → str
@@ -68,36 +68,38 @@ CONTRACT: _render_progress_html(progress_dict) → str
 Invariant: 25D is NOT suppressed by the 2-second window.
 ```
 
-**Every branch in the user journey must appear in a contract.** If a branch has no contract, it's untested.
+Put every branch from your user journey map into a contract. If you leave a branch out of the contracts, your test suite will miss it.
 
 ## Step 4: Write Tests Against Contracts
 
-Each test must:
+Follow four guidelines for every contract test you write:
 
-1. **Name the contract it tests** — not "test_render_progress" but "CONTRACT 24, branch 25D: completion modal"
-2. **Set up the exact input described in the contract** — not a convenient approximation
-3. **Assert the exact output described in the contract** — not "contains some HTML" but "contains 'import-complete-modal' AND '64' AND 'outlook'"
-4. **Test every branch** — if the contract has 5 branches, write 5 tests
+1. **Name the exact contract and branch** with a specific label like `"CONTRACT 24, branch 25D: completion modal"` instead of a vague name like `"test_render_progress"`.
+2. **Pass the exact input from the contract** rather than a convenient approximation that skips edge cases.
+3. **Assert the exact output from the contract** by checking that the HTML contains `'import-complete-modal'`, `'64'`, and `'outlook'`, rather than asserting only that the function returned some HTML.
+4. **Cover every branch** by writing five tests whenever a contract lists five branches.
 
-**Count your assertions.** At the end, you should have:
+Count your assertions when you finish. Write at least:
+
 - One assertion per contract branch
 - One assertion per invariant
 - One end-to-end assertion per parallel path
 
-If `total_assertions < total_branches`, you missed something.
+If `total_assertions < total_branches`, you still have at least one uncovered branch.
 
 ## Step 5: Test Across Boundaries
 
-The hardest bugs live at boundaries between systems:
+The hardest bugs hide where two systems hand off data:
 
-- **Python → SSE wire format → Browser JavaScript** — the SSE multiline newline bug lived here
-- **HTMX response → DOM swap → JavaScript handler** — response format assumptions
-- **Background task → shared memory → SSE poller** — timing and race conditions
-- **Middleware → StreamingResponse → browser** — buffering kills SSE
+- Across **Python → SSE wire format → Browser JavaScript**, multiline newline bugs in SSE show up.
+- Across **HTMX response → DOM swap → JavaScript handler**, mismatched HTML formats break handlers.
+- Across **Background task → shared memory → SSE poller**, timing and race bugs appear.
+- Across **Middleware → StreamingResponse → browser**, response buffering breaks SSE streaming.
 
-For each boundary, ask: "What does the sender produce, and what does the receiver expect?" Then test that the sender's output matches the receiver's input format exactly.
+At each boundary, check what the sender produces and what the receiver expects, then write a test verifying that both sides match exactly.
 
-**Example of a boundary test:**
+Here is an example boundary test for multiline SSE output:
+
 ```python
 # Sender: _progress_stream yields SSE-encoded multiline HTML
 # Receiver: EventSource reassembles data: lines with \n joins
@@ -112,9 +114,9 @@ assert reassembled.strip() == html.strip()
 
 ### Static references are boundaries too
 
-Boundaries are not only runtime wire formats. Whenever a test asserts an artifact's own **shape** — a rendered HTML fragment, a config file, a stylesheet — it must also assert that the identifiers that artifact **references** resolve to definitions elsewhere. A rendered artifact routinely names things defined in another file: an `hx-get="/api/…"` that must hit a mounted route, an `onclick="openMenu('X')"` whose `X` must be a key in a JS config object, a `class="widget-panel"` a stylesheet must actually style, a template `{% include %}` that must exist. Asserting the artifact contains the right strings proves nothing about whether the strings it *points at* resolve. Two green tests can describe a button and a menu system that do not connect — a "dead button" that passes every shape test and does nothing.
+Cross-file references form boundaries just like wire formats do. Whenever you test an artifact's **shape**—such as a rendered HTML fragment, a config file, or a stylesheet—also verify that every identifier it **references** exists where you defined it. Rendered HTML and templates routinely point to definitions in other files: an `hx-get="/api/…"` expecting a mounted route, an `onclick="openMenu('X')"` expecting `X` in a JS config object, a `class="widget-panel"` expecting a stylesheet rule, or a `{% include %}` pointing to another template. If you check only whether the HTML contains those strings, a "dead button" can pass every shape test even though its target is missing.
 
-So for every identifier an artifact emits that is defined elsewhere, check that the definition exists:
+For every external identifier a template or file emits, add a test verifying that the target exists:
 
 ```python
 # For each nav button emitting toggleMenu('X') + a dropdown container selector:
@@ -123,30 +125,30 @@ assert f'{dropdown_selector}:not(.active)' in css     # the CSS rule exists
 # ...and the route it hx-gets is mounted (a route test covers that reference).
 ```
 
-These checks are **static and cheap** — a file read, no browser, server, or DB. Do not leave them to an end-to-end test. E2E catches a dangling reference only *incidentally*, as the first runtime thing that happens to depend on it, and pays browser latency and flakiness to report a condition a file read would decide deterministically. When a feature's correctness depends on three hand-authored artifacts agreeing (the HTML, the config, the CSS), the deeper fix is to make it **one** source they are all generated from — but until then, the reference-resolves assertion is the guard.
+These tests read files directly without launching a browser, server, or database, so they run fast and deterministically. Keep them out of end-to-end browser tests, which catch a dangling reference only by accident while adding latency and flakiness. When you maintain three separate files (HTML, JS config, and CSS) that must stay in sync, you can eliminate drift permanently by generating all three from one shared declaration; until you do, keep reference checks in your test suite.
 
 ## Step 6: Honest Code Audit
 
-For each function in the chain, verify:
+Audit every function in the chain against five criteria:
 
-- **Pure functions** have no I/O, no side effects, no hidden state
-- **I/O functions** are at the boundary, not in the middle
-- **HTML** is in templates, not f-strings
-- **State mutations** are explicit and documented in the contract
-- **Error paths** surface errors to the user, never swallow silently
+- **Pure functions** perform no I/O, trigger no side effects, and keep no hidden state.
+- **I/O functions** sit at the boundary rather than inside business logic.
+- **HTML** lives in templates rather than Python f-strings.
+- **State mutations** appear explicitly in the contract.
+- **Error paths** surface faults to the user instead of swallowing them silently.
 
 ## Checklist
 
-Before declaring a feature "tested":
+Verify every item before you call a feature tested:
 
-- [ ] User journey mapped with numbered nodes
-- [ ] All branches documented (happy path + every error/edge case)
-- [ ] Total node count and branch count stated
-- [ ] Every node traced to a file:function
-- [ ] Contract documented for every function boundary
-- [ ] Every contract branch has at least one assertion
-- [ ] Boundary formats tested (sender output == receiver input)
-- [ ] Every identifier an artifact references (route, config key, CSS class, template include) resolves to a definition — checked statically, not left to the browser
-- [ ] Total assertion count stated
-- [ ] Honest Code audit completed
-- [ ] End-to-end browser test confirms visible result
+- [ ] You mapped the user journey with numbered nodes.
+- [ ] You documented all branches (happy path plus every error and edge case).
+- [ ] You stated the total node count and branch count.
+- [ ] You traced every node to a `file:function`.
+- [ ] You documented a contract for every function boundary.
+- [ ] You wrote at least one assertion for every contract branch.
+- [ ] You tested every wire boundary so sender output matches receiver input.
+- [ ] You verified directly—without relying on browser tests—that every referenced identifier (route, config key, CSS class, template include) resolves to a real definition.
+- [ ] You stated the total assertion count.
+- [ ] You completed the Honest Code audit.
+- [ ] You ran an end-to-end browser test confirming the visible result.

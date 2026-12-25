@@ -1,63 +1,63 @@
 # Honest Code: Coding Principles
 
 ## Dict-Lookup Polymorphism
-Most imperative conditional structures (if/elif/else chains) that dispatch on type or category can be replaced by a dict mapping keys to functions: `HANDLERS = {"email": send_email, "sms": send_sms}` then dispatch on `channel` with the catch-all described below. The dict is a declarative dispatch table. Adding a new case means adding a row, not modifying control flow.
+Replace `if`/`elif`/`else` branches dispatching on a type or category with a dictionary mapping keys to functions—for example, `HANDLERS = {"email": send_email, "sms": send_sms}`—and dispatch on `channel` using the explicit catch-all pattern described under "Dispatch Tables Close Open Input." To add a new case, you add one entry to the dictionary instead of editing control flow.
 
 ## Typed Dicts Over Classes
-A `class User` with fields, methods, getters, setters, and lifecycle hooks becomes `User = TypedDict("User", {"email": str, "name": str})`. The data is just data — no behavior attached. If you can't `json.dumps()` it, it's too clever by half.
+Replace a `class User` holding fields, methods, getters, setters, and lifecycle hooks with `User = TypedDict("User", {"email": str, "name": str})`. Plain dictionaries hold data with no hidden behavior or lifecycle hooks attached. If you cannot serialize a record directly with `json.dumps()`, you have packed too much machinery into it.
 
 ## Pure Functions Over Methods
-A method like `user.validate()` that mutates internal state becomes `validate_user(user: dict) -> dict`. Input in, output out. The function has no access to `self` because there is no `self`. No side effects, no surprises.
+Replace a state-mutating method like `user.validate()` with a standalone function like `validate_user(user: dict) -> dict`. The function takes inputs and returns a new value with no `self` to mutate, so it depends solely on its arguments and causes no hidden side effects.
 
 ## I/O at the Boundary
-Pure business logic functions in the middle; I/O (database, HTTP, file system) happens once, at the edges (route handlers, CLI entry points). The boundary calls the pure function and then does the I/O with the result. This is why mocks become unnecessary — the pure core has nothing to mock.
+Keep pure business logic in the core and perform I/O—database queries, HTTP calls, and file reads or writes—once at the edges, such as route handlers or CLI commands. The boundary calls the pure function and runs the resulting I/O. Because the pure function touches no external services, you can test it directly without mocks.
 
 ## Flat Composition Over Inheritance
-Instead of `class B extends A extends Base`, use `pipe(validate, authenticate, rate_limit, create_order)`. Each step is an independent function. The pipeline is visible at the point of assembly. No `super()` calls, no hidden method resolution order.
+Replace inheritance chains like `class B extends A extends Base` with a flat pipeline such as `pipe(validate, authenticate, rate_limit, create_order)`. You compose independent functions in one visible sequence, avoiding `super()` calls and hidden lookup order.
 
 ## DOM as State (DATAOS)
-The DOM *is* the state. Instead of Redux/MobX/Zustand synchronizing a shadow copy of server state, the server renders HTML and HTMX swaps it into the page. `hx-get` + `hx-target` replaces `useState` + `useEffect`. One copy of truth, not two.
+Treat the rendered DOM as the active UI state. Instead of wiring Redux, MobX, or Zustand to mirror server records in the browser, render HTML on the server and let HTMX swap it into the page. You replace `useState` and `useEffect` with `hx-get` and `hx-target`, keeping one authoritative copy of state on the server.
 
 ## HTML Attributes Over Imperative DOM Manipulation
-Instead of `addEventListener`, `querySelector`, `innerHTML` in JavaScript, use `hx-post="/endpoint"`, `hx-target="#result"`, `hf-format="currency"`. The attribute declares intent; the library handles mechanism. Seventy-three lines of JS become six attributes.
+Instead of writing imperative JavaScript with `addEventListener`, `querySelector`, and `innerHTML`, declare behavior directly in HTML attributes such as `hx-post="/endpoint"`, `hx-target="#result"`, and `hf-format="currency"`. You declare what should happen, the library handles the wiring, and half a dozen attributes often replace dozens of lines of glue JavaScript.
 
 ## Faults as Values, Exceptions Only at a Boundary
-Don't raise inside business logic, and don't catch there either. A function that cannot do what it was asked returns a `Fault`, a record that says what went wrong and what to do instead. Each caller returns that fault in turn, up the tree to the orchestrator. The orchestrator decides what happens next: it raises the fault through a boundary, or it logs it by invoking the output boundary that writes the log. Only a boundary that declares what it `raises` may throw. A door that must stop a server starting is the case that needs one, because a caller is free to ignore a returned value, and a server that boots on an ignored return serves requests against nothing. Retry logic belongs in the task queue infrastructure, not inline in the function.
+Never raise or catch exceptions inside business logic. When a function cannot complete its work, it returns a `Fault` record describing what failed and what the caller can do next. Callers pass that `Fault` up to the orchestrator, which either raises it across a declared boundary or logs it through an output boundary. You may throw an exception only from a boundary that explicitly lists it under `raises`. Server startup boundaries are a clear example: if startup returned a value and the caller ignored it, the server could boot in a broken state and serve requests against nothing, whereas a declared exception stops startup immediately. Keep retry logic in your task queue rather than inline inside functions.
 
 ## SQL Over Application Caches
-Before adding a cache, profile the query. A single SQL join with proper indexes runs under 3ms. The cache adds invalidation bugs, stale data, and a second source of truth. Fix the query or the schema first. Only cache after measurement proves it necessary.
+Profile the query before adding an application cache. A single indexed SQL join typically runs in under 3 ms, whereas a cache introduces invalidation bugs, stale reads, and a second source of truth. Fix the query or schema first, and add a cache only after benchmarks prove you need one.
 
 ## Pure Function Assertions Over Mocks
-`assert f(input) == expected_output` — that's the whole test. If you need 9 mocks to test a function, the function has 9 hidden dependencies. Extract the pure logic; test it directly. Test the wiring separately with integration tests that hit real services.
+You can test a pure function directly with `assert f(input) == expected_output`. When you need nine mocks to test one function, that function hides nine dependencies. Extract the pure logic so your tests assert directly on return values, and verify the wiring separately with integration tests against real services.
 
 ## Type Declarations Over Imperative Validation
-Instead of writing `if not isinstance(x, str)`, `if len(x) > 255`, `if not re.match(...)` — declare a schema in your language's validation layer, a TypedDict, a SQL column constraint, or an `<input type="email">`. The runtime, type checker, database, or browser enforces the constraint. The programmer declares it; the machinery enforces it.
+Instead of scattering `if not isinstance(x, str)`, `if len(x) > 255`, and `if not re.match(...)` checks across function bodies, declare each rule in a validation schema, a `TypedDict`, a SQL column constraint, or an `<input type="email">` attribute. You declare the rule once, and the runtime, type checker, database, or browser enforces it everywhere.
 
 ## Context Managers Over Instance State
-Instead of `self._connection = await connect()` stored on a class, use `async with create_connection(config) as conn:`. The connection opens and closes within the scope. No persistent state leaks into the caller. Crash recovery is trivial because there's nothing to clean up.
+Instead of storing `self._connection = await connect()` on a class instance, open the resource in a context manager such as `async with create_connection(config) as conn:`. Python opens and closes the connection within one scope, prevents persistent state from leaking into callers, and leaves nothing behind to clean up after a crash.
 
 ## Configuration as Parameters
-Instead of `self._config` set in `__init__`, pass `config: dict` as an argument to each function that needs it. The dependency is visible in the signature. No hidden state, no initialization order bugs.
+Instead of attaching `self._config` inside `__init__`, pass `config: dict` explicitly to every function needing it. You make the dependency visible right in the function signature, eliminating hidden state and preventing startup-order bugs.
 
 ## No Implicit Defaults
-`def f(x, timeout=30)` silently absorbs the caller's omission. Afterwards the program cannot distinguish a caller who chose thirty seconds from one who forgot, and the non-default region is invisible at every call site, so nothing exercises it. A default is catch-and-swallow applied to inputs, and it manufactures an untested input region by construction. Encode absence as an explicit member of a bounded type, a Maybe or a named `Nothing`, resolved in a visible boundary step and exercised by a test. The `=` is the swallow; the boundary resolve is the surfaced decision.
+When you write a default parameter like `def f(x, timeout=30)`, Python silently fills in omitted arguments. Inside the function, you cannot tell whether the caller chose 30 seconds on purpose or forgot to pass a value, and callers relying on the default leave the non-default branch untested. Represent an absent value explicitly in a bounded type—such as a `Maybe` or a named `Nothing`—and resolve it in a visible boundary step covered by your test suite.
 
 ## Simple Gherkin Steps Signal Honest Architecture
-If your Gherkin step definition is 30 lines of mock configuration, the code under test has hidden dependencies. When the function is pure, the step definition is: call the function, check the result. Simple step definitions are a signal of honest architecture.
+When you write 30 lines of mock setup for one Gherkin step, the function under test hides too many dependencies. When a function is pure, you simply call it in the step and assert on the return value. Short, direct steps tell you the architecture stays clean.
 
 ## Declarative Equivalents Over Framework Lifecycle Hooks
-Instead of `componentDidMount`, `useEffect` cleanup, `ngOnInit` — use HTMX attributes that declare when to load (`hx-trigger="load"`), or server-rendered HTML that arrives ready. No client-side initialization sequence.
+Replace browser lifecycle hooks like `componentDidMount`, `useEffect` cleanups, and `ngOnInit` with HTMX attributes declaring when to load (`hx-trigger="load"`) or with server-rendered HTML arriving ready to display. You eliminate browser setup and teardown sequences altogether.
 
 ## Strangler Pattern for Migration
-Extract one pure function from one class method per sprint. The method now calls the function. The class still exists; the interface doesn't change. After six months the class is a thin shell that does nothing, and removing it is a trivial cleanup.
+Extract one pure function from one class method per sprint, then update the method to call that function. The class stays in place and its public interface stays unchanged. After a few months, the class shrinks to a thin shell you can delete safely in one cleanup pass.
 
 ## Dispatch Tables Close Open Input
-A dispatch table names the keys it handles and ends with a catch-all row. For the channel table above, test the two named handlers and the miss. Given `"fax"`, the catch-all returns `NoMatch` carrying `{"accepted": ["email", "sms"], "arrived": "fax"}`. Neither handler runs.
+Every dispatch table lists the keys it handles and ends with an explicit catch-all entry—never a silent fallback. For the channel table above, your tests cover both named handlers and the miss case. When a caller passes `"fax"`, the catch-all returns a verbose `NoMatch` value carrying `{"accepted": ["email", "sms"], "arrived": "fax"}` without running either handler.
 
-The chain continues with this value. Callers handle the miss explicitly before using a handler result. A declared policy may convert the miss to a `Fault` to halt the chain (honest-type §13.7). A bare subscript can raise before the catch-all runs, and a fallback such as `table.get(key, default)` can disguise a miss as a hit.
+The pipeline carries that value forward, and callers must handle the miss explicitly before using any handler result. Under `honest-type` §13.7, you can also attach a declared policy converting the miss into a verbose `Fault` (naming what was expected, what arrived, and the function) to halt the pipeline. Avoid bare subscripting, which can raise an unhandled `KeyError` before the catch-all runs, and avoid silent fallbacks like `table.get(key, default)`, which disguise an unmatched key as a valid hit.
 
 ## Atomic Test-and-Set Over Check-Then-Act
-A guard that reads a shared value and then writes it is not a guard. Between the read and the write another caller reads the same answer, and both proceed believing they hold the thing exclusively. Under real threads this is rare enough to be unreproducible from a bug report; under an async runtime it is not rare at all — any await between the two, a log line or a metric or any I/O, makes the race certain rather than occasional, and the code that does it looks completely ordinary. Express the guard as one operation whose return value distinguishes "I took it" from "someone else holds it": an atomic insert, a compare-and-swap, an insert-if-absent. The token written must be unique to the caller, because a shared sentinel is not a fix — every later caller reads it back, matches it, and reports success. The bug category this eliminates is a guard that reports protection while protecting nothing.
+When you guard a shared resource by reading a value and writing it in a second step, you leave a race window open: another caller can read the same value in between, letting both proceed as if they hold exclusive access. Under OS threads this race can appear intermittently and resist reproduction, while under an async runtime any `await` between the read and write—even a log call, metric, or minor I/O—makes the race almost certain in ordinary code. Replace the two-step check with one atomic operation—such as an atomic insert, compare-and-swap, or insert-if-absent—whose return tells you whether you acquired the lock or another caller already holds it. Write a caller-unique token rather than a shared sentinel value, because later callers can read a shared sentinel back, match it, and falsely report success.
 
 ## References Resolve Statically
-Every identifier a rendered artifact names is a reference across a boundary: an `hx-get` to a route, a `class` to a stylesheet rule, a `{% include %}` to a template. Asserting the artifact contains the string proves it was written, not that it resolves — two green tests can describe a button and a menu that never connect. Resolve every emitted reference to its definition at the gate, not in a running browser, and generate agreeing artifacts from one declaration so they cannot disagree.
+Every identifier you emit in a rendered file crosses a boundary: an `hx-get` points to a route, a `class` points to a stylesheet rule, and a `{% include %}` points to a template. If your test checks only whether the HTML contains a string, two passing tests can still describe a button and a target that never connect. Resolve every emitted reference against its definition at the verification gate instead of waiting to catch dead links in a browser, and generate matching files from one shared declaration whenever possible so they cannot drift apart.

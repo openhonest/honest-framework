@@ -6,13 +6,13 @@
 
 ## 1. Research Question
 
-Does architectural philosophy (Honest Code: pure functions, dispatch tables, flat composition, DOM-as-state) produce measurably different outcomes in AI-assisted enterprise framework development compared to conventional architectures, when process discipline is held constant?
+When teams hold process discipline constant during AI-assisted enterprise framework development, does an Honest Code architecture (pure functions, dispatch tables, flat composition, and DOM-as-state) yield measurably different outcomes than conventional architectures?
 
 Secondary questions:
-- What are the activity ratios (specification/coding/refactoring) in AI-assisted framework development from ideation through implementation?
-- Do these ratios differ across language implementations of the same specification?
-- Does the conformance suite model (spec-as-FP-count) eliminate the need for function point backfiring?
-- What is the cost of counteracting gradient descent (refactoring ratio) across languages and teams?
+- What activity ratios (specification, coding, and refactoring) emerge in AI-assisted framework development from ideation through delivery?
+- Do those ratios differ across language ports of the same spec?
+- Does the conformance suite model (spec-as-FP-count) eliminate the need for function-point backfiring?
+- How much refactoring do teams spend counteracting gradient descent across languages and teams?
 
 ---
 
@@ -20,7 +20,7 @@ Secondary questions:
 
 ### 2.1 The Constant: Framework Specification
 
-The Honest Framework specification defines 12 modules with 50 conformance laws across 3 conformance levels (Core: 20 laws, Full: 42, Complete: 50). The specification is language-agnostic. Each conformance law maps to one or more IFPUG elementary processes (see Appendix A). The spec is the control variable: identical functional requirements across all implementations.
+The Honest Framework spec defines 12 modules and 50 conformance laws across 3 levels (Core: 20 laws, Full: 42, Complete: 50). The spec stays language-agnostic, and each conformance law maps to one or more IFPUG elementary processes (see Appendix A). The spec serves as the control variable so every team builds identical functional scope.
 
 ### 2.2 The Variables
 
@@ -35,33 +35,25 @@ The Honest Framework specification defines 12 modules with 50 conformance laws a
 
 ### 2.3 Measurement Points
 
-**Primary outcome:** Conformance laws satisfied per FTE-month, by module, by language.
+**Primary outcome:** Conformance laws satisfied per FTE-month, by module and by language.
 
 **Secondary outcomes:**
-- Activity ratios: specification / coding / refactoring (from commit prefixes)
-- Lines of code per conformant law (measures architectural verbosity)
+- Activity ratios: specification, coding, and refactoring (from commit prefixes)
+- Lines of code per conformant law (measuring architectural verbosity)
 - Time-to-conformance per module (from time logs)
 - Defect rate per conformant law (from `fix:` commits)
-- Code delete/add ratio (refactoring intensity)
-- Test coverage at conformance (automated)
+- Code delete/add ratio (measuring refactoring intensity)
+- Automated test coverage at conformance
 
 ### 2.4 Phases
 
-**Phase 0: Specification completion (current)** Complete the remaining ~1-5% of specification. Map each conformance law to IFPUG elementary processes. This phase is itself instrumented (AI-assisted ideation and design).
+During **Phase 0 (specification completion)**, the PI finishes the remaining ~1–5% of the spec and maps each conformance law to IFPUG elementary processes. We instrument Phase 0 as well to capture AI-assisted ideation and design.
 
-**Phase 1: Python reference implementation (PI solo)** Build honest-py. All 12 modules. Full conformance suite passing. This establishes:
-- Baseline activity ratios for AI-assisted framework development under Honest Code
-- Time-to-conformance benchmarks per module
-- Reference implementation that other teams can study
+During **Phase 1 (Python reference build)**, the PI builds `honest-py` across all 12 modules until the full conformance suite passes, establishing baseline activity ratios under Honest Code, time-to-conformance benchmarks per module, and a reference repo for other teams to inspect.
 
-**Phase 2: Multi-language implementations (arm's-length teams)** Other language implementations begin. Each team receives:
-- The complete specification
-- The conformance suite (adapted to their language's property-based testing framework)
-- The structured SDLC requirements
-- The commit convention requirements
-- Optional: access to the Python reference implementation
+During **Phase 2 (multi-language ports)**, independent teams build the other language ports. Each team receives the complete spec, a conformance suite adapted to its language's property-based testing framework, the structured SDLC guidelines, the commit convention, and optional access to the Python reference repo.
 
-Teams are free to choose their own architecture within their language's idioms. Some may follow Honest Code principles; others may use conventional patterns (classes, inheritance, ORMs). This architectural divergence is the independent variable.
+Each team chooses its own architecture within its language's idioms. Some teams may adopt Honest Code while others use conventional patterns (classes, inheritance, ORMs); we vary architecture as the independent variable.
 
 ---
 
@@ -82,11 +74,11 @@ Every commit message must begin with one of these prefixes:
 | `chore:` | Maintenance | Dependencies, CI/CD, tooling, config |
 | `docs:` | Documentation | README, comments, usage examples (not spec) |
 
-**Enforcement:** Pre-commit hook validates prefix. Commits without valid prefix are rejected.
+**Enforcement:** A pre-commit hook validates each prefix and rejects commits lacking a valid prefix.
 
 ### 3.2 Time Tracking
 
-Session-level time tracking via shell hook:
+Participants record session-level time via a shell hook:
 
 ```bash
 # In .zshrc or project hook:
@@ -99,7 +91,7 @@ honest_time_stop() {
 }
 ```
 
-Granularity: session-level (start/stop per work session). Not per-commit.
+Participants log start and stop timestamps per work session rather than per commit.
 
 ### 3.3 Conformance Tracking
 
@@ -117,37 +109,39 @@ laws:
 level: core  # current conformance level achieved
 ```
 
-Updated manually when a law transitions from fail to pass. The commit hash provides traceability.
+Teams update this file manually whenever a law moves from fail to pass, recording the commit hash for traceability.
 
 ### 3.4 Function Point Mapping and Triangulation
 
-Each conformance law is mapped to IFPUG elementary processes before implementation begins (see Appendix A). When a law passes, its function points are counted as delivered. No backfiring. No estimation.
+We map each conformance law to IFPUG elementary processes before teams start coding (see Appendix A). Whenever a law passes, we count its function points directly as delivered without backfiring or estimation.
 
-Additional FP from infrastructure (CI/CD, containerization, documentation systems) are counted separately using the feature/screen counting method from Paper 1.
+We count infrastructure function points (CI/CD, containerization, documentation systems) separately using the feature/screen method from Paper 1.
 
 #### 3.4.1 Three measures, triangulated
 
-Real FP is not read off one method. The framework triangulates correctness across three mutually-confirming lenses (static check, exhaustive auto-generation, behavioral gherkin); it triangulates function points the same way, across three independent measures of delivered functionality:
+Just as the framework verifies correctness across three complementary lenses (structural contract checks, exhaustive test generation, and behavioral Gherkin scenarios), we triangulate delivered function points across three independent measures:
 
-- **M1: Function count.** Every roled function carries at least one gherkin, more where it branches (honest-gherkin-architecture.md §9); `feature-gate.sh` enforces it. The count of functions — each specified by its scenarios and proven by their tests — is a direct FP count at the finest granularity. No backfiring, no estimation.
-- **M2: Conformance-law / IFPUG count.** Each passing conformance law contributes the function points of the IFPUG elementary processes it maps to (Appendix A). Framework-self-conformance granularity.
-- **M3: Feature/screen count.** The Paper 1 method, counted at the application surface.
+- **M1 (Function count)** tracks every roled function, which carries at least one Gherkin scenario (and extra scenarios where it branches; see `honest-gherkin-architecture.md` §9) enforced by `feature-gate.sh`. When we count those specified, test-verified functions, we obtain a direct function-point count at the finest granularity without backfiring or estimation.
+- **M2 (Conformance-law / IFPUG count)** adds the function points of the IFPUG elementary processes mapped to each passing conformance law (Appendix A), measuring delivery at framework-conformance granularity.
+- **M3 (Feature/screen count)** counts application-surface features and screens using the method from Paper 1.
 
-The three cover overlapping but non-identical scopes, so they are never numerically identical. Velocity is tracked per measure; the discipline is to treat both their agreement and the shape of their disagreement as a signal.
+Because M1, M2, and M3 cover overlapping but non-identical scopes, they never match numerically. We track velocity for each measure and inspect both their agreement and the shape of their disagreement.
 
 #### 3.4.2 Divergence: mild is acceptable, wild is a defect signal
 
-Let the pairwise relative divergence between any two measures, computed on their common scope and on their velocity (rate of change, not raw totals alone), be `d`.
+We denote by `d` the pairwise relative divergence between any two measures, computed over both their common scope and their velocity (rate of change, rather than raw totals alone).
 
-- **Mild divergence (`d` within tolerance `T`)** is accepted and logged, not actioned. It is the expected measurement noise of differing granularity: one chain is several functions is several gherkins, but maps to fewer IFPUG elementary processes, and the feature/screen method aggregates differently again.
-- **Wild divergence (`d` exceeding `T`)** halts the FP claim for that increment and triggers investigation. Its *direction* localizes the defect:
-  - **M1 ≫ M2/M3** (more gherkins than laws/features account for): over-decomposition, or trivial-function inflation gaming the count, or genuine behavior not yet captured as a law or feature (a spec gap to close upward).   - **M1 ≪ M2/M3** (fewer gherkins than laws/features claim): the dangerous case, a law or feature asserts functionality that no function specifies. A coverage gap, not noise.   - **Levels agree but velocities diverge**: a process defect, e.g., FP being claimed faster than gherkins are authored, i.e. spec-after-the-fact.
+- **Mild divergence (`d` within tolerance `T`)** is logged without halting, because it reflects routine granularity noise: one chain spans several functions and Gherkin scenarios, maps to fewer IFPUG elementary processes, and aggregates differently under feature/screen counting.
+- **Wild divergence (`d` exceeding `T`)** halts the function-point claim for that increment and triggers investigation, where the sign of `d` pinpoints the defect:
+  - When **M1 ≫ M2/M3** (more Gherkin scenarios than laws or features account for), the team either over-decomposed, padded trivial functions, or built real behavior not yet captured as a law or feature (a spec gap to close upward).
+  - When **M1 ≪ M2/M3** (fewer Gherkin scenarios than laws or features claim), a law or feature claims scope that no function specifies, exposing a coverage gap.
+  - When **levels agree while velocities diverge**, the team is claiming function points faster than it authors Gherkin scenarios (spec-after-the-fact).
 
-The root cause of every wild divergence is recorded in the decision log (§3.5). `T`, and any direction-specific sub-thresholds, are calibrated in Phase 0 from the observed inter-measure variance; they are reported as a fixed parameter of the study, not tuned afterward.
+We record the root cause of every wild divergence in the decision log (§3.5). We calibrate `T` and any direction-specific sub-thresholds in Phase 0 from observed inter-measure variance and report them as fixed study parameters rather than tuning them afterward.
 
 ### 3.5 AI Involvement Log
 
-For the PI's Python implementation, a lightweight log captures AI involvement per activity:
+During the Python reference build, the PI maintains a lightweight CSV capturing AI involvement per activity:
 
 ```
 # ~/.honest-research/ai-log.csv
@@ -157,14 +151,14 @@ date,phase,activity,ai_involvement,notes
 2026-03-24,impl,classify() function,ai-generated-reviewed,Claude wrote first draft; refactored twice
 ```
 
-Categories for ai_involvement:
+Categories for `ai_involvement`:
 - `human-only` — no AI tools used
 - `human-originated` — human conceived; AI may have helped with syntax
 - `ai-assisted` — collaborative; human directed, AI contributed substantially
 - `ai-generated-reviewed` — AI produced first draft; human reviewed and modified
 - `ai-generated-accepted` — AI produced; human accepted with minimal changes
 
-This is the first dataset capturing AI involvement across the full lifecycle (ideation → specification → design → implementation → testing → refactoring).
+This log captures AI involvement across the full lifecycle (ideation → specification → design → implementation → testing → refactoring).
 
 ---
 
@@ -172,42 +166,48 @@ This is the first dataset capturing AI involvement across the full lifecycle (id
 
 ### 4.1 License Condition
 
-Implementations of the Honest Framework specification are licensed under [TBD] with the following research participation requirement:
+Teams implementing the Honest Framework spec under [TBD] license agree to four research participation rules:
 
-1. Use the commit prefix convention (Section 3.1)
-2. Maintain the conformance-status.yaml file (Section 3.3)
-3. Provide monthly exports: `git log --all --numstat --format="COMMIT:%H %ad %s" --date=format:"%Y-%m-%d"`
-4. Complete a brief monthly survey (5 questions, <5 minutes):
-   - Team size (FTE)    - AI tools used    - Architectural approach (Honest Code principles followed? Which ones?)    - Biggest technical challenge this month    - Hours worked (approximate)
+1. Use the commit prefix convention (Section 3.1).
+2. Maintain the `conformance-status.yaml` file (Section 3.3).
+3. Export monthly git stats via `git log --all --numstat --format="COMMIT:%H %ad %s" --date=format:"%Y-%m-%d"`.
+4. Complete a brief monthly survey (5 questions, under 5 minutes):
+   - Team size (FTE)
+   - AI tools used
+   - Architectural approach (whether the team followed Honest Code principles, and which ones)
+   - Biggest technical challenge this month
+   - Hours worked (approximate)
 
 ### 4.2 What Teams Receive
 
-- Complete specification (all 12 module specs)
-- Conformance suite adapted to their language's PBT framework
+Each participating team receives:
+- The complete spec (all 12 module specs)
+- The conformance suite adapted to its language's PBT framework
 - Structured SDLC guidelines (from Paper 1)
-- Pre-commit hook for commit prefix enforcement
-- Optional: access to Python reference implementation
-- Optional: architectural consultation with PI
+- A pre-commit hook enforcing commit prefixes
+- Optional access to the Python reference repo
+- Optional architectural consultation with the PI
 
 ### 4.3 What Teams Choose
 
-- Their own architecture within language idioms
-- Their own internal development practices (beyond the SDLC minimum)
-- Their own AI tools
-- Their own team structure
+Each participating team freely chooses:
+- Its own architecture within language idioms
+- Its own internal practices beyond the SDLC minimum
+- Its own AI tools
+- Its own team structure
 
 ---
 
 ## 5. Relationship to Paper 1
 
-Paper 1 (*"Process Discipline as the Key Variable"*) established process discipline as the key variable in AI-assisted enterprise development, with two supporting conditions (architectural expertise, clean codebase).
+Paper 1 (*"Process Discipline as the Key Variable"*) established process discipline as the key variable in AI-assisted enterprise development, supported by architectural expertise and a clean codebase.
 
-This study extends Paper 1 in four ways:
+We extend Paper 1 in four ways:
 
-1. **Prospective design.** Paper 1 was retrospective. This study instruments from day one.
-2. **Architecture as a variable.** Paper 1 held architecture constant. This study varies it across teams implementing the same spec.
-3. **Real function points.** Paper 1 estimated FP via backfiring. This study counts them directly from the conformance suite.
-4. **Multi-team replication.** Paper 1 used one team. This study provides replication across independent teams.
+1. **Prospective design** replaces Paper 1's retrospective review by instrumenting work from day one.
+2. **Architecture as a variable** varies architecture across teams building to the same spec, whereas Paper 1 held architecture constant.
+3. **Real function points** count function points directly from the conformance suite, whereas Paper 1 estimated them via backfiring.
+4. **Multi-team replication** repeats measurements across independent teams rather than observing one team.
 
 ---
 
@@ -215,50 +215,49 @@ This study extends Paper 1 in four ways:
 
 ### 6.1 Paper 2 (Target)
 
-Working title: *"Architecture and AI: A Prospective Multi-Language Framework Development Study"*
+Working title: *"Architecture and AI: A Prospective Multi-Language Framework Development Study"*.
 
-Expected contributions:
-- First prospective study of AI-assisted framework development with instrumentation from ideation
-- First direct FP measurement (no backfiring) in AI-assisted development
-- Activity ratio benchmarks (spec/code/refactor) for structured AI-assisted development
-- Architecture as a measurable variable (Honest Code vs. conventional, same spec, same process)
-- Cross-language productivity comparison on identical functional requirements
+We aim to contribute:
+- The first prospective study of AI-assisted framework development instrumented from ideation
+- Direct function-point measurement without backfiring in AI-assisted work
+- Activity ratio benchmarks (spec, code, and refactor) for structured AI-assisted work
+- Empirical comparison of Honest Code versus conventional architecture under the same spec and process
+- Cross-language productivity data on identical functional scope
 
 ### 6.2 Data Artifacts
 
+We will release five artifact sets:
 - Complete git histories with semantic commit prefixes
 - Session-level time logs
-- AI involvement logs (PI implementation)
+- AI involvement logs (PI Python repo)
 - Conformance tracking records
-- Monthly team survey data (arm's-length teams)
+- Monthly survey responses (arm's-length teams)
 
 ---
 
 ## Appendix A: Conformance Law to Function Point Mapping
 
-*To be completed before Phase 1 begins.*
+*We will complete this mapping before Phase 1 begins.*
 
-Each conformance law will be mapped to IFPUG elementary processes:
-- EI (External Input): functions that process data from outside the boundary
-- EO (External Output): functions that present data with processing logic
-- EQ (External Inquiry): functions that present data without processing logic
-- ILF (Internal Logical File): user-maintainable data groups
-- EIF (External Interface File): referenced data groups
+We will map each conformance law to IFPUG elementary processes:
+- **EI (External Input):** A function processing data arriving from outside the boundary.
+- **EO (External Output):** A function presenting data with processing logic.
+- **EQ (External Inquiry):** A function presenting data without processing logic.
+- **ILF (Internal Logical File):** A user-maintainable data group.
+- **EIF (External Interface File):** A referenced data group.
 
-The 50 conformance laws span 12 modules. Preliminary estimate: 150-250 FP across all laws at Full conformance level. This will be refined during Phase 0.
+The 50 conformance laws span 12 modules, with a preliminary estimate of 150–250 FP at Full conformance that we will refine during Phase 0.
 
-Where a law's elementary processes correspond to specific functions, the mapping records the gherkins those functions carry, so that the law/IFPUG count (M2) and the gherkin count (M1) are reconciled by construction at the points where their scopes coincide. The triangulation discipline (§3.4.1-3.4.2) governs the points where they do not.
+Wherever a law's elementary processes map to specific functions, we record the Gherkin scenarios those functions carry so M2 (law/IFPUG count) and M1 (Gherkin count) reconcile by construction where their scopes overlap; our triangulation rules (§3.4.1–3.4.2) govern everywhere else.
 
 ---
 
 ## Appendix B: Structured SDLC Requirements (from Paper 1)
 
-All participants must follow:
-1. Written specifications before implementation
-2. Conformance laws (behavioral tests) before code
-3. Test-first implementation
-4. Architectural review of AI-generated output
-5. Pre-commit hooks (formatting, linting, commit prefix validation)
-6. Automated quality pipelines
-
-These requirements are the process discipline variable from Paper 1, held constant across all teams in this study.
+Every participating team must follow six process rules held constant from Paper 1:
+1. Author written specs before coding.
+2. Define conformance laws (behavioral tests) before coding.
+3. Implement test-first.
+4. Review AI-generated code architecturally.
+5. Run pre-commit hooks for formatting, linting, and commit-prefix validation.
+6. Run automated quality pipelines.
