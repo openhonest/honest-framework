@@ -1,11 +1,41 @@
-// Real DOM and CSS controls for component ownership. CI installs Playwright through honest-DOM.
+// Real DOM and CSS controls for component ownership and all 12 interactive primitives.
+// CI installs Playwright through honest-DOM; local environments fall back to global Playwright + installed Chrome/Brave.
 import { interactive } from "./interactive.mjs";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
-const { chromium } = createRequire(new URL("../../honest-dom/package.json", import.meta.url))("playwright-core");
+function loadChromium() {
+  const candidates = [
+    [new URL("../../honest-dom/package.json", import.meta.url), "playwright-core"],
+    [import.meta.url, "playwright-core"],
+    [import.meta.url, "playwright"],
+    ["/opt/homebrew/lib/node_modules/", "playwright"],
+    ["/opt/homebrew/lib/node_modules/", "playwright-core"],
+  ];
+  for (const [base, pkg] of candidates) {
+    try {
+      return createRequire(base)(pkg).chromium;
+    } catch {
+      // Try next candidate.
+    }
+  }
+  throw new Error("Could not resolve playwright or playwright-core");
+}
+
+function findExecutablePath() {
+  if (process.env.HONEST_COMPONENTS_CHROMIUM) return process.env.HONEST_COMPONENTS_CHROMIUM;
+  const known = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  ];
+  return known.find((path) => existsSync(path));
+}
+
+const chromium = loadChromium();
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
   if (path === "/") {
@@ -28,7 +58,8 @@ const server = createServer(async (request, response) => {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 let browser;
 try {
-  browser = await chromium.launch({ headless: true, executablePath: process.env.HONEST_COMPONENTS_CHROMIUM });
+  const executablePath = findExecutablePath();
+  browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   const observed = await page.evaluate(async () => {

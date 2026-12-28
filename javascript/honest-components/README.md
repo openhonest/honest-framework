@@ -6,50 +6,35 @@ functions before removing or reusing the root.
 
 ```js
 const stops = [
-  ...scan(root, bus, "[hc-tabs]", TABS_EVENTS, tabsHandle),
-  ...scan(root, bus, "[hc-modal]", MODAL_EVENTS, modalHandle),
+  ...scan(root, bus, "[hc-accordion]", ACCORDION_EVENTS, accordionHandle),
+  ...scan(root, bus, "[hc-drawer]", DRAWER_EVENTS, drawerHandle),
   ...scan(root, bus, "[hc-dropdown]", DROPDOWN_EVENTS, dropdownHandle),
+  ...scan(root, bus, "[hc-inline-toggle]", INLINE_TOGGLE_EVENTS, inlineToggleHandle),
+  ...scan(root, bus, "[hc-modal]", MODAL_EVENTS, modalHandle),
+  ...scan(root, bus, "[hc-notice-band]", NOTICE_BAND_EVENTS, noticeBandHandle),
+  ...scan(root, bus, "[hc-picker]", PICKER_EVENTS, pickerHandle),
+  ...scan(root, bus, "[hc-popover]", POPOVER_EVENTS, popoverHandle),
+  ...scan(root, bus, "[hc-selection-bar]", SELECTION_BAR_EVENTS, selectionBarHandle),
+  ...scan(root, bus, "[hc-switch]", SWITCH_EVENTS, handle),
+  ...scan(root, bus, "[hc-tabs]", TABS_EVENTS, tabsHandle),
+  ...scan(root, bus, "[hc-tooltip]", TOOLTIP_EVENTS, tooltipHandle),
 ];
 ```
 
-The package manifest lists the supported attributes without discovering installed
-components, and these behaviors take no enumerated options.
+The package `manifest.json` declares all 12 universal interactive behaviors.
+It does not discover installed components.
 
-## Tabs
+## Primitives
 
-Render a direct tablist with button children and one direct panel per tab.
-Set the initial selection, tab stops, and visibility on the server. Click,
-Left, Right, Home, and End select a tab. Native buttons translate Enter and
-Space into clicks, and navigation skips disabled buttons.
-
-```html
-<section hc-tabs>
-  <div role="tablist" aria-label="Details">
-    <button type="button" role="tab" id="a" aria-controls="summary" aria-selected="true">Summary</button>
-    <button type="button" role="tab" id="b" aria-controls="history" aria-selected="false" tabindex="-1">History</button>
-  </div>
-  <div role="tabpanel" id="summary" aria-labelledby="a">Current status</div>
-  <div role="tabpanel" id="history" aria-labelledby="b" hidden>Prior changes</div>
-</section>
-```
-
-## Modal and dropdown
-
-These handlers require browsers with native dialog commands, popovers, and
-toggle events. The browser handles opening, dismissal, and focus restoration,
-and both handlers mirror visibility to `aria-hidden` on toggle. The menu also
-supports Up, Down, Home, and End on enabled direct menu buttons. Keep each
-trigger and its target within the same component.
-
-```html
-<button type="button" commandfor="details" command="show-modal">Details</button>
-<dialog hc-modal id="details" aria-label="Details" closedby="any">
-  <button type="button" commandfor="details" command="close">Close</button>
-</dialog>
-
-<button type="button" popovertarget="actions" aria-haspopup="menu">Actions</button>
-<div hc-dropdown popover id="actions" role="menu" aria-label="Actions">
-  <button type="button" role="menuitem" autofocus>Edit</button>
-  <button type="button" role="menuitem">Save</button>
-</div>
-```
+- **`accordion`**: toggles `aria-expanded` on click, `Enter`, and `Space`.
+- **`drawer`**: open trigger (`[data-drawer-open]`), close button (`[data-drawer-close]`), backdrop click (`<dialog>` or `[data-drawer-backdrop]`), and `Escape` key calling `.showModal()`/`.close()` on `[data-drawer-panel]`, syncing `open`, `aria-hidden`, `data-open`, `aria-expanded`, and returning focus to the trigger.
+- **`dropdown`**: trigger (`[data-dropdown-trigger]`) opens/closes `[role="menu"]` with `aria-expanded`, `ArrowDown`/`ArrowUp`/`Home`/`End` navigation across enabled `[role="menuitem"]` controls, `Enter`/`Space`/click selection (`data-selected`), `Escape` focus return, and outside-focus dismissal.
+- **`inline-toggle`**: toggles `aria-pressed` and `data-state` (`on`/`off`) on click, `Enter`, and `Space`.
+- **`modal`**: open/close/backdrop/`Escape` focus-return semantics on `[data-modal-panel]` plus native `<dialog>` `toggle` synchronization.
+- **`notice-band`**: dismiss button (`[data-notice-dismiss]`) hides its `[data-notice]` (`hidden`, `data-dismissed="true"`), updates `data-remaining-count` / `[data-notice-count]`, shifts focus to the next remaining notice, and reveals `[data-notice-empty]` when zero remain.
+- **`picker`**: single-select and `aria-multiselectable="true"` multi-select listbox with `ArrowUp`/`ArrowDown`/`Home`/`End` roving `tabindex`, `Enter`/`Space`/click selection, `data-selected-count`, and disabled/`aria-disabled` skipping.
+- **`popover`**: trigger (`[data-popover-trigger]`) toggles `[data-popover-panel]` with `aria-expanded`, `[data-popover-close]`, `Escape` focus return, outside-click/`focusout` dismissal, and native `toggle` sync.
+- **`selection-bar`**: row checkboxes (`[data-select-row]`), `[data-select-all]` checked/`indeterminate`/`aria-checked="mixed"` sync, `[data-selection-clear]`, `data-selected-count` / `[data-selection-count]`, and `[data-selection-toolbar]` auto-hide at 0 selected.
+- **`switch`**: toggles `aria-checked` on click, `Enter`, and `Space`.
+- **`tabs`**: click and `ArrowLeft`/`ArrowRight`/`Home`/`End` roving `tabindex`, `aria-selected`, and `hidden` panel switching by `aria-controls`.
+- **`tooltip`**: `mouseenter`/`mouseleave`, `focusin`/`focusout`, and `Escape` dismissal syncing `aria-hidden` and `data-open` on `[role="tooltip"]`.

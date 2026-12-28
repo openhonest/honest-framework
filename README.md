@@ -114,7 +114,7 @@ module honest-type
 
 ## 3. Reproduce the full gate in 60 seconds
 
-Clone this repository and run the structural, conformance, law, and source-mutation gates directly on `honest-type`, which we wrote in the same constrained subset:
+Run the standalone 5-minute example in [`examples/quickstart/`](examples/quickstart/README.md) (`bash examples/quickstart/run_quickstart.sh`) to see `honest-design`, 60/60 `honest-check`, 100% branch coverage, and 100% live source mutation run on the passing counterpart to `DiscountCalculator`, or run the full gate directly on `honest-type`:
 
 ```sh
 git clone https://github.com/openhonest/honest-framework.git
@@ -150,9 +150,9 @@ Four verification layers run across the workspace:
 
 ## 4. What is actually built in this repository
 
-- **The Python workspace (`python/`) holds 21 packages (~19,000+ LOC across 122+ source files):** `honest-parse` (shared tree-sitter boundary across 10 grammars, including custom `.hd` and Jinja grammars), `honest-type`, `honest-design`, `honest-check`, `honest-check_cli`, `honest-test`, `honest-dispatch`, `honest-mutation`, `honest-persist`, `honest-errors`, `honest-observe`, `honest-alerts`, `honest-auth`, `honest-estimate`, `honest-features`, `honest-gherkin`, `honest-page`, `honest-rca`, `honest-render`, `honest-state`, and `honest-utilities`, plus `mutate.py` and coverage/traceability gates.
-- **Portable conformance suites cover 472 language-independent contract test cases** across 16 `suite.json` files.
-- **The JavaScript workspace (`javascript/`) holds 4 packages** (`honest-boot`, `honest-components`, `honest-dom`, and `honest-format`), along with `gate.sh`, `feature-gate.sh`, and `js_mutate.py`.
+- **The Python workspace (`python/`) holds 23 packages (~20,000+ LOC across 130+ source files):** `honest-parse` (shared tree-sitter boundary across 10 grammars, including custom `.hd` and Jinja grammars), `honest-type`, `honest-design`, `honest-check`, `honest-check_cli`, `honest-test`, `honest-dispatch`, `honest-mutation`, `honest-persist`, `honest-errors`, `honest-observe`, `honest-alerts`, `honest-notify`, `honest-auth`, `honest-forms`, `honest-estimate`, `honest-features`, `honest-gherkin`, `honest-page`, `honest-rca`, `honest-render`, `honest-state`, and `honest-utilities`, plus `mutate.py` and coverage/traceability gates.
+- **Portable conformance suites cover 472+ language-independent contract test cases** across 16+ `suite.json` files.
+- **The JavaScript workspace (`javascript/`) holds 5 packages** (`honest-boot`, `honest-components` with 12 accessible `hc-*` primitives — `accordion`, `drawer`, `dropdown`, `inline-toggle`, `modal`, `notice-band`, `picker`, `popover`, `selection-bar`, `switch`, `tabs`, `tooltip` — `honest-a11y` for WCAG 2.1 AA / ARIA `ha-*` contracts, `honest-dom`, and `honest-format`), along with `gate.sh`, `feature-gate.sh`, and `js_mutate.py`.
 - **The `specs/` directory holds the language-agnostic normative docs** (start with [`specs/READING-ORDER.md`](specs/READING-ORDER.md), and see [`specs/01-framework/honest-formal-method.md`](specs/01-framework/honest-formal-method.md) for the formal $(V, A, R)$ specification and `FormalAttestation` bounds), while `ruby/` outlines the Phase 2 Ruby bootstrapping roadmap.
 - **The optional `./bootstrap.sh` script wires `.githooks/` for contributors.** If your app only imports the published packages, you do not need to install the repository's internal hooks.
 

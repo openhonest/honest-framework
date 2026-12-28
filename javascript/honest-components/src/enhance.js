@@ -10,10 +10,14 @@ export const ACTIVATION_KEYS = new Set(["Enter", " "]);
 
 // Apply an attribute change set to an element, writing each attribute only when it differs (idempotency).
 // The `_preventDefault` marker is not an attribute — it tells the boundary to suppress the default; a
-// null change set is a no-op. Apply related [element, attributes] pairs in _updates
-// before moving _focus. A null attribute value removes a boolean attribute.
+// null change set is a no-op. Run `_calls` (imperative DOM methods such as dialog showModal/close), apply
+// attribute patches in `_updates`, sync DOM properties in `_props` (such as checked/indeterminate), then
+// move `_focus`. A null attribute value removes a boolean attribute.
 export function applyChanges(el, changes) {
-  const { _preventDefault, _focus, _updates = [], ...attributes } = changes ?? {};
+  const { _preventDefault, _focus, _updates = [], _props = [], _calls = [], ...attributes } = changes ?? {};
+  for (const [target, method] of _calls) {
+    target[method]?.();
+  }
   for (const [target, patch] of [[el, attributes], ..._updates]) {
     const changed = Object.entries(patch).filter(([name, value]) => target.getAttribute(name) !== value);
     for (const [name, value] of changed) {
@@ -22,6 +26,12 @@ export function applyChanges(el, changes) {
         false: () => target.setAttribute(name, value),
       };
       write[value === null]();
+    }
+  }
+  for (const [target, props] of _props) {
+    const changed = Object.entries(props).filter(([name, value]) => target[name] !== value);
+    for (const [name, value] of changed) {
+      target[name] = value;
     }
   }
   _focus?.focus();

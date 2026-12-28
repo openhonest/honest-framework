@@ -1,0 +1,7 @@
+module pricing
+  layer domain
+  note "5-minute Honest Framework quickstart: closed-tier discount calculation with explicit no_match Fault."
+  type Fault = { code: str message: str }
+  fn _no_match_tier : (tier: str) -> Fault note "Return tier_invalid Fault naming discount_for, expected tiers, and received tier."
+  fn discount_for : (tier: str, amount: float) -> dict<str, any> | Fault invokes _no_match_tier note "Compute discount for closed tier vocabulary ('free', 'pro', 'enterprise') or return verbose Fault."
+  entry "calculate tier discount" -> discount_for

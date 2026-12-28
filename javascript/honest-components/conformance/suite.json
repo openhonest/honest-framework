@@ -219,6 +219,112 @@
       "expected": null
     },
     {
+      "id": "inline-toggle-pressed-on",
+      "function": "inlineTogglePressed",
+      "element": {
+        "aria-pressed": "true"
+      },
+      "expected": false
+    },
+    {
+      "id": "inline-toggle-pressed-off",
+      "function": "inlineTogglePressed",
+      "element": {
+        "aria-pressed": "false"
+      },
+      "expected": true
+    },
+    {
+      "id": "inline-toggle-pressed-absent",
+      "function": "inlineTogglePressed",
+      "element": {},
+      "expected": true
+    },
+    {
+      "id": "inline-toggle-click-on",
+      "function": "inlineToggleHandle",
+      "element": {
+        "aria-pressed": "false"
+      },
+      "rest": [
+        {
+          "type": "click"
+        }
+      ],
+      "expected": {
+        "aria-pressed": "true",
+        "data-state": "on",
+        "_preventDefault": false
+      }
+    },
+    {
+      "id": "inline-toggle-click-off",
+      "function": "inlineToggleHandle",
+      "element": {
+        "aria-pressed": "true"
+      },
+      "rest": [
+        {
+          "type": "click"
+        }
+      ],
+      "expected": {
+        "aria-pressed": "false",
+        "data-state": "off",
+        "_preventDefault": false
+      }
+    },
+    {
+      "id": "inline-toggle-enter",
+      "function": "inlineToggleHandle",
+      "element": {
+        "aria-pressed": "false"
+      },
+      "rest": [
+        {
+          "type": "keydown",
+          "key": "Enter"
+        }
+      ],
+      "expected": {
+        "aria-pressed": "true",
+        "data-state": "on",
+        "_preventDefault": true
+      }
+    },
+    {
+      "id": "inline-toggle-space",
+      "function": "inlineToggleHandle",
+      "element": {
+        "aria-pressed": "true"
+      },
+      "rest": [
+        {
+          "type": "keydown",
+          "key": " "
+        }
+      ],
+      "expected": {
+        "aria-pressed": "false",
+        "data-state": "off",
+        "_preventDefault": true
+      }
+    },
+    {
+      "id": "inline-toggle-other-key",
+      "function": "inlineToggleHandle",
+      "element": {
+        "aria-pressed": "false"
+      },
+      "rest": [
+        {
+          "type": "keydown",
+          "key": "a"
+        }
+      ],
+      "expected": null
+    },
+    {
       "id": "scope-unnamespaced",
       "function": "scopeCss",
       "args": [".row { color: red }", "data-table"],
