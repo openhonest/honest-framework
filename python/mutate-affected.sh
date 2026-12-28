@@ -12,4 +12,8 @@ if [ -n "$args" ] || printf '%s\n' "$staged" | grep -qxE 'python/(mutate\.py|hon
     uv run --all-packages python honest-test/conformance/check_mutation_worker_reload.py || exit 1
 fi
 [ -z "$args" ] && { echo "mutate-affected: no staged module source — nothing to mutate."; exit 0; }
-uv run --all-packages python mutate.py $args
+if [ -n "${HONEST_MUTATION_BACKEND:-}" ] || [ -n "${HONEST_MUTATION_URL:-}" ] || [ -n "${HONEST_MUTATION_RECEIPT_ID:-}" ]; then
+    python3 mutate_remote.py $args
+else
+    uv run --all-packages python mutate.py $args
+fi
