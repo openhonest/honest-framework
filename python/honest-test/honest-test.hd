@@ -36,7 +36,7 @@ module honest-test
 
   layer tooling
 
-  note "the verification layer. The CLI and pytest collector run the suite and collection checks. Public source and runtime checks have their own doors, and the value oracle runs one portable case."
+  note "the verification layer. The CLI and pytest collector run the suite and collection checks. Public source and runtime checks have their own doors, and the value oracle runs one portable case. Within this declaration, the private Python file src/honest_test/mutation_runner.py owns the mutation subprocess helper definitions — bound validation, child-command building, bounded-child observation, RSS sampling, group state and reaping, and mutation-event reading — that run_mutant_suite and _launch_bounded_child invoke, and src/honest_test/monitors.py owns the call and IO monitor definitions io_monitor, call_monitor, _invoke_monitored and _available_call_target. Each moved definition carries its existing hd and inherits markers with their original declaration, feature and probe targets. src/honest_test/io_boundary.py imports those definitions directly under their existing names, keeps its reader and module-loading bindings, and retains the harness orchestrators run_mutant_suite, run_suite and _launch_bounded_child, whose child-process collaborators are observed as attributes of io_boundary. mutation_runner.py and monitors.py import their shared helpers from io_boundary.py and import none of each other. The moved cards retain their signatures, call paths and roles here."
 
   # The surface, closed. honest-test reads the filesystem — the source files under src/, honest-test.toml,
   # the shipped step-library templates, and each collected test module's source — imports each module under
