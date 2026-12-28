@@ -9,8 +9,22 @@
 # This is the full sweep (all modules), the coverage counterpart to test-all.sh.
 set -uo pipefail
 cd "$(dirname "$0")"            # -> python/
+ROOT=$PWD
 
-SRC=honest_alerts,honest_auth,honest_check,honest_design,honest_estimate,honest_state,honest_errors,honest_features,honest_forms,honest_gherkin,honest_notify,honest_observe,honest_page,honest_parse,honest_persist,honest_rca,honest_render,honest_test,honest_type,honest_utilities
+MODULES=honest_alerts,honest_auth,honest_check,honest_design,honest_estimate,honest_state,honest_errors,honest_features,honest_forms,honest_gherkin,honest_notify,honest_observe,honest_page,honest_parse,honest_persist,honest_rca,honest_render,honest_test,honest_type,honest_utilities
+# Select each module's coverage by the path of its own source directory, not by its
+# importable name. `coverage run --source=NAME` matches every file importable as NAME, so a
+# same-named file elsewhere in the tree (for example a conformance fixture) is swept into
+# that module's tally. Scoping --source to each module's own src directory makes that
+# impossible: only the module's real source counts. MODULES holds the importable names;
+# SRC is the absolute src-directory path per module, built here once.
+SRC=""
+_oldifs=$IFS
+IFS=','
+for _pkg in $MODULES; do
+    SRC="${SRC:+$SRC,}$ROOT/${_pkg//_/-}/src/$_pkg"
+done
+IFS=$_oldifs
 # The whole workspace, every time. A `uv run --package X` anywhere before this trims the shared
 # environment to X's closure, and then thirteen suites here failed on a missing import that had
 # nothing to do with the staged change (2026-09-05). The gate must not depend on what the last
@@ -28,12 +42,12 @@ fi
 for runner in "${runners[@]}"; do
     mod=$(echo "$runner" | sed -E 's#(honest-[a-z_]+)/.*#\1#')
     pkg=${mod//-/_}
-    # Only a module in the dogfooding set (SRC above) is under this gate. A module not in SRC is in
-    # progress: the build order is .hd, features, red tests, then code, so its conformance is red by
-    # design until the code is written. Running it here would fail the gate on a module meant to be
-    # red. It joins the gate the commit its source lands and it is added to SRC, which is the one
-    # place that says a module is done.
-    case ",$SRC," in
+    # Only a module in the dogfooding set (MODULES above) is under this gate. A module not in
+    # MODULES is in progress: the build order is .hd, features, red tests, then code, so its
+    # conformance is red by design until the code is written. Running it here would fail the gate
+    # on a module meant to be red. It joins the gate the commit its source lands and it is added
+    # to MODULES, which is the one place that says a module is done.
+    case ",$MODULES," in
         *",$pkg,"*) ;;
         *) echo "coverage-all: $mod is not in the dogfooding set yet (in progress) — skipped."; continue;;
     esac
@@ -48,7 +62,7 @@ done
 # Exercise the real subprocess deadline once for workspace coverage. The standalone
 # probe stays outside conformance discovery so each unrelated mutant does not wait 15s.
 timeout_probe=honest-test/conformance/check_run_mutant_suite_timeout.py
-if ! $COV run --append --branch --source=honest_test "$timeout_probe"; then
+if ! $COV run --append --branch --source="$ROOT/honest-test/src/honest_test" "$timeout_probe"; then
     echo "coverage-all: the Honest Test subprocess deadline probe failed." >&2
     status=1
 fi
