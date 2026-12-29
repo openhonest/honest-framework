@@ -61,8 +61,8 @@ Read these documents if you are reviewing the methodology, empirical claims, or 
 2. Read `specs/finite-testability.md` (~94 lines), focusing on section 5 (how the gate differs from the measurement tool) and section 9 (governance and independence).
 3. Read *Conformance Levels* and the appendix in `specs/honest-conformance-suite.md` covering laws requiring verification outside property-based tests.
 4. Read section 9.6 of `specs/02-code-quality/honest-test-architecture.md` on source mutation adequacy.
-5. Read `SPEC-CONFORMANCE-AUDIT.md` (~148 lines) to compare built packages against their specs module by module.
-6. Read `INSTRUMENT_CONE_SYNTHESIS.md` (~87 lines), an exploratory epistemic note marked as a placeholder on its first line.
+5. Read `docs/notes/SPEC-CONFORMANCE-AUDIT.md` (~148 lines) to compare built packages against their specs module by module.
+6. Read `docs/notes/INSTRUMENT_CONE_SYNTHESIS.md` (~87 lines), an exploratory epistemic note marked as a placeholder on its first line.
 
 ## Document key
 
@@ -74,10 +74,10 @@ The tables below summarize every document in the repository, its approximate lin
 |---|---|---|---|
 | `specs/READING-ORDER.md` | this file | Lists the four reading tracks, the document key, and open documentation discrepancies. | nothing |
 | `README.md` | ~175 | Gives the front-door overview, 60-second gate reproduction, repo map, trade-offs, and limits. | nothing |
-| `SPEC-CONFORMANCE-AUDIT.md` | 148 | Compares built code against specs per module (snapshot as of July 8, 2026). | the module specs |
-| `PLAN-GENX-SUBSUMPTION.md` | 55 | Tracks the migration plan; `honest-format` landed while other genX spokes remain unstarted. | `honest-format` |
-| `integration-test-challenge.md` | 150 | Describes the public verification challenge opening at milestone M2 (bounties depend on grant funding). | the verification gate |
-| `INSTRUMENT_CONE_SYNTHESIS.md` | 87 | Serves as a draft placeholder (noted on line 1) sketching the epistemic argument rather than a formal spec. | nothing |
+| `docs/notes/SPEC-CONFORMANCE-AUDIT.md` | 148 | Compares built code against specs per module (snapshot as of July 8, 2026). | the module specs |
+| `docs/notes/PLAN-GENX-SUBSUMPTION.md` | 55 | Tracks the migration plan; `honest-format` landed while other genX spokes remain unstarted. | `honest-format` |
+| `articles/integration-test-challenge.md` | 150 | Describes the public verification challenge opening at milestone M2 (bounties depend on grant funding). | the verification gate |
+| `docs/notes/INSTRUMENT_CONE_SYNTHESIS.md` | 87 | Serves as a draft placeholder (noted on line 1) sketching the epistemic argument rather than a formal spec. | nothing |
 
 ### Principles and methodology
 
@@ -156,8 +156,8 @@ The tables below summarize every document in the repository, its approximate lin
 We still track several documentation discrepancies below because they require either a maintainer decision or a fresh audit pass:
 
 - **The conformance suite and research protocol disagree on law counts.** `specs/honest-conformance-suite.md` defines 45 laws across 7 modules (Core 21, Full +16, Complete +8), whereas `specs/research-protocol.md` counts 50 laws across 12 modules (Core 20, Full 42, Complete 50) and bases its appendix estimate on 50. A maintainer needs to decide which count is canonical.
-- **`SPEC-CONFORMANCE-AUDIT.md` contradicts itself between its summary table and detail notes.** Its summary table marks `honest-persist` as `SPEC-COMPLETE` while the detail notes call it `SUBSET (SQLite/Turso substantial; Postgres non-functional)`. Its table marks `honest-DOM` complete for observable logic while the detail notes call it `SUBSET (~45% of Full)`. Its table lists `honest-features` at 10 of 10 functions while the detail heading says 9 of 9, and `honest-design` and `honest-rca` have table rows without detail notes. We need to re-audit those four packages to reconcile the file.
-- **`SPEC-CONFORMANCE-AUDIT.md` reports stale rule and module counts.** Its `honest-check` row counts 36 rules against 60 currently enforced at `Declared` (70 cataloged in `specs/rules.json`), and its summary scores 15 modules against the broader workspace build order.
+- **`docs/notes/SPEC-CONFORMANCE-AUDIT.md` contradicts itself between its summary table and detail notes.** Its summary table marks `honest-persist` as `SPEC-COMPLETE` while the detail notes call it `SUBSET (SQLite/Turso substantial; Postgres non-functional)`. Its table marks `honest-DOM` complete for observable logic while the detail notes call it `SUBSET (~45% of Full)`. Its table lists `honest-features` at 10 of 10 functions while the detail heading says 9 of 9, and `honest-design` and `honest-rca` have table rows without detail notes. We need to re-audit those four packages to reconcile the file.
+- **`docs/notes/SPEC-CONFORMANCE-AUDIT.md` reports stale rule and module counts.** Its `honest-check` row counts 36 rules against 60 currently enforced at `Declared` (70 cataloged in `specs/rules.json`), and its summary scores 15 modules against the broader workspace build order.
 - **`PRINCIPLES-COVERAGE.md` lags on Principle 14, and we have not yet automated Principle 19.** `HC-P015` (and `HC-P019` for `dict.get` defaults) now enforces Principle 14 (*No Implicit Defaults*), though `PRINCIPLES-COVERAGE.md` still marks it unenforced. We still have no automated rule for Principle 19 (*Atomic Test-and-Set Over Check-Then-Act*).
 - **`honest-page` and `honest-alerts` reference each other.** The build order puts `page → type` and `alerts → errors, observe, persist, state, auth` with no edge between them, yet `honest-page-architecture.md` §2–§4 requires three `honest-alerts` surfaces and SSE wiring while the framework spec mounts alerts into page. Read `honest-alerts` §1–§2 before `honest-page` §4 to avoid forward references.
 - **Five modules still lack `.feature` files.** `specs/features/` covers most modules across 23 `.feature` files, while `honest-design`, `honest-DOM`, `honest-format`, `honest-components`, and `honest-boot` have none yet.
