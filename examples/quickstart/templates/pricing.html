@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pricing Quote</title>
+</head>
+<body>
+  <main id="honest-main">
+    <h1>Pricing Quote</h1>
+    <form hx-post="/quote" hx-target="#quote-result" hx-swap="outerHTML">
+      <label for="tier-select">Plan tier</label>
+      <select id="tier-select" name="tier">
+        <option value="free">Free</option>
+        <option value="pro">Pro</option>
+        <option value="enterprise">Enterprise</option>
+      </select>
+      <label for="amount-cents">Amount (cents)</label>
+      <input id="amount-cents" name="amount_cents" type="number" min="0" required>
+      <button type="submit">Calculate Quote</button>
+    </form>
+    {% include "quote_fragment.html" %}
+  </main>
+</body>
+</html>

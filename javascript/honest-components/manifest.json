@@ -1,5 +1,18 @@
 {
   "note": "honest-components' declared behaviour vocabulary (spec section 2.4). Each name identifies an hc-* attribute. Installed component discovery is separate.",
-  "behaviors": ["switch", "accordion", "tabs", "modal", "dropdown"],
+  "behaviors": [
+    "accordion",
+    "drawer",
+    "dropdown",
+    "inline-toggle",
+    "modal",
+    "notice-band",
+    "picker",
+    "popover",
+    "selection-bar",
+    "switch",
+    "tabs",
+    "tooltip"
+  ],
   "options": {}
 }

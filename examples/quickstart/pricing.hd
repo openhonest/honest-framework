@@ -1,0 +1,10 @@
+module pricing
+  layer domain
+  note "5-minute Honest Framework quickstart: exact scaled-integer cents/bps discount calculation with explicit no_match Fault and HTMX route seam."
+  type Fault = { code: str message: str }
+  fn _no_match_tier : (tier: str) -> Fault note "Return tier_invalid Fault naming discount_for, expected tiers, and received tier."
+  fn round_half_up : (numerator: int, denominator: int) -> int note "Exact integer half-up division without IEEE-754 floats."
+  fn discount_for : (tier: str, amount_cents: int) -> dict<str, any> | Fault invokes _no_match_tier, round_half_up note "Compute exact half-up integer discount_cents and conserved net_cents for closed tier vocabulary ('free', 'pro', 'enterprise') or return verbose Fault."
+  fn route_table : () -> list<dict<str, str>> note "Declare the mounted HTMX routes as module-level data for honest-check HC-REF001 seam verification."
+  entry "calculate tier discount" -> discount_for
+  entry "pricing route table" -> route_table

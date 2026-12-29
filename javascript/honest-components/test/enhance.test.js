@@ -59,6 +59,35 @@ test("applyChanges writes only changed attributes, skips the marker, and no-ops 
   applyChanges(same, null); // null -> no-op
 });
 
+test("applyChanges invokes _calls and writes only changed _props before focusing", () => {
+  const order = [];
+  const dialog = {
+    ...el(),
+    close() { order.push("close"); },
+  };
+  const plain = el();
+  const box = {
+    ...el(),
+    _checked: false,
+    get checked() { return this._checked; },
+    set checked(value) {
+      if (value === this._checked) throw new Error("should not write an unchanged prop");
+      this._checked = value;
+      order.push(`checked=${value}`);
+    },
+    indeterminate: true,
+    focus() { order.push("focus"); },
+  };
+  applyChanges(plain, {
+    _calls: [[dialog, "close"], [plain, "close"]],
+    _props: [[box, { checked: true, indeterminate: true }]],
+    _focus: box,
+  });
+  assert.deepEqual(order, ["close", "checked=true", "focus"]);
+  assert.equal(box.checked, true);
+  assert.equal(box.indeterminate, true);
+});
+
 test("enhance wires an element through the bus, applying changes and preventing the key default", () => {
   const bus = makeBus();
   const target = el({ "aria-checked": "false" });
