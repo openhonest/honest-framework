@@ -1,0 +1,493 @@
+{
+  "total": 264,
+  "caught": 220,
+  "survived": 44,
+  "undecided": 0,
+  "rate_pct": 83.3,
+  "survivors": [
+    {
+      "span": [
+        2867,
+        2869
+      ],
+      "lineno": 64,
+      "orig": "<=",
+      "mut": "<",
+      "loc": "Point(row=63, column=15)-Point(row=63, column=17)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2981,
+        2983
+      ],
+      "lineno": 65,
+      "orig": "<=",
+      "mut": "<",
+      "loc": "Point(row=64, column=16)-Point(row=64, column=18)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        1188,
+        1189
+      ],
+      "lineno": 25,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=24, column=140)-Point(row=24, column=141)",
+      "fn": "validate_series_points"
+    },
+    {
+      "span": [
+        2570,
+        2571
+      ],
+      "lineno": 57,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=56, column=37)-Point(row=56, column=38)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2570,
+        2571
+      ],
+      "lineno": 57,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=56, column=37)-Point(row=56, column=38)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2612,
+        2613
+      ],
+      "lineno": 58,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=57, column=39)-Point(row=57, column=40)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2612,
+        2613
+      ],
+      "lineno": 58,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=57, column=39)-Point(row=57, column=40)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2870,
+        2871
+      ],
+      "lineno": 64,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=63, column=18)-Point(row=63, column=19)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2870,
+        2871
+      ],
+      "lineno": 64,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=63, column=18)-Point(row=63, column=19)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2984,
+        2985
+      ],
+      "lineno": 65,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=64, column=19)-Point(row=64, column=20)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2984,
+        2985
+      ],
+      "lineno": 65,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=64, column=19)-Point(row=64, column=20)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        3495,
+        3496
+      ],
+      "lineno": 77,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=76, column=67)-Point(row=76, column=68)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        3495,
+        3496
+      ],
+      "lineno": 77,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=76, column=67)-Point(row=76, column=68)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        665,
+        667
+      ],
+      "lineno": 19,
+      "orig": "or",
+      "mut": "and",
+      "loc": "Point(row=18, column=51)-Point(row=18, column=53)",
+      "fn": "validate_series_points"
+    },
+    {
+      "span": [
+        3270,
+        3274
+      ],
+      "lineno": 72,
+      "orig": "True",
+      "mut": "False",
+      "loc": "Point(row=71, column=12)-Point(row=71, column=16)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        656,
+        663
+      ],
+      "lineno": 19,
+      "orig": "'label'",
+      "mut": "\"\"",
+      "loc": "Point(row=18, column=42)-Point(row=18, column=49)",
+      "fn": "validate_series_points"
+    },
+    {
+      "span": [
+        668,
+        670
+      ],
+      "lineno": 19,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=18, column=54)-Point(row=18, column=56)",
+      "fn": "validate_series_points"
+    },
+    {
+      "span": [
+        1851,
+        1866
+      ],
+      "lineno": 41,
+      "orig": "'quarterly_ttm'",
+      "mut": "\"\"",
+      "loc": "Point(row=40, column=25)-Point(row=40, column=40)",
+      "fn": "select_period_series"
+    },
+    {
+      "span": [
+        2197,
+        2206
+      ],
+      "lineno": 50,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=53)-Point(row=49, column=62)",
+      "fn": "select_period_series"
+    },
+    {
+      "span": [
+        2208,
+        2300
+      ],
+      "lineno": 50,
+      "orig": "f\"select_period_series: expected non-empty series list in dataset under key {period_mode!r}\"",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=64)-Point(row=49, column=156)",
+      "fn": "select_period_series"
+    },
+    {
+      "span": [
+        2521,
+        2523
+      ],
+      "lineno": 56,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=55, column=47)-Point(row=55, column=49)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2652,
+        2654
+      ],
+      "lineno": 59,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=58, column=37)-Point(row=58, column=39)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2722,
+        2735
+      ],
+      "lineno": 61,
+      "orig": "'stacked_bar'",
+      "mut": "\"\"",
+      "loc": "Point(row=60, column=22)-Point(row=60, column=35)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2737,
+        2743
+      ],
+      "lineno": 61,
+      "orig": "'line'",
+      "mut": "\"\"",
+      "loc": "Point(row=60, column=37)-Point(row=60, column=43)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2745,
+        2756
+      ],
+      "lineno": 61,
+      "orig": "'sparkline'",
+      "mut": "\"\"",
+      "loc": "Point(row=60, column=45)-Point(row=60, column=56)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2882,
+        2888
+      ],
+      "lineno": 64,
+      "orig": "'code'",
+      "mut": "\"\"",
+      "loc": "Point(row=63, column=30)-Point(row=63, column=36)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2890,
+        2910
+      ],
+      "lineno": 64,
+      "orig": "'dimensions_invalid'",
+      "mut": "\"\"",
+      "loc": "Point(row=63, column=38)-Point(row=63, column=58)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2912,
+        2921
+      ],
+      "lineno": 64,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=63, column=60)-Point(row=63, column=69)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2923,
+        2961
+      ],
+      "lineno": 64,
+      "orig": "'render_svg_chart: expected width > 0'",
+      "mut": "\"\"",
+      "loc": "Point(row=63, column=71)-Point(row=63, column=109)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2996,
+        3002
+      ],
+      "lineno": 65,
+      "orig": "'code'",
+      "mut": "\"\"",
+      "loc": "Point(row=64, column=31)-Point(row=64, column=37)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        3004,
+        3024
+      ],
+      "lineno": 65,
+      "orig": "'dimensions_invalid'",
+      "mut": "\"\"",
+      "loc": "Point(row=64, column=39)-Point(row=64, column=59)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        3026,
+        3035
+      ],
+      "lineno": 65,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=64, column=61)-Point(row=64, column=70)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        3037,
+        3076
+      ],
+      "lineno": 65,
+      "orig": "'render_svg_chart: expected height > 0'",
+      "mut": "\"\"",
+      "loc": "Point(row=64, column=72)-Point(row=64, column=111)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        3652,
+        3658
+      ],
+      "lineno": 78,
+      "orig": "\"</g>\"",
+      "mut": "\"\"",
+      "loc": "Point(row=77, column=153)-Point(row=77, column=159)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        3719,
+        3721
+      ],
+      "lineno": 78,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=77, column=220)-Point(row=77, column=222)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        3737,
+        3743
+      ],
+      "lineno": 78,
+      "orig": "\"\\\\\\\"\"",
+      "mut": "\"\"",
+      "loc": "Point(row=77, column=238)-Point(row=77, column=244)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        3995,
+        3997
+      ],
+      "lineno": 85,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=84, column=52)-Point(row=84, column=54)",
+      "fn": "build_period_chart"
+    },
+    {
+      "span": [
+        4203,
+        4205
+      ],
+      "lineno": 90,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=89, column=59)-Point(row=89, column=61)",
+      "fn": "build_period_chart"
+    },
+    {
+      "span": [
+        4345,
+        4347
+      ],
+      "lineno": 93,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=92, column=49)-Point(row=92, column=51)",
+      "fn": "build_period_chart"
+    },
+    {
+      "span": [
+        618,
+        689
+      ],
+      "lineno": 19,
+      "orig": "labels = list(map(lambda r: str(r.get('label') or '').strip(), points))",
+      "mut": "",
+      "loc": "Point(row=18, column=4)-Point(row=18, column=75)",
+      "fn": "validate_series_points"
+    },
+    {
+      "span": [
+        2882,
+        2888
+      ],
+      "lineno": 64,
+      "orig": "'code'",
+      "mut": "'message'",
+      "loc": "Point(row=63, column=30)-Point(row=63, column=36)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2912,
+        2921
+      ],
+      "lineno": 64,
+      "orig": "'message'",
+      "mut": "'code'",
+      "loc": "Point(row=63, column=60)-Point(row=63, column=69)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        2996,
+        3002
+      ],
+      "lineno": 65,
+      "orig": "'code'",
+      "mut": "'message'",
+      "loc": "Point(row=64, column=31)-Point(row=64, column=37)",
+      "fn": "render_svg_chart"
+    },
+    {
+      "span": [
+        3026,
+        3035
+      ],
+      "lineno": 65,
+      "orig": "'message'",
+      "mut": "'code'",
+      "loc": "Point(row=64, column=61)-Point(row=64, column=70)",
+      "fn": "render_svg_chart"
+    }
+  ]
+}

@@ -1,0 +1,537 @@
+{
+  "total": 246,
+  "caught": 198,
+  "survived": 48,
+  "undecided": 0,
+  "rate_pct": 80.5,
+  "survivors": [
+    {
+      "span": [
+        2085,
+        2087
+      ],
+      "lineno": 40,
+      "orig": ">=",
+      "mut": ">",
+      "loc": "Point(row=39, column=31)-Point(row=39, column=33)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2122,
+        2123
+      ],
+      "lineno": 41,
+      "orig": "<",
+      "mut": "<=",
+      "loc": "Point(row=40, column=30)-Point(row=40, column=31)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2159,
+        2161
+      ],
+      "lineno": 42,
+      "orig": "<=",
+      "mut": "<",
+      "loc": "Point(row=41, column=31)-Point(row=41, column=33)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2196,
+        2198
+      ],
+      "lineno": 43,
+      "orig": "==",
+      "mut": "!=",
+      "loc": "Point(row=42, column=30)-Point(row=42, column=32)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2886,
+        2888
+      ],
+      "lineno": 55,
+      "orig": "<=",
+      "mut": "<",
+      "loc": "Point(row=54, column=67)-Point(row=54, column=69)",
+      "fn": "summarize_firing_window"
+    },
+    {
+      "span": [
+        3001,
+        3003
+      ],
+      "lineno": 56,
+      "orig": "<=",
+      "mut": "<",
+      "loc": "Point(row=55, column=69)-Point(row=55, column=71)",
+      "fn": "summarize_firing_window"
+    },
+    {
+      "span": [
+        3021,
+        3023
+      ],
+      "lineno": 56,
+      "orig": "<=",
+      "mut": "<",
+      "loc": "Point(row=55, column=89)-Point(row=55, column=91)",
+      "fn": "summarize_firing_window"
+    },
+    {
+      "span": [
+        1953,
+        1956
+      ],
+      "lineno": 36,
+      "orig": "0.0",
+      "mut": "(-1.0)",
+      "loc": "Point(row=35, column=50)-Point(row=35, column=53)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        1953,
+        1956
+      ],
+      "lineno": 36,
+      "orig": "0.0",
+      "mut": "1.0",
+      "loc": "Point(row=35, column=50)-Point(row=35, column=53)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2001,
+        2004
+      ],
+      "lineno": 37,
+      "orig": "0.0",
+      "mut": "(-1.0)",
+      "loc": "Point(row=36, column=43)-Point(row=36, column=46)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2001,
+        2004
+      ],
+      "lineno": 37,
+      "orig": "0.0",
+      "mut": "1.0",
+      "loc": "Point(row=36, column=43)-Point(row=36, column=46)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2878,
+        2885
+      ],
+      "lineno": 55,
+      "orig": "7776000",
+      "mut": "7775999",
+      "loc": "Point(row=54, column=59)-Point(row=54, column=66)",
+      "fn": "summarize_firing_window"
+    },
+    {
+      "span": [
+        2992,
+        3000
+      ],
+      "lineno": 56,
+      "orig": "31536000",
+      "mut": "31535999",
+      "loc": "Point(row=55, column=60)-Point(row=55, column=68)",
+      "fn": "summarize_firing_window"
+    },
+    {
+      "span": [
+        1858,
+        1860
+      ],
+      "lineno": 34,
+      "orig": "or",
+      "mut": "and",
+      "loc": "Point(row=33, column=35)-Point(row=33, column=37)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2249,
+        2254
+      ],
+      "lineno": 45,
+      "orig": "False",
+      "mut": "True",
+      "loc": "Point(row=44, column=40)-Point(row=44, column=45)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        583,
+        585
+      ],
+      "lineno": 17,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=16, column=41)-Point(row=16, column=43)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        634,
+        636
+      ],
+      "lineno": 18,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=17, column=39)-Point(row=17, column=41)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        681,
+        683
+      ],
+      "lineno": 19,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=18, column=43)-Point(row=18, column=45)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        728,
+        730
+      ],
+      "lineno": 20,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=19, column=43)-Point(row=19, column=45)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        1132,
+        1137
+      ],
+      "lineno": 25,
+      "orig": "'gte'",
+      "mut": "\"\"",
+      "loc": "Point(row=24, column=32)-Point(row=24, column=37)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        1145,
+        1150
+      ],
+      "lineno": 25,
+      "orig": "'lte'",
+      "mut": "\"\"",
+      "loc": "Point(row=24, column=45)-Point(row=24, column=50)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        1152,
+        1156
+      ],
+      "lineno": 25,
+      "orig": "'eq'",
+      "mut": "\"\"",
+      "loc": "Point(row=24, column=52)-Point(row=24, column=56)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        1240,
+        1246
+      ],
+      "lineno": 26,
+      "orig": "'sev3'",
+      "mut": "\"\"",
+      "loc": "Point(row=25, column=42)-Point(row=25, column=48)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        1354,
+        1363
+      ],
+      "lineno": 27,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=26, column=66)-Point(row=26, column=75)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        1365,
+        1412
+      ],
+      "lineno": 27,
+      "orig": "\"validate_rule_def: expected threshold present\"",
+      "mut": "\"\"",
+      "loc": "Point(row=26, column=77)-Point(row=26, column=124)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        1572,
+        1580
+      ],
+      "lineno": 30,
+      "orig": "'metric'",
+      "mut": "\"\"",
+      "loc": "Point(row=29, column=94)-Point(row=29, column=102)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        1848,
+        1856
+      ],
+      "lineno": 34,
+      "orig": "'metric'",
+      "mut": "\"\"",
+      "loc": "Point(row=33, column=25)-Point(row=33, column=33)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        1861,
+        1863
+      ],
+      "lineno": 34,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=33, column=38)-Point(row=33, column=40)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        1900,
+        1902
+      ],
+      "lineno": 35,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=34, column=36)-Point(row=34, column=38)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2062,
+        2067
+      ],
+      "lineno": 40,
+      "orig": "'gte'",
+      "mut": "\"\"",
+      "loc": "Point(row=39, column=8)-Point(row=39, column=13)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2100,
+        2104
+      ],
+      "lineno": 41,
+      "orig": "'lt'",
+      "mut": "\"\"",
+      "loc": "Point(row=40, column=8)-Point(row=40, column=12)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2136,
+        2141
+      ],
+      "lineno": 42,
+      "orig": "'lte'",
+      "mut": "\"\"",
+      "loc": "Point(row=41, column=8)-Point(row=41, column=13)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2174,
+        2178
+      ],
+      "lineno": 43,
+      "orig": "'eq'",
+      "mut": "\"\"",
+      "loc": "Point(row=42, column=8)-Point(row=42, column=12)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        1572,
+        1580
+      ],
+      "lineno": 30,
+      "orig": "'metric'",
+      "mut": "'operator'",
+      "loc": "Point(row=29, column=94)-Point(row=29, column=102)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        1572,
+        1580
+      ],
+      "lineno": 30,
+      "orig": "'metric'",
+      "mut": "'severity'",
+      "loc": "Point(row=29, column=94)-Point(row=29, column=102)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        1572,
+        1580
+      ],
+      "lineno": 30,
+      "orig": "'metric'",
+      "mut": "'threshold'",
+      "loc": "Point(row=29, column=94)-Point(row=29, column=102)",
+      "fn": "validate_rule_def"
+    },
+    {
+      "span": [
+        2062,
+        2067
+      ],
+      "lineno": 40,
+      "orig": "'gte'",
+      "mut": "'lt'",
+      "loc": "Point(row=39, column=8)-Point(row=39, column=13)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2062,
+        2067
+      ],
+      "lineno": 40,
+      "orig": "'gte'",
+      "mut": "'lte'",
+      "loc": "Point(row=39, column=8)-Point(row=39, column=13)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2062,
+        2067
+      ],
+      "lineno": 40,
+      "orig": "'gte'",
+      "mut": "'eq'",
+      "loc": "Point(row=39, column=8)-Point(row=39, column=13)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2100,
+        2104
+      ],
+      "lineno": 41,
+      "orig": "'lt'",
+      "mut": "'gte'",
+      "loc": "Point(row=40, column=8)-Point(row=40, column=12)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2100,
+        2104
+      ],
+      "lineno": 41,
+      "orig": "'lt'",
+      "mut": "'lte'",
+      "loc": "Point(row=40, column=8)-Point(row=40, column=12)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2100,
+        2104
+      ],
+      "lineno": 41,
+      "orig": "'lt'",
+      "mut": "'eq'",
+      "loc": "Point(row=40, column=8)-Point(row=40, column=12)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2136,
+        2141
+      ],
+      "lineno": 42,
+      "orig": "'lte'",
+      "mut": "'gte'",
+      "loc": "Point(row=41, column=8)-Point(row=41, column=13)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2136,
+        2141
+      ],
+      "lineno": 42,
+      "orig": "'lte'",
+      "mut": "'lt'",
+      "loc": "Point(row=41, column=8)-Point(row=41, column=13)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2136,
+        2141
+      ],
+      "lineno": 42,
+      "orig": "'lte'",
+      "mut": "'eq'",
+      "loc": "Point(row=41, column=8)-Point(row=41, column=13)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2174,
+        2178
+      ],
+      "lineno": 43,
+      "orig": "'eq'",
+      "mut": "'gte'",
+      "loc": "Point(row=42, column=8)-Point(row=42, column=12)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2174,
+        2178
+      ],
+      "lineno": 43,
+      "orig": "'eq'",
+      "mut": "'lt'",
+      "loc": "Point(row=42, column=8)-Point(row=42, column=12)",
+      "fn": "evaluate_rule"
+    },
+    {
+      "span": [
+        2174,
+        2178
+      ],
+      "lineno": 43,
+      "orig": "'eq'",
+      "mut": "'lte'",
+      "loc": "Point(row=42, column=8)-Point(row=42, column=12)",
+      "fn": "evaluate_rule"
+    }
+  ]
+}

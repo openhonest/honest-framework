@@ -1,0 +1,1087 @@
+{
+  "total": 326,
+  "caught": 228,
+  "survived": 98,
+  "undecided": 0,
+  "rate_pct": 69.9,
+  "survivors": [
+    {
+      "span": [
+        3433,
+        3437
+      ],
+      "lineno": 49,
+      "orig": "True",
+      "mut": "False",
+      "loc": "Point(row=48, column=25)-Point(row=48, column=29)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        321,
+        323
+      ],
+      "lineno": 11,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=10, column=45)-Point(row=10, column=47)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        380,
+        382
+      ],
+      "lineno": 12,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=11, column=47)-Point(row=11, column=49)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        439,
+        441
+      ],
+      "lineno": 13,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=12, column=47)-Point(row=12, column=49)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        484,
+        486
+      ],
+      "lineno": 14,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=13, column=33)-Point(row=13, column=35)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        742,
+        751
+      ],
+      "lineno": 18,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=17, column=64)-Point(row=17, column=73)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        753,
+        806
+      ],
+      "lineno": 18,
+      "orig": "'validate_export_spec: expected non-empty scope_slug'",
+      "mut": "\"\"",
+      "loc": "Point(row=17, column=75)-Point(row=17, column=128)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        908,
+        917
+      ],
+      "lineno": 19,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=18, column=98)-Point(row=18, column=107)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        919,
+        1005
+      ],
+      "lineno": 19,
+      "orig": "f\"validate_export_spec: expected date_stamp of form YYYYMMDD, received {date_stamp!r}\"",
+      "mut": "\"\"",
+      "loc": "Point(row=18, column=109)-Point(row=18, column=195)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        1037,
+        1042
+      ],
+      "lineno": 20,
+      "orig": "'pdf'",
+      "mut": "\"\"",
+      "loc": "Point(row=19, column=28)-Point(row=19, column=33)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        1142,
+        1151
+      ],
+      "lineno": 21,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=20, column=58)-Point(row=20, column=67)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        1153,
+        1208
+      ],
+      "lineno": 21,
+      "orig": "'validate_export_spec: expected non-empty columns list'",
+      "mut": "\"\"",
+      "loc": "Point(row=20, column=69)-Point(row=20, column=124)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        1264,
+        1266
+      ],
+      "lineno": 22,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=21, column=52)-Point(row=21, column=54)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        1295,
+        1297
+      ],
+      "lineno": 22,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=21, column=83)-Point(row=21, column=85)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        1348,
+        1357
+      ],
+      "lineno": 22,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=21, column=136)-Point(row=21, column=145)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        1359,
+        1429
+      ],
+      "lineno": 22,
+      "orig": "'validate_export_spec: each column must have non-empty key and header'",
+      "mut": "\"\"",
+      "loc": "Point(row=21, column=147)-Point(row=21, column=217)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        1619,
+        1631
+      ],
+      "lineno": 25,
+      "orig": "'date_stamp'",
+      "mut": "\"\"",
+      "loc": "Point(row=24, column=124)-Point(row=24, column=136)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        2220,
+        2222
+      ],
+      "lineno": 32,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=31, column=72)-Point(row=31, column=74)",
+      "fn": "serialize_csv_rows"
+    },
+    {
+      "span": [
+        2442,
+        2444
+      ],
+      "lineno": 34,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=33, column=106)-Point(row=33, column=108)",
+      "fn": "serialize_csv_rows"
+    },
+    {
+      "span": [
+        2450,
+        2452
+      ],
+      "lineno": 34,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=33, column=114)-Point(row=33, column=116)",
+      "fn": "serialize_csv_rows"
+    },
+    {
+      "span": [
+        3028,
+        3034
+      ],
+      "lineno": 42,
+      "orig": "'code'",
+      "mut": "\"\"",
+      "loc": "Point(row=41, column=53)-Point(row=41, column=59)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3036,
+        3063
+      ],
+      "lineno": 42,
+      "orig": "'export_row_count_mismatch'",
+      "mut": "\"\"",
+      "loc": "Point(row=41, column=61)-Point(row=41, column=88)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3065,
+        3074
+      ],
+      "lineno": 42,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=41, column=90)-Point(row=41, column=99)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3076,
+        3184
+      ],
+      "lineno": 42,
+      "orig": "f\"build_export_package: expected total_filtered_count {total_filtered_count} to equal row count {len(rows)}\"",
+      "mut": "\"\"",
+      "loc": "Point(row=41, column=101)-Point(row=41, column=209)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3288,
+        3290
+      ],
+      "lineno": 45,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=44, column=38)-Point(row=44, column=40)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3694,
+        3699
+      ],
+      "lineno": 50,
+      "orig": "'pdf'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=8)-Point(row=49, column=13)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3710,
+        3715
+      ],
+      "lineno": 50,
+      "orig": "'fmt'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=24)-Point(row=49, column=29)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3722,
+        3734
+      ],
+      "lineno": 50,
+      "orig": "'media_type'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=36)-Point(row=49, column=48)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3736,
+        3753
+      ],
+      "lineno": 50,
+      "orig": "'application/pdf'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=50)-Point(row=49, column=67)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3755,
+        3765
+      ],
+      "lineno": 50,
+      "orig": "'filename'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=69)-Point(row=49, column=79)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3777,
+        3787
+      ],
+      "lineno": 50,
+      "orig": "'filename'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=91)-Point(row=49, column=101)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3790,
+        3801
+      ],
+      "lineno": 50,
+      "orig": "'row_count'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=104)-Point(row=49, column=115)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3814,
+        3836
+      ],
+      "lineno": 50,
+      "orig": "'total_filtered_count'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=128)-Point(row=49, column=150)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3860,
+        3869
+      ],
+      "lineno": 50,
+      "orig": "'columns'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=174)-Point(row=49, column=183)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3880,
+        3886
+      ],
+      "lineno": 50,
+      "orig": "'rows'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=194)-Point(row=49, column=200)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3900,
+        3910
+      ],
+      "lineno": 50,
+      "orig": "'renderer'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=214)-Point(row=49, column=224)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3912,
+        3926
+      ],
+      "lineno": 50,
+      "orig": "'pdf-renderer'",
+      "mut": "\"\"",
+      "loc": "Point(row=49, column=226)-Point(row=49, column=240)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        1619,
+        1631
+      ],
+      "lineno": 25,
+      "orig": "'date_stamp'",
+      "mut": "'fmt'",
+      "loc": "Point(row=24, column=124)-Point(row=24, column=136)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        1619,
+        1631
+      ],
+      "lineno": 25,
+      "orig": "'date_stamp'",
+      "mut": "'filename'",
+      "loc": "Point(row=24, column=124)-Point(row=24, column=136)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        1619,
+        1631
+      ],
+      "lineno": 25,
+      "orig": "'date_stamp'",
+      "mut": "'columns'",
+      "loc": "Point(row=24, column=124)-Point(row=24, column=136)",
+      "fn": "validate_export_spec"
+    },
+    {
+      "span": [
+        3028,
+        3034
+      ],
+      "lineno": 42,
+      "orig": "'code'",
+      "mut": "'message'",
+      "loc": "Point(row=41, column=53)-Point(row=41, column=59)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3065,
+        3074
+      ],
+      "lineno": 42,
+      "orig": "'message'",
+      "mut": "'code'",
+      "loc": "Point(row=41, column=90)-Point(row=41, column=99)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3710,
+        3715
+      ],
+      "lineno": 50,
+      "orig": "'fmt'",
+      "mut": "'media_type'",
+      "loc": "Point(row=49, column=24)-Point(row=49, column=29)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3710,
+        3715
+      ],
+      "lineno": 50,
+      "orig": "'fmt'",
+      "mut": "'filename'",
+      "loc": "Point(row=49, column=24)-Point(row=49, column=29)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3710,
+        3715
+      ],
+      "lineno": 50,
+      "orig": "'fmt'",
+      "mut": "'row_count'",
+      "loc": "Point(row=49, column=24)-Point(row=49, column=29)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3710,
+        3715
+      ],
+      "lineno": 50,
+      "orig": "'fmt'",
+      "mut": "'total_filtered_count'",
+      "loc": "Point(row=49, column=24)-Point(row=49, column=29)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3710,
+        3715
+      ],
+      "lineno": 50,
+      "orig": "'fmt'",
+      "mut": "'columns'",
+      "loc": "Point(row=49, column=24)-Point(row=49, column=29)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3710,
+        3715
+      ],
+      "lineno": 50,
+      "orig": "'fmt'",
+      "mut": "'rows'",
+      "loc": "Point(row=49, column=24)-Point(row=49, column=29)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3710,
+        3715
+      ],
+      "lineno": 50,
+      "orig": "'fmt'",
+      "mut": "'renderer'",
+      "loc": "Point(row=49, column=24)-Point(row=49, column=29)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3722,
+        3734
+      ],
+      "lineno": 50,
+      "orig": "'media_type'",
+      "mut": "'fmt'",
+      "loc": "Point(row=49, column=36)-Point(row=49, column=48)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3722,
+        3734
+      ],
+      "lineno": 50,
+      "orig": "'media_type'",
+      "mut": "'filename'",
+      "loc": "Point(row=49, column=36)-Point(row=49, column=48)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3722,
+        3734
+      ],
+      "lineno": 50,
+      "orig": "'media_type'",
+      "mut": "'row_count'",
+      "loc": "Point(row=49, column=36)-Point(row=49, column=48)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3722,
+        3734
+      ],
+      "lineno": 50,
+      "orig": "'media_type'",
+      "mut": "'total_filtered_count'",
+      "loc": "Point(row=49, column=36)-Point(row=49, column=48)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3722,
+        3734
+      ],
+      "lineno": 50,
+      "orig": "'media_type'",
+      "mut": "'columns'",
+      "loc": "Point(row=49, column=36)-Point(row=49, column=48)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3722,
+        3734
+      ],
+      "lineno": 50,
+      "orig": "'media_type'",
+      "mut": "'rows'",
+      "loc": "Point(row=49, column=36)-Point(row=49, column=48)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3722,
+        3734
+      ],
+      "lineno": 50,
+      "orig": "'media_type'",
+      "mut": "'renderer'",
+      "loc": "Point(row=49, column=36)-Point(row=49, column=48)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3755,
+        3765
+      ],
+      "lineno": 50,
+      "orig": "'filename'",
+      "mut": "'fmt'",
+      "loc": "Point(row=49, column=69)-Point(row=49, column=79)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3755,
+        3765
+      ],
+      "lineno": 50,
+      "orig": "'filename'",
+      "mut": "'media_type'",
+      "loc": "Point(row=49, column=69)-Point(row=49, column=79)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3755,
+        3765
+      ],
+      "lineno": 50,
+      "orig": "'filename'",
+      "mut": "'row_count'",
+      "loc": "Point(row=49, column=69)-Point(row=49, column=79)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3755,
+        3765
+      ],
+      "lineno": 50,
+      "orig": "'filename'",
+      "mut": "'total_filtered_count'",
+      "loc": "Point(row=49, column=69)-Point(row=49, column=79)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3755,
+        3765
+      ],
+      "lineno": 50,
+      "orig": "'filename'",
+      "mut": "'columns'",
+      "loc": "Point(row=49, column=69)-Point(row=49, column=79)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3755,
+        3765
+      ],
+      "lineno": 50,
+      "orig": "'filename'",
+      "mut": "'rows'",
+      "loc": "Point(row=49, column=69)-Point(row=49, column=79)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3755,
+        3765
+      ],
+      "lineno": 50,
+      "orig": "'filename'",
+      "mut": "'renderer'",
+      "loc": "Point(row=49, column=69)-Point(row=49, column=79)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3790,
+        3801
+      ],
+      "lineno": 50,
+      "orig": "'row_count'",
+      "mut": "'fmt'",
+      "loc": "Point(row=49, column=104)-Point(row=49, column=115)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3790,
+        3801
+      ],
+      "lineno": 50,
+      "orig": "'row_count'",
+      "mut": "'media_type'",
+      "loc": "Point(row=49, column=104)-Point(row=49, column=115)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3790,
+        3801
+      ],
+      "lineno": 50,
+      "orig": "'row_count'",
+      "mut": "'filename'",
+      "loc": "Point(row=49, column=104)-Point(row=49, column=115)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3790,
+        3801
+      ],
+      "lineno": 50,
+      "orig": "'row_count'",
+      "mut": "'total_filtered_count'",
+      "loc": "Point(row=49, column=104)-Point(row=49, column=115)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3790,
+        3801
+      ],
+      "lineno": 50,
+      "orig": "'row_count'",
+      "mut": "'columns'",
+      "loc": "Point(row=49, column=104)-Point(row=49, column=115)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3790,
+        3801
+      ],
+      "lineno": 50,
+      "orig": "'row_count'",
+      "mut": "'rows'",
+      "loc": "Point(row=49, column=104)-Point(row=49, column=115)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3790,
+        3801
+      ],
+      "lineno": 50,
+      "orig": "'row_count'",
+      "mut": "'renderer'",
+      "loc": "Point(row=49, column=104)-Point(row=49, column=115)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3814,
+        3836
+      ],
+      "lineno": 50,
+      "orig": "'total_filtered_count'",
+      "mut": "'fmt'",
+      "loc": "Point(row=49, column=128)-Point(row=49, column=150)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3814,
+        3836
+      ],
+      "lineno": 50,
+      "orig": "'total_filtered_count'",
+      "mut": "'media_type'",
+      "loc": "Point(row=49, column=128)-Point(row=49, column=150)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3814,
+        3836
+      ],
+      "lineno": 50,
+      "orig": "'total_filtered_count'",
+      "mut": "'filename'",
+      "loc": "Point(row=49, column=128)-Point(row=49, column=150)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3814,
+        3836
+      ],
+      "lineno": 50,
+      "orig": "'total_filtered_count'",
+      "mut": "'row_count'",
+      "loc": "Point(row=49, column=128)-Point(row=49, column=150)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3814,
+        3836
+      ],
+      "lineno": 50,
+      "orig": "'total_filtered_count'",
+      "mut": "'columns'",
+      "loc": "Point(row=49, column=128)-Point(row=49, column=150)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3814,
+        3836
+      ],
+      "lineno": 50,
+      "orig": "'total_filtered_count'",
+      "mut": "'rows'",
+      "loc": "Point(row=49, column=128)-Point(row=49, column=150)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3814,
+        3836
+      ],
+      "lineno": 50,
+      "orig": "'total_filtered_count'",
+      "mut": "'renderer'",
+      "loc": "Point(row=49, column=128)-Point(row=49, column=150)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3860,
+        3869
+      ],
+      "lineno": 50,
+      "orig": "'columns'",
+      "mut": "'fmt'",
+      "loc": "Point(row=49, column=174)-Point(row=49, column=183)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3860,
+        3869
+      ],
+      "lineno": 50,
+      "orig": "'columns'",
+      "mut": "'media_type'",
+      "loc": "Point(row=49, column=174)-Point(row=49, column=183)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3860,
+        3869
+      ],
+      "lineno": 50,
+      "orig": "'columns'",
+      "mut": "'filename'",
+      "loc": "Point(row=49, column=174)-Point(row=49, column=183)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3860,
+        3869
+      ],
+      "lineno": 50,
+      "orig": "'columns'",
+      "mut": "'row_count'",
+      "loc": "Point(row=49, column=174)-Point(row=49, column=183)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3860,
+        3869
+      ],
+      "lineno": 50,
+      "orig": "'columns'",
+      "mut": "'total_filtered_count'",
+      "loc": "Point(row=49, column=174)-Point(row=49, column=183)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3860,
+        3869
+      ],
+      "lineno": 50,
+      "orig": "'columns'",
+      "mut": "'rows'",
+      "loc": "Point(row=49, column=174)-Point(row=49, column=183)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3860,
+        3869
+      ],
+      "lineno": 50,
+      "orig": "'columns'",
+      "mut": "'renderer'",
+      "loc": "Point(row=49, column=174)-Point(row=49, column=183)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3880,
+        3886
+      ],
+      "lineno": 50,
+      "orig": "'rows'",
+      "mut": "'fmt'",
+      "loc": "Point(row=49, column=194)-Point(row=49, column=200)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3880,
+        3886
+      ],
+      "lineno": 50,
+      "orig": "'rows'",
+      "mut": "'media_type'",
+      "loc": "Point(row=49, column=194)-Point(row=49, column=200)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3880,
+        3886
+      ],
+      "lineno": 50,
+      "orig": "'rows'",
+      "mut": "'filename'",
+      "loc": "Point(row=49, column=194)-Point(row=49, column=200)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3880,
+        3886
+      ],
+      "lineno": 50,
+      "orig": "'rows'",
+      "mut": "'row_count'",
+      "loc": "Point(row=49, column=194)-Point(row=49, column=200)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3880,
+        3886
+      ],
+      "lineno": 50,
+      "orig": "'rows'",
+      "mut": "'total_filtered_count'",
+      "loc": "Point(row=49, column=194)-Point(row=49, column=200)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3880,
+        3886
+      ],
+      "lineno": 50,
+      "orig": "'rows'",
+      "mut": "'columns'",
+      "loc": "Point(row=49, column=194)-Point(row=49, column=200)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3880,
+        3886
+      ],
+      "lineno": 50,
+      "orig": "'rows'",
+      "mut": "'renderer'",
+      "loc": "Point(row=49, column=194)-Point(row=49, column=200)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3900,
+        3910
+      ],
+      "lineno": 50,
+      "orig": "'renderer'",
+      "mut": "'fmt'",
+      "loc": "Point(row=49, column=214)-Point(row=49, column=224)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3900,
+        3910
+      ],
+      "lineno": 50,
+      "orig": "'renderer'",
+      "mut": "'media_type'",
+      "loc": "Point(row=49, column=214)-Point(row=49, column=224)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3900,
+        3910
+      ],
+      "lineno": 50,
+      "orig": "'renderer'",
+      "mut": "'filename'",
+      "loc": "Point(row=49, column=214)-Point(row=49, column=224)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3900,
+        3910
+      ],
+      "lineno": 50,
+      "orig": "'renderer'",
+      "mut": "'row_count'",
+      "loc": "Point(row=49, column=214)-Point(row=49, column=224)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3900,
+        3910
+      ],
+      "lineno": 50,
+      "orig": "'renderer'",
+      "mut": "'total_filtered_count'",
+      "loc": "Point(row=49, column=214)-Point(row=49, column=224)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3900,
+        3910
+      ],
+      "lineno": 50,
+      "orig": "'renderer'",
+      "mut": "'columns'",
+      "loc": "Point(row=49, column=214)-Point(row=49, column=224)",
+      "fn": "build_export_package"
+    },
+    {
+      "span": [
+        3900,
+        3910
+      ],
+      "lineno": 50,
+      "orig": "'renderer'",
+      "mut": "'rows'",
+      "loc": "Point(row=49, column=214)-Point(row=49, column=224)",
+      "fn": "build_export_package"
+    }
+  ]
+}

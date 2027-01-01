@@ -1,0 +1,11 @@
+module honest-rules
+  layer domain
+  note "Domain-neutral declarative threshold and trigger rule validation, single-record evaluation, and trailing firing-window rollup."
+  type Fault = { code: str message: str }
+  fn _no_match_operator : (operator: str) -> Fault note "Return operator_invalid Fault for validate_rule_def."
+  fn _no_match_severity : (severity: str) -> Fault note "Return severity_invalid Fault for validate_rule_def."
+  fn validate_rule_def : (rule: dict<str, any>, allowed_metrics: list<str>) -> dict<str, any> | Fault invokes _no_match_operator, _no_match_severity note "Validate rule_id, metric, operator, severity, and threshold presence and allowlist."
+  fn evaluate_rule : (rule: dict<str, any>, allowed_metrics: list<str>, observation: dict<str, any>) -> dict<str, any> | Fault invokes validate_rule_def note "Check observation for metric and evaluate rule operator."
+  fn summarize_firing_window : (firings: list<dict<str, any>>, now_epoch: int) -> dict<str, any> | Fault note "Count firings in 90d and 365d windows."
+  fn run_rule_batch : (rules: list<dict<str, any>>, allowed_metrics: list<str>, observation: dict<str, any>, firings: list<dict<str, any>>, now_epoch: int) -> dict<str, any> | Fault invokes evaluate_rule, summarize_firing_window note "Evaluate all rules and roll up firing_window counts."
+  entry "run honest-rules" -> run_rule_batch

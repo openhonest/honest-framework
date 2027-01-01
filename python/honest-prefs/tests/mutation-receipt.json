@@ -1,0 +1,548 @@
+{
+  "total": 221,
+  "caught": 172,
+  "survived": 49,
+  "undecided": 0,
+  "rate_pct": 77.8,
+  "survivors": [
+    {
+      "span": [
+        2007,
+        2008
+      ],
+      "lineno": 39,
+      "orig": ">",
+      "mut": ">=",
+      "loc": "Point(row=38, column=65)-Point(row=38, column=66)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2024,
+        2025
+      ],
+      "lineno": 39,
+      "orig": ">",
+      "mut": ">=",
+      "loc": "Point(row=38, column=82)-Point(row=38, column=83)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2004,
+        2005
+      ],
+      "lineno": 39,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=38, column=62)-Point(row=38, column=63)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2004,
+        2005
+      ],
+      "lineno": 39,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=38, column=62)-Point(row=38, column=63)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2056,
+        2057
+      ],
+      "lineno": 39,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=38, column=114)-Point(row=38, column=115)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2056,
+        2057
+      ],
+      "lineno": 39,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=38, column=114)-Point(row=38, column=115)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2183,
+        2184
+      ],
+      "lineno": 39,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=38, column=241)-Point(row=38, column=242)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2183,
+        2184
+      ],
+      "lineno": 39,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=38, column=241)-Point(row=38, column=242)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2214,
+        2215
+      ],
+      "lineno": 39,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=38, column=272)-Point(row=38, column=273)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2214,
+        2215
+      ],
+      "lineno": 39,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=38, column=272)-Point(row=38, column=273)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2180,
+        2182
+      ],
+      "lineno": 39,
+      "orig": "or",
+      "mut": "and",
+      "loc": "Point(row=38, column=238)-Point(row=38, column=240)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2211,
+        2213
+      ],
+      "lineno": 39,
+      "orig": "or",
+      "mut": "and",
+      "loc": "Point(row=38, column=269)-Point(row=38, column=271)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2457,
+        2459
+      ],
+      "lineno": 40,
+      "orig": "or",
+      "mut": "and",
+      "loc": "Point(row=39, column=215)-Point(row=39, column=217)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        1804,
+        1808
+      ],
+      "lineno": 38,
+      "orig": "True",
+      "mut": "False",
+      "loc": "Point(row=37, column=45)-Point(row=37, column=49)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        1810,
+        1815
+      ],
+      "lineno": 38,
+      "orig": "False",
+      "mut": "True",
+      "loc": "Point(row=37, column=51)-Point(row=37, column=56)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        3173,
+        3177
+      ],
+      "lineno": 58,
+      "orig": "True",
+      "mut": "False",
+      "loc": "Point(row=57, column=12)-Point(row=57, column=16)",
+      "fn": "apply_setting_change"
+    },
+    {
+      "span": [
+        571,
+        573
+      ],
+      "lineno": 17,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=16, column=42)-Point(row=16, column=44)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        631,
+        633
+      ],
+      "lineno": 18,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=17, column=48)-Point(row=17, column=50)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        677,
+        679
+      ],
+      "lineno": 19,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=18, column=42)-Point(row=18, column=44)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        754,
+        763
+      ],
+      "lineno": 21,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=20, column=58)-Point(row=20, column=67)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        765,
+        814
+      ],
+      "lineno": 21,
+      "orig": "'validate_user_prefs: expected non-empty user_id'",
+      "mut": "\"\"",
+      "loc": "Point(row=20, column=69)-Point(row=20, column=118)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        856,
+        863
+      ],
+      "lineno": 22,
+      "orig": "'light'",
+      "mut": "\"\"",
+      "loc": "Point(row=21, column=38)-Point(row=21, column=45)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        865,
+        871
+      ],
+      "lineno": 22,
+      "orig": "'dark'",
+      "mut": "\"\"",
+      "loc": "Point(row=21, column=47)-Point(row=21, column=53)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        953,
+        966
+      ],
+      "lineno": 23,
+      "orig": "'comfortable'",
+      "mut": "\"\"",
+      "loc": "Point(row=22, column=36)-Point(row=22, column=49)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        1005,
+        1014
+      ],
+      "lineno": 23,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=22, column=88)-Point(row=22, column=97)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        1016,
+        1108
+      ],
+      "lineno": 23,
+      "orig": "f\"validate_user_prefs: expected density in ('compact', 'comfortable'), received {density!r}\"",
+      "mut": "\"\"",
+      "loc": "Point(row=22, column=99)-Point(row=22, column=191)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        1265,
+        1274
+      ],
+      "lineno": 28,
+      "orig": "'user_id'",
+      "mut": "\"\"",
+      "loc": "Point(row=27, column=43)-Point(row=27, column=52)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        1285,
+        1297
+      ],
+      "lineno": 28,
+      "orig": "'appearance'",
+      "mut": "\"\"",
+      "loc": "Point(row=27, column=63)-Point(row=27, column=75)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        1311,
+        1320
+      ],
+      "lineno": 28,
+      "orig": "'density'",
+      "mut": "\"\"",
+      "loc": "Point(row=27, column=89)-Point(row=27, column=98)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        1446,
+        1448
+      ],
+      "lineno": 32,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=31, column=36)-Point(row=31, column=38)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        1496,
+        1498
+      ],
+      "lineno": 33,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=32, column=38)-Point(row=32, column=40)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        1606,
+        1615
+      ],
+      "lineno": 36,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=35, column=58)-Point(row=35, column=67)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        1617,
+        1663
+      ],
+      "lineno": 36,
+      "orig": "'validate_org_setting: expected non-empty key'",
+      "mut": "\"\"",
+      "loc": "Point(row=35, column=69)-Point(row=35, column=115)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        1860,
+        1869
+      ],
+      "lineno": 38,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=37, column=101)-Point(row=37, column=110)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        1871,
+        1938
+      ],
+      "lineno": 38,
+      "orig": "f\"validate_org_setting: expected boolean value, received {value!r}\"",
+      "mut": "\"\"",
+      "loc": "Point(row=37, column=112)-Point(row=37, column=179)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2102,
+        2111
+      ],
+      "lineno": 39,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=38, column=160)-Point(row=38, column=169)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2113,
+        2238
+      ],
+      "lineno": 39,
+      "orig": "f\"validate_org_setting: expected value in [{setting.get('min_val') or 0}..{setting.get('max_val') or 0}], received {value!r}\"",
+      "mut": "\"\"",
+      "loc": "Point(row=38, column=171)-Point(row=38, column=296)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2169,
+        2178
+      ],
+      "lineno": 39,
+      "orig": "'min_val'",
+      "mut": "\"\"",
+      "loc": "Point(row=38, column=227)-Point(row=38, column=236)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2200,
+        2209
+      ],
+      "lineno": 39,
+      "orig": "'max_val'",
+      "mut": "\"\"",
+      "loc": "Point(row=38, column=258)-Point(row=38, column=267)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2368,
+        2377
+      ],
+      "lineno": 40,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=39, column=126)-Point(row=39, column=135)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2379,
+        2485
+      ],
+      "lineno": 40,
+      "orig": "f\"validate_org_setting: expected value in {list(setting.get('allowed_values') or [])}, received {value!r}\"",
+      "mut": "\"\"",
+      "loc": "Point(row=39, column=137)-Point(row=39, column=243)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2439,
+        2455
+      ],
+      "lineno": 40,
+      "orig": "'allowed_values'",
+      "mut": "\"\"",
+      "loc": "Point(row=39, column=197)-Point(row=39, column=213)",
+      "fn": "validate_org_setting"
+    },
+    {
+      "span": [
+        2831,
+        2833
+      ],
+      "lineno": 49,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=48, column=45)-Point(row=48, column=47)",
+      "fn": "apply_setting_change"
+    },
+    {
+      "span": [
+        1265,
+        1274
+      ],
+      "lineno": 28,
+      "orig": "'user_id'",
+      "mut": "'appearance'",
+      "loc": "Point(row=27, column=43)-Point(row=27, column=52)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        1265,
+        1274
+      ],
+      "lineno": 28,
+      "orig": "'user_id'",
+      "mut": "'density'",
+      "loc": "Point(row=27, column=43)-Point(row=27, column=52)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        1285,
+        1297
+      ],
+      "lineno": 28,
+      "orig": "'appearance'",
+      "mut": "'user_id'",
+      "loc": "Point(row=27, column=63)-Point(row=27, column=75)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        1285,
+        1297
+      ],
+      "lineno": 28,
+      "orig": "'appearance'",
+      "mut": "'density'",
+      "loc": "Point(row=27, column=63)-Point(row=27, column=75)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        1311,
+        1320
+      ],
+      "lineno": 28,
+      "orig": "'density'",
+      "mut": "'user_id'",
+      "loc": "Point(row=27, column=89)-Point(row=27, column=98)",
+      "fn": "validate_user_prefs"
+    },
+    {
+      "span": [
+        1311,
+        1320
+      ],
+      "lineno": 28,
+      "orig": "'density'",
+      "mut": "'appearance'",
+      "loc": "Point(row=27, column=89)-Point(row=27, column=98)",
+      "fn": "validate_user_prefs"
+    }
+  ]
+}

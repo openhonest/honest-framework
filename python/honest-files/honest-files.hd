@@ -1,0 +1,12 @@
+module honest-files
+  layer domain
+  note "Pure file upload validation, MIME sniffing, malware scan routing, and signed access token issuance."
+  type Fault = { code: str message: str }
+  fn _no_match_scan_verdict : (verdict: str) -> Fault note "Return scan_verdict_invalid Fault for evaluate_scan_transition."
+  fn _no_match_mime_type : (mime_type: str) -> Fault note "Return mime_type_unsupported Fault for validate_upload_intake."
+  fn sniff_magic_bytes : (header_hex: str) -> dict<str, any> | Fault note "Match header_hex prefix to known MIME types or return file_type_invalid Fault."
+  fn validate_upload_intake : (request: dict<str, any>) -> dict<str, any> | Fault invokes sniff_magic_bytes, _no_match_mime_type note "Validate filename, size, and MIME type or return related Fault."
+  fn evaluate_scan_transition : (record: dict<str, any>, verdict: str) -> dict<str, any> | Fault invokes _no_match_scan_verdict note "Transition quarantined file to active on clean scan or return matching Fault."
+  fn issue_signed_access : (record: dict<str, any>, request: dict<str, any>) -> dict<str, any> | Fault note "Return signed access token or allowed=False Fault."
+  fn process_file_lifecycle : (request: dict<str, any>) -> dict<str, any> | Fault invokes validate_upload_intake, evaluate_scan_transition, issue_signed_access note "Combine upload validation, scan result, and signed access token."
+  entry "process file lifecycle" -> process_file_lifecycle

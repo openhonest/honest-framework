@@ -1,0 +1,361 @@
+{
+  "total": 162,
+  "caught": 130,
+  "survived": 32,
+  "undecided": 0,
+  "rate_pct": 80.2,
+  "survivors": [
+    {
+      "span": [
+        1509,
+        1513
+      ],
+      "lineno": 37,
+      "orig": "True",
+      "mut": "False",
+      "loc": "Point(row=36, column=8)-Point(row=36, column=12)",
+      "fn": "compute_fingerprint"
+    },
+    {
+      "span": [
+        1373,
+        1381
+      ],
+      "lineno": 33,
+      "orig": "'sha512'",
+      "mut": "\"\"",
+      "loc": "Point(row=32, column=39)-Point(row=32, column=47)",
+      "fn": "compute_fingerprint"
+    },
+    {
+      "span": [
+        2243,
+        2249
+      ],
+      "lineno": 54,
+      "orig": "'code'",
+      "mut": "\"\"",
+      "loc": "Point(row=53, column=28)-Point(row=53, column=34)",
+      "fn": "verify_fingerprint"
+    },
+    {
+      "span": [
+        2251,
+        2273
+      ],
+      "lineno": 54,
+      "orig": "'fingerprint_mismatch'",
+      "mut": "\"\"",
+      "loc": "Point(row=53, column=36)-Point(row=53, column=58)",
+      "fn": "verify_fingerprint"
+    },
+    {
+      "span": [
+        2275,
+        2284
+      ],
+      "lineno": 54,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=53, column=60)-Point(row=53, column=69)",
+      "fn": "verify_fingerprint"
+    },
+    {
+      "span": [
+        2286,
+        2370
+      ],
+      "lineno": 54,
+      "orig": "f\"verify_fingerprint: expected {expected_digest!r}, received {computed['digest']!r}\"",
+      "mut": "\"\"",
+      "loc": "Point(row=53, column=71)-Point(row=53, column=155)",
+      "fn": "verify_fingerprint"
+    },
+    {
+      "span": [
+        2357,
+        2365
+      ],
+      "lineno": 54,
+      "orig": "'digest'",
+      "mut": "\"\"",
+      "loc": "Point(row=53, column=142)-Point(row=53, column=150)",
+      "fn": "verify_fingerprint"
+    },
+    {
+      "span": [
+        2563,
+        2565
+      ],
+      "lineno": 59,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=58, column=44)-Point(row=58, column=46)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        2629,
+        2631
+      ],
+      "lineno": 60,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=59, column=54)-Point(row=59, column=56)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        2683,
+        2685
+      ],
+      "lineno": 61,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=60, column=42)-Point(row=60, column=44)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        2721,
+        2730
+      ],
+      "lineno": 62,
+      "orig": "'success'",
+      "mut": "\"\"",
+      "loc": "Point(row=61, column=34)-Point(row=61, column=43)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        2742,
+        2751
+      ],
+      "lineno": 62,
+      "orig": "'expired'",
+      "mut": "\"\"",
+      "loc": "Point(row=61, column=55)-Point(row=61, column=64)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        2925,
+        2931
+      ],
+      "lineno": 65,
+      "orig": "'code'",
+      "mut": "\"\"",
+      "loc": "Point(row=64, column=37)-Point(row=64, column=43)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        2933,
+        2952
+      ],
+      "lineno": 65,
+      "orig": "'timestamp_missing'",
+      "mut": "\"\"",
+      "loc": "Point(row=64, column=45)-Point(row=64, column=64)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        2954,
+        2963
+      ],
+      "lineno": 65,
+      "orig": "'message'",
+      "mut": "\"\"",
+      "loc": "Point(row=64, column=66)-Point(row=64, column=75)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        2965,
+        3018
+      ],
+      "lineno": 65,
+      "orig": "'record_visit_entry: timestamp_utc must be non-empty'",
+      "mut": "\"\"",
+      "loc": "Point(row=64, column=77)-Point(row=64, column=130)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        3282,
+        3292
+      ],
+      "lineno": 72,
+      "orig": "'actor_id'",
+      "mut": "\"\"",
+      "loc": "Point(row=71, column=52)-Point(row=71, column=62)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        3304,
+        3319
+      ],
+      "lineno": 72,
+      "orig": "'timestamp_utc'",
+      "mut": "\"\"",
+      "loc": "Point(row=71, column=74)-Point(row=71, column=89)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        3336,
+        3345
+      ],
+      "lineno": 72,
+      "orig": "'outcome'",
+      "mut": "\"\"",
+      "loc": "Point(row=71, column=106)-Point(row=71, column=115)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        3446,
+        3461
+      ],
+      "lineno": 73,
+      "orig": "'timestamp_utc'",
+      "mut": "\"\"",
+      "loc": "Point(row=72, column=72)-Point(row=72, column=87)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        882,
+        888
+      ],
+      "lineno": 21,
+      "orig": "not in",
+      "mut": "in",
+      "loc": "Point(row=20, column=208)-Point(row=20, column=214)",
+      "fn": "canonicalize_record"
+    },
+    {
+      "span": [
+        2243,
+        2249
+      ],
+      "lineno": 54,
+      "orig": "'code'",
+      "mut": "'message'",
+      "loc": "Point(row=53, column=28)-Point(row=53, column=34)",
+      "fn": "verify_fingerprint"
+    },
+    {
+      "span": [
+        2275,
+        2284
+      ],
+      "lineno": 54,
+      "orig": "'message'",
+      "mut": "'code'",
+      "loc": "Point(row=53, column=60)-Point(row=53, column=69)",
+      "fn": "verify_fingerprint"
+    },
+    {
+      "span": [
+        2925,
+        2931
+      ],
+      "lineno": 65,
+      "orig": "'code'",
+      "mut": "'message'",
+      "loc": "Point(row=64, column=37)-Point(row=64, column=43)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        2954,
+        2963
+      ],
+      "lineno": 65,
+      "orig": "'message'",
+      "mut": "'code'",
+      "loc": "Point(row=64, column=66)-Point(row=64, column=75)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        3282,
+        3292
+      ],
+      "lineno": 72,
+      "orig": "'actor_id'",
+      "mut": "'timestamp_utc'",
+      "loc": "Point(row=71, column=52)-Point(row=71, column=62)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        3282,
+        3292
+      ],
+      "lineno": 72,
+      "orig": "'actor_id'",
+      "mut": "'outcome'",
+      "loc": "Point(row=71, column=52)-Point(row=71, column=62)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        3304,
+        3319
+      ],
+      "lineno": 72,
+      "orig": "'timestamp_utc'",
+      "mut": "'actor_id'",
+      "loc": "Point(row=71, column=74)-Point(row=71, column=89)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        3304,
+        3319
+      ],
+      "lineno": 72,
+      "orig": "'timestamp_utc'",
+      "mut": "'outcome'",
+      "loc": "Point(row=71, column=74)-Point(row=71, column=89)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        3336,
+        3345
+      ],
+      "lineno": 72,
+      "orig": "'outcome'",
+      "mut": "'actor_id'",
+      "loc": "Point(row=71, column=106)-Point(row=71, column=115)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        3336,
+        3345
+      ],
+      "lineno": 72,
+      "orig": "'outcome'",
+      "mut": "'timestamp_utc'",
+      "loc": "Point(row=71, column=106)-Point(row=71, column=115)",
+      "fn": "record_visit_entry"
+    },
+    {
+      "span": [
+        3446,
+        3461
+      ],
+      "lineno": 73,
+      "orig": "'timestamp_utc'",
+      "mut": "'outcome'",
+      "loc": "Point(row=72, column=72)-Point(row=72, column=87)",
+      "fn": "record_visit_entry"
+    }
+  ]
+}

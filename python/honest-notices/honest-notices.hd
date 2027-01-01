@@ -1,0 +1,11 @@
+module honest-notices
+  layer domain
+  note "Domain-neutral scheduled announcement window evaluation, per-user dismissal tracking, and structured exception-closure resolution."
+  type Fault = { code: str message: str }
+  fn _no_match_notice_severity : (severity: str) -> Fault note "Return notice_severity_invalid Fault for evaluate_notice_window."
+  fn _no_match_closure_reason : (reason: str) -> Fault note "Return closure_reason_invalid Fault for record_exception_closure."
+  fn evaluate_notice_window : (notice: dict<str, any>, now_epoch: int) -> dict<str, any> | Fault invokes _no_match_notice_severity note "Evaluate notice window and classify status, priority."
+  fn dismiss_notice : (dismissed_ids: list<str>, notice_id: str) -> dict<str, any> | Fault note "Add cleaned notice_id to sorted dismissed_ids list."
+  fn filter_visible_notices : (notices: list<dict<str, any>>, dismissed_ids: list<str>, now_epoch: int) -> dict<str, any> | Fault invokes evaluate_notice_window note "Filter active notices not in dismissed_ids, sorted by priority, start_epoch, notice_id."
+  fn record_exception_closure : (item_id: str, request: dict<str, any>) -> dict<str, any> | Fault invokes _no_match_closure_reason note "Return closure details for approved_exception, false_positive, remediated, or superseded."
+  entry "filter honest-notices" -> filter_visible_notices

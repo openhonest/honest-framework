@@ -1,0 +1,262 @@
+{
+  "total": 276,
+  "caught": 253,
+  "survived": 23,
+  "undecided": 0,
+  "rate_pct": 91.7,
+  "survivors": [
+    {
+      "span": [
+        1705,
+        1706
+      ],
+      "lineno": 43,
+      "orig": ">",
+      "mut": ">=",
+      "loc": "Point(row=42, column=20)-Point(row=42, column=21)",
+      "fn": "validate_upload_intake"
+    },
+    {
+      "span": [
+        1244,
+        1245
+      ],
+      "lineno": 35,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=34, column=50)-Point(row=34, column=51)",
+      "fn": "validate_upload_intake"
+    },
+    {
+      "span": [
+        1295,
+        1296
+      ],
+      "lineno": 36,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=35, column=48)-Point(row=35, column=49)",
+      "fn": "validate_upload_intake"
+    },
+    {
+      "span": [
+        1295,
+        1296
+      ],
+      "lineno": 36,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=35, column=48)-Point(row=35, column=49)",
+      "fn": "validate_upload_intake"
+    },
+    {
+      "span": [
+        3375,
+        3376
+      ],
+      "lineno": 81,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=80, column=52)-Point(row=80, column=53)",
+      "fn": "issue_signed_access"
+    },
+    {
+      "span": [
+        3438,
+        3439
+      ],
+      "lineno": 82,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=81, column=60)-Point(row=81, column=61)",
+      "fn": "issue_signed_access"
+    },
+    {
+      "span": [
+        3438,
+        3439
+      ],
+      "lineno": 82,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=81, column=60)-Point(row=81, column=61)",
+      "fn": "issue_signed_access"
+    },
+    {
+      "span": [
+        3716,
+        3717
+      ],
+      "lineno": 87,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=86, column=24)-Point(row=86, column=25)",
+      "fn": "issue_signed_access"
+    },
+    {
+      "span": [
+        892,
+        896
+      ],
+      "lineno": 26,
+      "orig": "True",
+      "mut": "False",
+      "loc": "Point(row=25, column=58)-Point(row=25, column=62)",
+      "fn": "sniff_magic_bytes"
+    },
+    {
+      "span": [
+        543,
+        545
+      ],
+      "lineno": 17,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=16, column=35)-Point(row=16, column=37)",
+      "fn": "sniff_magic_bytes"
+    },
+    {
+      "span": [
+        880,
+        890
+      ],
+      "lineno": 26,
+      "orig": "'detected'",
+      "mut": "\"\"",
+      "loc": "Point(row=25, column=46)-Point(row=25, column=56)",
+      "fn": "sniff_magic_bytes"
+    },
+    {
+      "span": [
+        1182,
+        1184
+      ],
+      "lineno": 34,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=33, column=46)-Point(row=33, column=48)",
+      "fn": "validate_upload_intake"
+    },
+    {
+      "span": [
+        1348,
+        1350
+      ],
+      "lineno": 37,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=36, column=50)-Point(row=36, column=52)",
+      "fn": "validate_upload_intake"
+    },
+    {
+      "span": [
+        2714,
+        2716
+      ],
+      "lineno": 70,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=69, column=29)-Point(row=69, column=31)",
+      "fn": "evaluate_scan_transition"
+    },
+    {
+      "span": [
+        2791,
+        2805
+      ],
+      "lineno": 72,
+      "orig": "'scan_verdict'",
+      "mut": "\"\"",
+      "loc": "Point(row=71, column=56)-Point(row=71, column=70)",
+      "fn": "evaluate_scan_transition"
+    },
+    {
+      "span": [
+        2807,
+        2814
+      ],
+      "lineno": 72,
+      "orig": "'clean'",
+      "mut": "\"\"",
+      "loc": "Point(row=71, column=72)-Point(row=71, column=79)",
+      "fn": "evaluate_scan_transition"
+    },
+    {
+      "span": [
+        3272,
+        3274
+      ],
+      "lineno": 79,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=78, column=41)-Point(row=78, column=43)",
+      "fn": "issue_signed_access"
+    },
+    {
+      "span": [
+        4218,
+        4220
+      ],
+      "lineno": 96,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=95, column=54)-Point(row=95, column=56)",
+      "fn": "issue_signed_access"
+    },
+    {
+      "span": [
+        4279,
+        4281
+      ],
+      "lineno": 97,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=96, column=56)-Point(row=96, column=58)",
+      "fn": "issue_signed_access"
+    },
+    {
+      "span": [
+        4392,
+        4394
+      ],
+      "lineno": 99,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=98, column=68)-Point(row=98, column=70)",
+      "fn": "issue_signed_access"
+    },
+    {
+      "span": [
+        4660,
+        4662
+      ],
+      "lineno": 105,
+      "orig": "''",
+      "mut": "\"\"",
+      "loc": "Point(row=104, column=111)-Point(row=104, column=113)",
+      "fn": "process_file_lifecycle"
+    },
+    {
+      "span": [
+        512,
+        562
+      ],
+      "lineno": 17,
+      "orig": "header_hex = str(header_hex or '').lower().strip()",
+      "mut": "",
+      "loc": "Point(row=16, column=4)-Point(row=16, column=54)",
+      "fn": "sniff_magic_bytes"
+    },
+    {
+      "span": [
+        2689,
+        2717
+      ],
+      "lineno": 70,
+      "orig": "verdict = str(verdict or '')",
+      "mut": "",
+      "loc": "Point(row=69, column=4)-Point(row=69, column=32)",
+      "fn": "evaluate_scan_transition"
+    }
+  ]
+}

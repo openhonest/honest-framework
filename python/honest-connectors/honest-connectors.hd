@@ -1,0 +1,11 @@
+module honest-connectors
+  layer domain
+  note "domain-neutral external data feed freshness evaluation, explicit missing-field presence classification, and uncovered-record quarantine routing."
+  type Fault = { code: str message: str }
+  fn _no_match_feed_origin : (origin: str) -> Fault note "Return feed_origin_invalid Fault for evaluate_feed_freshness."
+  fn _no_match_quarantine_reason : (reason: str) -> Fault note "Return quarantine_reason_invalid Fault for route_uncovered_records."
+  fn evaluate_feed_freshness : (feed_meta: dict<str, any>, now_epoch: int) -> dict<str, any> | Fault invokes _no_match_feed_origin note "Check feed_meta origin, timestamps, and compute freshness status."
+  fn classify_field_presence : (record: dict<str, any>, required_fields: list<str>) -> dict<str, any> | Fault note "Split field keys into present and missing lists."
+  fn route_uncovered_records : (records: list<dict<str, any>>, master_ids: list<str>, default_reason: str) -> dict<str, any> | Fault invokes _no_match_quarantine_reason note "Separate records into matched and quarantined lists."
+  fn process_feed_snapshot : (request: dict<str, any>) -> dict<str, any> | Fault invokes evaluate_feed_freshness, route_uncovered_records note "Combine feed freshness and quarantine routing results."
+  entry "process honest-connectors" -> process_feed_snapshot

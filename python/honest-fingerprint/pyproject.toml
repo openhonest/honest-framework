@@ -1,0 +1,16 @@
+[project]
+name = "honest-fingerprint"
+version = "0.1.0"
+description = "14B-generated pure domain core + thin I/O boundary for honest-fingerprint."
+requires-python = ">=3.11"
+dependencies = ["honest-type"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/honest_fingerprint"]
+
+[tool.uv.sources]
+honest-type = { workspace = true }

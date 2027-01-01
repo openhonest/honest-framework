@@ -1,0 +1,350 @@
+{
+  "total": 246,
+  "caught": 215,
+  "survived": 31,
+  "undecided": 0,
+  "rate_pct": 87.4,
+  "survivors": [
+    {
+      "span": [
+        1095,
+        1096
+      ],
+      "lineno": 24,
+      "orig": ">",
+      "mut": ">=",
+      "loc": "Point(row=23, column=21)-Point(row=23, column=22)",
+      "fn": "evaluate_notice_window"
+    },
+    {
+      "span": [
+        1707,
+        1708
+      ],
+      "lineno": 38,
+      "orig": ">",
+      "mut": ">=",
+      "loc": "Point(row=37, column=35)-Point(row=37, column=36)",
+      "fn": "evaluate_notice_window"
+    },
+    {
+      "span": [
+        3309,
+        3311
+      ],
+      "lineno": 73,
+      "orig": "==",
+      "mut": "!=",
+      "loc": "Point(row=72, column=129)-Point(row=72, column=131)",
+      "fn": "filter_visible_notices"
+    },
+    {
+      "span": [
+        771,
+        772
+      ],
+      "lineno": 19,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=18, column=51)-Point(row=18, column=52)",
+      "fn": "evaluate_notice_window"
+    },
+    {
+      "span": [
+        771,
+        772
+      ],
+      "lineno": 19,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=18, column=51)-Point(row=18, column=52)",
+      "fn": "evaluate_notice_window"
+    },
+    {
+      "span": [
+        821,
+        822
+      ],
+      "lineno": 20,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=19, column=47)-Point(row=19, column=48)",
+      "fn": "evaluate_notice_window"
+    },
+    {
+      "span": [
+        821,
+        822
+      ],
+      "lineno": 20,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=19, column=47)-Point(row=19, column=48)",
+      "fn": "evaluate_notice_window"
+    },
+    {
+      "span": [
+        1473,
+        1474
+      ],
+      "lineno": 32,
+      "orig": "1",
+      "mut": "0",
+      "loc": "Point(row=31, column=51)-Point(row=31, column=52)",
+      "fn": "evaluate_notice_window"
+    },
+    {
+      "span": [
+        1473,
+        1474
+      ],
+      "lineno": 32,
+      "orig": "1",
+      "mut": "2",
+      "loc": "Point(row=31, column=51)-Point(row=31, column=52)",
+      "fn": "evaluate_notice_window"
+    },
+    {
+      "span": [
+        3103,
+        3104
+      ],
+      "lineno": 71,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=70, column=52)-Point(row=70, column=53)",
+      "fn": "filter_visible_notices"
+    },
+    {
+      "span": [
+        3103,
+        3104
+      ],
+      "lineno": 71,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=70, column=52)-Point(row=70, column=53)",
+      "fn": "filter_visible_notices"
+    },
+    {
+      "span": [
+        3130,
+        3131
+      ],
+      "lineno": 71,
+      "orig": "0",
+      "mut": "(-1)",
+      "loc": "Point(row=70, column=79)-Point(row=70, column=80)",
+      "fn": "filter_visible_notices"
+    },
+    {
+      "span": [
+        3130,
+        3131
+      ],
+      "lineno": 71,
+      "orig": "0",
+      "mut": "1",
+      "loc": "Point(row=70, column=79)-Point(row=70, column=80)",
+      "fn": "filter_visible_notices"
+    },
+    {
+      "span": [
+        3100,
+        3102
+      ],
+      "lineno": 71,
+      "orig": "or",
+      "mut": "and",
+      "loc": "Point(row=70, column=49)-Point(row=70, column=51)",
+      "fn": "filter_visible_notices"
+    },
+    {
+      "span": [
+        3127,
+        3129
+      ],
+      "lineno": 71,
+      "orig": "or",
+      "mut": "and",
+      "loc": "Point(row=70, column=76)-Point(row=70, column=78)",
+      "fn": "filter_visible_notices"
+    },
+    {
+      "span": [
+        3156,
+        3158
+      ],
+      "lineno": 71,
+      "orig": "or",
+      "mut": "and",
+      "loc": "Point(row=70, column=105)-Point(row=70, column=107)",
+      "fn": "filter_visible_notices"
+    },
+    {
+      "span": [
+        1143,
+        1152
+      ],
+      "lineno": 24,
+      "orig": "\"message\"",
+      "mut": "\"\"",
+      "loc": "Point(row=23, column=69)-Point(row=23, column=78)",
+      "fn": "evaluate_notice_window"
+    },
+    {
+      "span": [
+        1154,
+        1213
+      ],
+      "lineno": 24,
+      "orig": "\"evaluate_notice_window: expected start_epoch <= end_epoch\"",
+      "mut": "\"\"",
+      "loc": "Point(row=23, column=80)-Point(row=23, column=139)",
+      "fn": "evaluate_notice_window"
+    },
+    {
+      "span": [
+        3088,
+        3098
+      ],
+      "lineno": 71,
+      "orig": "\"priority\"",
+      "mut": "\"\"",
+      "loc": "Point(row=70, column=37)-Point(row=70, column=47)",
+      "fn": "filter_visible_notices"
+    },
+    {
+      "span": [
+        3112,
+        3125
+      ],
+      "lineno": 71,
+      "orig": "\"start_epoch\"",
+      "mut": "\"\"",
+      "loc": "Point(row=70, column=61)-Point(row=70, column=74)",
+      "fn": "filter_visible_notices"
+    },
+    {
+      "span": [
+        3143,
+        3154
+      ],
+      "lineno": 71,
+      "orig": "\"notice_id\"",
+      "mut": "\"\"",
+      "loc": "Point(row=70, column=92)-Point(row=70, column=103)",
+      "fn": "filter_visible_notices"
+    },
+    {
+      "span": [
+        3729,
+        3738
+      ],
+      "lineno": 83,
+      "orig": "\"message\"",
+      "mut": "\"\"",
+      "loc": "Point(row=82, column=61)-Point(row=82, column=70)",
+      "fn": "record_exception_closure"
+    },
+    {
+      "span": [
+        3740,
+        3794
+      ],
+      "lineno": 83,
+      "orig": "\"record_exception_closure: expected non-empty item_id\"",
+      "mut": "\"\"",
+      "loc": "Point(row=82, column=72)-Point(row=82, column=126)",
+      "fn": "record_exception_closure"
+    },
+    {
+      "span": [
+        3844,
+        3860
+      ],
+      "lineno": 84,
+      "orig": "'false_positive'",
+      "mut": "\"\"",
+      "loc": "Point(row=83, column=46)-Point(row=83, column=62)",
+      "fn": "record_exception_closure"
+    },
+    {
+      "span": [
+        3862,
+        3874
+      ],
+      "lineno": 84,
+      "orig": "'remediated'",
+      "mut": "\"\"",
+      "loc": "Point(row=83, column=64)-Point(row=83, column=76)",
+      "fn": "record_exception_closure"
+    },
+    {
+      "span": [
+        3876,
+        3888
+      ],
+      "lineno": 84,
+      "orig": "'superseded'",
+      "mut": "\"\"",
+      "loc": "Point(row=83, column=78)-Point(row=83, column=90)",
+      "fn": "record_exception_closure"
+    },
+    {
+      "span": [
+        4004,
+        4013
+      ],
+      "lineno": 85,
+      "orig": "\"message\"",
+      "mut": "\"\"",
+      "loc": "Point(row=84, column=70)-Point(row=84, column=79)",
+      "fn": "record_exception_closure"
+    },
+    {
+      "span": [
+        4015,
+        4075
+      ],
+      "lineno": 85,
+      "orig": "\"record_exception_closure: expected non-empty justification\"",
+      "mut": "\"\"",
+      "loc": "Point(row=84, column=81)-Point(row=84, column=141)",
+      "fn": "record_exception_closure"
+    },
+    {
+      "span": [
+        4136,
+        4145
+      ],
+      "lineno": 86,
+      "orig": "\"message\"",
+      "mut": "\"\"",
+      "loc": "Point(row=85, column=57)-Point(row=85, column=66)",
+      "fn": "record_exception_closure"
+    },
+    {
+      "span": [
+        4147,
+        4202
+      ],
+      "lineno": 86,
+      "orig": "\"record_exception_closure: expected non-empty actor_id\"",
+      "mut": "\"\"",
+      "loc": "Point(row=85, column=68)-Point(row=85, column=123)",
+      "fn": "record_exception_closure"
+    },
+    {
+      "span": [
+        3257,
+        3263
+      ],
+      "lineno": 73,
+      "orig": "not in",
+      "mut": "in",
+      "loc": "Point(row=72, column=77)-Point(row=72, column=83)",
+      "fn": "filter_visible_notices"
+    }
+  ]
+}

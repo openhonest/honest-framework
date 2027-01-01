@@ -11,7 +11,7 @@ set -uo pipefail
 cd "$(dirname "$0")"            # -> python/
 ROOT=$PWD
 
-MODULES=honest_alerts,honest_auth,honest_check,honest_design,honest_estimate,honest_state,honest_errors,honest_features,honest_forms,honest_gherkin,honest_notify,honest_observe,honest_page,honest_parse,honest_persist,honest_rca,honest_render,honest_test,honest_type,honest_utilities
+MODULES=honest_access,honest_alerts,honest_auth,honest_charts,honest_check,honest_connectors,honest_design,honest_errors,honest_estimate,honest_export,honest_features,honest_files,honest_fingerprint,honest_forms,honest_gherkin,honest_notices,honest_notify,honest_observe,honest_page,honest_parse,honest_persist,honest_prefs,honest_rca,honest_render,honest_rules,honest_shell,honest_state,honest_test,honest_type,honest_utilities
 # Select each module's coverage by the path of its own source directory, not by its
 # importable name. `coverage run --source=NAME` matches every file importable as NAME, so a
 # same-named file elsewhere in the tree (for example a conformance fixture) is swept into
