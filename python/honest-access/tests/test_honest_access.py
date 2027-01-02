@@ -26,7 +26,7 @@ def test_resolve_start_route():
 
 
 def test__expand_org_step():
-    assert _expand_org_step(['r1'], [{'id': 'c1', 'parent_id': 'r1'}]) == ['c1', 'r1']
+    assert _expand_org_step(['r1'], [{'id': 'c1', 'parent_id': 'r1'}, {'id': 'c2', 'parentId': 'r1'}, {'id': 'c3', 'parent': 'r1'}]) == ['c1', 'c2', 'c3', 'r1']
 
 
 def test_expand_org_descendants():
@@ -41,6 +41,7 @@ def test__grant_role_keys():
 
 def test__role_permissions():
     assert _role_permissions('admin', [{'id': 'admin', 'permissions': ['p2', 'p1']}]) == ['p1', 'p2']
+    assert _role_permissions('advisor', [{'id': 'r-adv', 'name': 'Advisor', 'permissions': ['view_book']}]) == ['view_book']
     assert _role_permissions(None, None) == []
 
 

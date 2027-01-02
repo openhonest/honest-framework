@@ -60,10 +60,9 @@ def resolve_start_route(principal: any, fallback_route: any) -> str:
     picked = next(filter(lambda pair: pair[0], checks))[1]()
     return {True: lambda: f"/{picked}", False: lambda: picked}[not picked.startswith("/")]()
 
-def _expand_org_step(acc: list[str], org_nodes: list[dict]) -> list[str]:
+def _expand_org_step(acc: list[str], org_nodes: list[dict[str, any]]) -> list[str]:
     items = {True: lambda: list(org_nodes), False: lambda: []}[_is_list_like(org_nodes)]()
-    seen = set(acc)
-    return sorted(set(list(acc) + list(map(lambda r: str(r.get('id') or ""), filter(lambda r: str(r.get('parent_id') or "") in seen, items)))))
+    return sorted(set(acc + list(map(lambda n: str(n.get("id") or "").strip().lower(), filter(lambda n: str(n.get("parent_id") or n.get("parentId") or n.get("parent") or "").strip().lower() in acc, items)))))
 
 def expand_org_descendants(root_nodes: any, org_nodes: any) -> list[str]:
     roots = {True: lambda: list(root_nodes), False: lambda: []}[_is_list_like(root_nodes)]()
@@ -83,13 +82,11 @@ def _grant_role_keys(grant: any) -> list[str]:
     )
 
 def _role_permissions(role_key: any, roles: any) -> list[str]:
-    allowed = list(filter(lambda r: _is_mapping(r), list(roles or [])))
-    rec = next(filter(lambda r: str(r.get('id') or "") == str(role_key or ""), allowed), None)
-    found = rec is not None
-    return {
-        True: lambda: sorted(set(list(filter(lambda s: _is_str(s), list(rec.get('permissions') or []))))),
-        False: lambda: [],
-    }[found]()
+    key = {True: lambda: role_key.strip().lower(), False: lambda: ""}[_is_str(role_key)]()
+    items = {True: lambda: list(filter(_is_mapping, roles)), False: lambda: []}[_is_list_like(roles)]()
+    found = next(filter(lambda r: r.get("id") and str(r["id"]).strip().lower() == key or r.get("name") and str(r["name"]).strip().lower() == key, items), None)
+    permissions = {True: lambda: list(found.get("permissions") or []), False: lambda: []}[found is not None]()
+    return sorted(set(list(map(lambda s: str(s or "").strip().lower(), filter(lambda s: _is_str(s), permissions)))))
 
 def _grant_permissions(grant: any, roles: any) -> list[str]:
     role_keys = _grant_role_keys(grant)
