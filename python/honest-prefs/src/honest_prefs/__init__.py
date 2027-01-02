@@ -1,5 +1,3 @@
-"""honest-prefs: pure domain library for the Honest Framework."""
-
 from honest_prefs.domain import (
     validate_user_prefs,
     validate_org_setting,
@@ -7,7 +5,7 @@ from honest_prefs.domain import (
 )
 
 __all__ = [
-    "validate_user_prefs",
-    "validate_org_setting",
-    "apply_setting_change",
+    'validate_user_prefs',
+    'validate_org_setting',
+    'apply_setting_change',
 ]

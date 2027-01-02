@@ -1,0 +1,54 @@
+module honest-shell
+  layer domain
+  note "Domain-neutral multi-page application shell for permission-filtered navigation, two-level menu trees, workspace sides, version staleness, and view-state dispatch."
+
+  set workspace_sides = { "primary", "secondary", "admin" }
+  set view_states = { "loading", "ready", "empty", "error" }
+
+  type Fault = { is_err: bool code: str message: str }
+
+  fn _fault : (code: str, message: str) -> Fault
+    note "Return canonical Fault dict with is_err=True, code, and message."
+
+  fn _no_match_workspace_side : (side: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault workspace_side_invalid naming filter_accessible_routes and received side."
+
+  fn _no_match_view_state : (state: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault view_state_invalid naming resolve_view_shell and received state."
+
+  fn filter_accessible_routes : (routes: any, granted_permissions: any, active_side: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_workspace_side
+    note "Validate routes list, granted_permissions list of str (never bare str), and closed workspace_sides; filter routes."
+
+  fn evaluate_staleness : (client_version: any, server_version: any) -> dict<str, any> | Fault
+    invokes _fault
+    note "Validate non-negative int client_version and server_version and return staleness state and banner."
+
+  fn resolve_view_shell : (state: any, error_code: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_view_state
+    note "Dispatch closed view_states to shell display flags or Fault view_state_invalid."
+
+  fn is_menu_entry_allowed : (entry: any, granted_permissions: any, route_permissions: any) -> bool
+    note "Return True iff menu entry is a mapping whose own and route required permissions are satisfied by granted_permissions list."
+
+  fn _keep_menu_group : (entry: dict<str, any>, visible_children: list<dict<str, any>>, granted_permissions: any, route_permissions: any) -> dict<str, any>
+    invokes is_menu_entry_allowed
+    note "Return menu group with visible_children if own permission holds and either visible_children is non-empty or entry has a permitted route; else {}."
+
+  fn filter_single_menu_entry : (entry: any, granted_permissions: any, route_permissions: any) -> dict<str, any>
+    invokes is_menu_entry_allowed, _keep_menu_group
+    note "Filter a menu item or 2-level menu group against granted permissions, pruning empty groups."
+
+  fn filter_menu_entries : (entries: any, granted_permissions: any, route_permissions: any) -> list<dict<str, any>>
+    invokes filter_single_menu_entry
+    note "Filter a list of top-level and grouped menu entries against granted permissions."
+
+  fn _resolve_shell_staleness : (req: dict<str, any>) -> dict<str, any> | Fault
+    invokes evaluate_staleness
+    note "Return non-stale defaults when both client_version and server_version are None; else call evaluate_staleness."
+
+  fn build_shell_context : (request: any) -> dict<str, any> | Fault
+    invokes _fault, filter_accessible_routes, _resolve_shell_staleness, resolve_view_shell, filter_menu_entries
+    note "Assemble full shell context; treat absent/None versions as non-stale first load."

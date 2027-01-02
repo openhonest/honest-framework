@@ -1,0 +1,83 @@
+module honest-access
+  layer domain
+  note "Domain-neutral pure RBAC, hierarchical resource reach, route and mutation guards, live grants-version verification, and resource-scoped record filtering."
+
+  set reach_kinds = { "root", "subtree", "owned", "assigned", "workspace" }
+  set access_modes = { "read", "mutate_owned", "manage_root" }
+  set user_statuses = { "active", "inactive", "archived" }
+  set page_denied_actions = { "redirect_home", "deny_403", "403" }
+
+  type Fault = { is_err: bool code: str message: str detail: dict<str, any> }
+
+  fn _no_match_fault : (fn_name: str, field: str, expected: list<str>, received: any) -> Fault
+    note "Return canonical no_match Fault with is_err=True, code, message, and detail."
+
+  fn _access_fault : (fn_name: str, code: str, message: str, detail: dict<str, any>) -> Fault
+    note "Return canonical access Fault with is_err=True, code, message, and detail."
+
+  fn check_user_status : (status: any) -> dict<str, any> | Fault
+    invokes _no_match_fault, _access_fault
+    note "Validate principal status against closed user_statuses set."
+
+  fn resolve_start_route : (principal: any, fallback_route: any) -> str
+    note "Resolve normalized landing route from principal mapping or fallback_route safely."
+
+  fn _expand_org_step : (acc: list<str>, org_nodes: list<dict<str, any>>) -> list<str>
+    note "Perform one deterministic org-tree descendant expansion step."
+
+  fn expand_org_descendants : (root_nodes: any, org_nodes: any) -> list<str>
+    invokes _expand_org_step
+    note "Expand root org node IDs transitively through org_nodes list safely."
+
+  fn _grant_role_keys : (grant: any) -> list<str>
+    note "Extract normalized role keys from a grant mapping."
+
+  fn _role_permissions : (role_key: any, roles: any) -> list<str>
+    note "Collect sorted unique permissions declared on matching role definitions."
+
+  fn _grant_permissions : (grant: any, roles: any) -> list<str>
+    invokes _grant_role_keys, _role_permissions
+    note "Resolve sorted unique permissions for one grant."
+
+  fn resolve_principal_permissions : (user_id: any, grants: any, roles: any) -> list<str>
+    invokes _grant_permissions
+    note "Resolve sorted unique permissions across all grants belonging to user_id safely."
+
+  fn _subtree_resources : (nodes: any, resources: any, org_nodes: any) -> list<str>
+    invokes expand_org_descendants
+    note "Return sorted resource IDs whose orgNode is in expanded descendant set."
+
+  fn resolve_grant_resources : (user_id: any, grant: any, resources: any, org_nodes: any) -> list<str> | Fault
+    invokes _no_match_fault, _subtree_resources
+    note "Resolve resource IDs reachable by a single grant across closed reach_kinds."
+
+  fn _matching_user_grants : (uid: str, grants: any, roles: any, req: str) -> list<dict<str, any>>
+    invokes _grant_permissions
+    note "Return grant mappings belonging to uid whose resolved permissions include req (when req is non-empty)."
+
+  fn resolve_reachable_resources : (user_id: any, grants: any, roles: any, resources: any, org_nodes: any, required_permission: any) -> dict<str, any> | Fault
+    invokes _matching_user_grants, resolve_grant_resources
+    note "Resolve sorted unique reachable resource IDs for a user across matching grants."
+
+  fn _resolve_denied_action : (req: str, when_denied: any) -> dict<str, any> | Fault
+    invokes _no_match_fault
+    note "Dispatch closed page_denied_actions (redirect_home, deny_403, 403) or return no_match Fault."
+
+  fn guard_route : (principal: any, user_permissions: any, required_permission: any, when_denied: any) -> dict<str, any> | Fault
+    invokes check_user_status, _access_fault, _resolve_denied_action
+    note "Validate principal status and permissions, then allow or delegate to _resolve_denied_action."
+
+  fn _check_mutation_reach : (mode: str, rtype: str) -> dict<str, any> | Fault
+    invokes _access_fault, _no_match_fault
+    note "Enforce reach kind requirement for closed access_modes (read, mutate_owned, manage_root)."
+
+  fn guard_mutation : (principal: any, grant: any, user_permissions: any, required_permission: any, access_mode: any) -> dict<str, any> | Fault
+    invokes check_user_status, _access_fault, _check_mutation_reach
+    note "Evaluate mutation authorization against principal status, permissions, and delegate reach check to _check_mutation_reach."
+
+  fn verify_live_grants : (session_grants_version: any, live_principal: any) -> dict<str, any> | Fault
+    invokes check_user_status, _access_fault
+    note "Verify live principal status and exact grants_version equality for immediate revocation."
+
+  fn filter_records_by_resources : (records: any, reachable_resource_ids: any, selected_resource_id: any, resource_key: any) -> list<dict<str, any>>
+    note "Filter resource-scoped records to reachable (or selected reachable) resource IDs safely."

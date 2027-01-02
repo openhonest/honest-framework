@@ -1,0 +1,113 @@
+{
+  "work": [
+    {
+      "fn": "evaluate_notice_window",
+      "args": [
+        {
+          "notice_id": "n1",
+          "severity": "critical",
+          "start_epoch": 100,
+          "end_epoch": 200
+        },
+        100
+      ]
+    },
+    {
+      "fn": "dismiss_notice",
+      "args": [
+        [
+          "n1"
+        ],
+        "n1"
+      ]
+    },
+    {
+      "fn": "dismiss_notice",
+      "args": [
+        [],
+        null
+      ]
+    },
+    {
+      "fn": "filter_visible_notices",
+      "args": [
+        [
+          {
+            "notice_id": "n1",
+            "severity": "info",
+            "start_epoch": 100,
+            "end_epoch": 200
+          }
+        ],
+        [],
+        150
+      ]
+    },
+    {
+      "fn": "record_exception_closure",
+      "args": [
+        "item-1",
+        {
+          "reason": "remediated",
+          "justification": "Patched",
+          "actor_id": "u1"
+        }
+      ]
+    },
+    {
+      "fn": "record_exception_closure",
+      "args": [
+        null,
+        {
+          "reason": "remediated",
+          "justification": "Patched",
+          "actor_id": "u1"
+        }
+      ]
+    }
+  ],
+  "expected": [
+    {
+      "notice_id": "n1",
+      "severity": "critical",
+      "priority": 0,
+      "status": "active",
+      "start_epoch": 100,
+      "end_epoch": 200
+    },
+    {
+      "dismissed_ids": [
+        "n1"
+      ],
+      "count": 1
+    },
+    {
+      "is_err": true,
+      "code": "notice_id_missing"
+    },
+    {
+      "visible": [
+        {
+          "notice_id": "n1",
+          "severity": "info",
+          "priority": 2,
+          "status": "active",
+          "start_epoch": 100,
+          "end_epoch": 200
+        }
+      ],
+      "count": 1
+    },
+    {
+      "item_id": "item-1",
+      "status": "closed",
+      "reason": "remediated",
+      "justification": "Patched",
+      "actor_id": "u1"
+    },
+    {
+      "is_err": true,
+      "code": "item_id_missing"
+    }
+  ]
+}

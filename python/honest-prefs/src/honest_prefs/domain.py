@@ -1,64 +1,95 @@
+from collections.abc import Mapping, Sequence
 from honest_type import is_fault
 
+appearances = frozenset(('system', 'light', 'dark'))
+densities = frozenset(('compact', 'comfortable'))
+setting_kinds = frozenset(('boolean', 'integer', 'enum'))
 
-def _no_match_appearance(appearance: str) -> dict:
-    return {
-        'code': 'appearance_invalid',
-        'message': f"validate_user_prefs: expected appearance in ('system', 'light', 'dark'), received {appearance!r}",
-    }
+_is_mapping = lambda value: isinstance(value, Mapping)
+_is_str = lambda value: isinstance(value, str)
+_is_nonempty_str = lambda value: isinstance(value, str) and len(value.strip()) > 0
+_is_bool = lambda value: isinstance(value, bool)
+_is_int = lambda value: isinstance(value, int) and not isinstance(value, bool)
+_is_list_like = lambda value: isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray))
 
-def _no_match_setting_kind(kind: str) -> dict:
-    return {
-        'code': 'setting_kind_invalid',
-        'message': f"validate_org_setting: expected kind in ('boolean', 'integer', 'enum'), received {kind!r}",
-    }
+def _fault(code: str, message: str) -> dict:
+    return {"is_err": True, "code": code, "message": message}
 
-def validate_user_prefs(prefs: dict) -> dict:
-    user_id = str(prefs.get('user_id') or '').strip()
-    appearance = str(prefs.get('appearance') or '')
-    density = str(prefs.get('density') or '')
+def _no_match_appearance(appearance: any) -> dict:
+    return _fault("appearance_invalid", f"validate_user_prefs: expected appearance in {sorted(appearances)!r}, received {appearance!r}")
+
+def _no_match_setting_kind(kind: any) -> dict:
+    return _fault("setting_kind_invalid", f"validate_org_setting: expected kind in {sorted(setting_kinds)!r}, received {kind!r}")
+
+def validate_user_prefs(prefs: any) -> dict:
+    checked = {True: lambda: prefs, False: lambda: _fault("prefs_invalid", "validate_user_prefs: expected mapping prefs")}[is_fault(prefs) or _is_mapping(prefs)]()
+    d = {True: lambda: checked, False: lambda: {}}[_is_mapping(checked)]()
+    user_id = d.get("user_id")
+    appearance = d.get("appearance")
+    density = d.get("density")
     checks = (
-        (not user_id, lambda: {'code': 'user_id_missing', 'message': 'validate_user_prefs: expected non-empty user_id'}),
-        (appearance not in ('system', 'light', 'dark'), lambda: _no_match_appearance(appearance)),
-        (density not in ('compact', 'comfortable'), lambda: {'code': 'density_invalid', 'message': f"validate_user_prefs: expected density in ('compact', 'comfortable'), received {density!r}"}),
+        (not _is_mapping(prefs), lambda: _fault("prefs_invalid", "validate_user_prefs: expected mapping prefs")),
+        (is_fault(prefs), lambda: prefs),
+        (not _is_nonempty_str(user_id), lambda: _fault("user_id_missing", "validate_user_prefs: expected non-empty str user_id")),
+        (not _is_str(appearance) or appearance not in appearances, lambda: _no_match_appearance(appearance)),
+        (not _is_str(density) or density not in densities, lambda: _fault("density_invalid", f"validate_user_prefs: expected density in {sorted(densities)!r}, received {density!r}")),
     )
     failed = next(filter(lambda p: p[0], checks), None)
     return {
         True: lambda: failed[1](),
-        False: lambda: {'status': 'valid', 'user_id': user_id, 'appearance': appearance, 'density': density},
+        False: lambda: {"status": "valid", "user_id": user_id.strip(), "appearance": appearance, "density": density},
     }[failed is not None]()
 
-def validate_org_setting(setting: dict) -> dict:
-    key = str(setting.get('key') or '').strip()
-    kind = str(setting.get('kind') or '')
-    value = setting.get('value')
+def _validate_integer_setting(key: str, setting: dict) -> dict:
+    val = setting.get("value")
+    lo = setting.get("min_val")
+    hi = setting.get("max_val")
     checks = (
-        (not key, lambda: {'code': 'setting_key_missing', 'message': 'validate_org_setting: expected non-empty key'}),
-        (kind not in ('boolean', 'integer', 'enum'), lambda: _no_match_setting_kind(kind)),
-        (kind == 'boolean' and value not in (True, False), lambda: {'code': 'setting_value_invalid', 'message': f"validate_org_setting: expected boolean value, received {value!r}"}),
-        (kind == 'integer' and (int(setting.get('min_val') or 0) > value or value > int(setting.get('max_val') or 0)), lambda: {'code': 'setting_out_of_range', 'message': f"validate_org_setting: expected value in [{setting.get('min_val') or 0}..{setting.get('max_val') or 0}], received {value!r}"}),
-        (kind == 'enum' and value not in list(setting.get('allowed_values') or []), lambda: {'code': 'setting_value_invalid', 'message': f"validate_org_setting: expected value in {list(setting.get('allowed_values') or [])}, received {value!r}"}),
+        (not _is_int(val), lambda: _fault("setting_value_invalid", f"_validate_integer_setting: expected int value, received {val!r}")),
+        ((not _is_int(lo) or not _is_int(hi)), lambda: _fault("setting_bounds_invalid", f"_validate_integer_setting: expected int min_val/max_val, received min_val={lo!r}, max_val={hi!r}")),
+        ((_is_int(val) and _is_int(lo) and _is_int(hi) and (val < lo or val > hi)), lambda: _fault("setting_out_of_range", f"_validate_integer_setting: expected value in range [{lo!r}, {hi!r}], received {val!r}")),
     )
     failed = next(filter(lambda p: p[0], checks), None)
-    return {
-        True: lambda: failed[1](),
-        False: lambda: {'status': 'valid', 'key': key, 'kind': kind, 'value': value},
-    }[failed is not None]()
+    return {True: lambda: failed[1](), False: lambda: {"status": "valid", "key": key, "kind": "integer", "value": val}}[failed is not None]()
 
-def apply_setting_change(current_settings: dict, change: dict) -> dict:
-    actor_id = str(change.get('actor_id') or '').strip()
+def _validate_kind_value(key: str, kind: str, setting: dict) -> dict:
+    val = setting.get("value")
+    allowed = setting.get("allowed_values")
+    HANDLERS = {
+        "boolean": lambda: {True: lambda: {"status": "valid", "key": key, "kind": "boolean", "value": val}, False: lambda: _fault("setting_value_invalid", f"_validate_kind_value: expected boolean value, received {val!r}")}[_is_bool(val)](),
+        "integer": lambda: _validate_integer_setting(key, setting),
+        "enum": lambda: {True: lambda: {"status": "valid", "key": key, "kind": "enum", "value": val}, False: lambda: _fault("setting_value_invalid", f"_validate_kind_value: expected value in {sorted(allowed)!r}, received {val!r}")}[_is_list_like(allowed) and val in allowed](),
+    }
+    return HANDLERS[kind]()
+
+def validate_org_setting(setting: any) -> dict:
+    d = {True: lambda: setting, False: lambda: {}}[_is_mapping(setting)]()
+    key = d.get("key")
+    kind = d.get("kind")
     checks = (
-        (not actor_id, lambda: {'code': 'actor_missing', 'message': "apply_setting_change: expected non-empty actor_id"}),
+        (_is_mapping(setting) and is_fault(setting), lambda: setting),
+        (not _is_mapping(setting), lambda: _fault("setting_invalid", "validate_org_setting: expected mapping setting")),
+        (not _is_nonempty_str(key), lambda: _fault("setting_key_missing", "validate_org_setting: expected non-empty str key")),
+        (not _is_str(kind) or kind not in setting_kinds, lambda: _no_match_setting_kind(kind)),
     )
     failed = next(filter(lambda p: p[0], checks), None)
-    validated = validate_org_setting(change)
+    return {True: lambda: failed[1](), False: lambda: _validate_kind_value(key.strip(), kind, d)}[failed is not None]()
+
+def apply_setting_change(current_settings: any, change: any) -> dict:
+    checked = {True: lambda: current_settings, False: lambda: _fault("settings_invalid", "apply_setting_change: expected mapping current_settings")}[is_fault(current_settings) or _is_mapping(current_settings)]()
+    d = {True: lambda: change, False: lambda: {}}[_is_mapping(change)]()
+    actor_id = d.get("actor_id")
+    checks = (
+        (not _is_mapping(current_settings), lambda: _fault("settings_invalid", "apply_setting_change: expected mapping current_settings")),
+        (is_fault(change), lambda: change),
+        (not _is_mapping(change), lambda: _fault("change_invalid", "apply_setting_change: expected mapping change")),
+        (not _is_nonempty_str(actor_id), lambda: _fault("actor_missing", "apply_setting_change: expected non-empty str actor_id")),
+    )
+    failed = next(filter(lambda p: p[0], checks), None)
     return {
         True: lambda: failed[1](),
         False: lambda: {
             True: lambda: validated,
-            False: lambda: {
-                'settings': {**current_settings, validated['key']: validated['value']},
-                'receipt': {'actor_id': actor_id, 'key': validated['key'], 'value': validated['value'], 'kind': validated['kind']},
-            },
-        }[is_fault(validated)](),
+            False: lambda: {"settings": {**checked, validated["key"]: validated["value"]}, "receipt": {"actor_id": actor_id.strip(), "key": validated["key"], "value": validated["value"], "kind": validated["kind"]}},
+        }[is_fault(validated := validate_org_setting(change))](),
     }[failed is not None]()

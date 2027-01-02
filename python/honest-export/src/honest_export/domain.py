@@ -1,52 +1,81 @@
+from collections.abc import Mapping, Sequence
 from honest_type import is_fault
 
+export_formats = frozenset(('csv', 'pdf'))
 
-def _no_match_export_format(fmt: str) -> dict:
-    return {
-        'code': 'export_format_invalid',
-        'message': f"build_export_package: expected 'csv' or 'pdf', received {fmt!r}",
-    }
+_is_mapping = lambda value: isinstance(value, Mapping)
+_is_nonempty_str = lambda value: isinstance(value, str) and len(value.strip()) > 0
+_is_int = lambda value: isinstance(value, int) and not isinstance(value, bool)
+_is_list_like = lambda value: isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray))
 
-def validate_export_spec(spec: dict) -> dict:
-    unit_slug = str(spec.get('unit_slug') or '').strip()
-    scope_slug = str(spec.get('scope_slug') or '').strip()
-    date_stamp = str(spec.get('date_stamp') or '').strip()
-    fmt = str(spec.get('fmt') or '')
-    columns = list(spec.get('columns') or [])
+def _fault(code: str, message: str) -> dict:
+    return {"is_err": True, "code": code, "message": message}
+
+def _no_match_export_format(fmt: any) -> dict:
+    return _fault("export_format_invalid", f"build_export_package: expected fmt in {sorted(export_formats)!r}, received {fmt!r}")
+
+def validate_export_spec(spec: any) -> dict:
+    d = {True: lambda: spec, False: lambda: {}}[_is_mapping(spec)]()
+    us = d.get("unit_slug") or ""
+    ss = d.get("scope_slug") or ""
+    ds = d.get("date_stamp") or ""
+    fmt = d.get("fmt") or ""
+    cols = list(d.get("columns") or [])
     checks = (
-        (not unit_slug, lambda: {'code': 'unit_slug_missing', 'message': 'validate_export_spec: expected non-empty unit_slug'}),
-        (not scope_slug, lambda: {'code': 'scope_slug_missing', 'message': 'validate_export_spec: expected non-empty scope_slug'}),
-        (len(date_stamp) != 8 or not date_stamp.isdigit(), lambda: {'code': 'date_stamp_invalid', 'message': f"validate_export_spec: expected date_stamp of form YYYYMMDD, received {date_stamp!r}"}),
-        (fmt not in ('csv', 'pdf'), lambda: _no_match_export_format(fmt)),
-        (not columns, lambda: {'code': 'columns_invalid', 'message': 'validate_export_spec: expected non-empty columns list'}),
-        (any(map(lambda c: not (str(c.get('key') or '') and str(c.get('header') or '')), columns)), lambda: {'code': 'columns_invalid', 'message': 'validate_export_spec: each column must have non-empty key and header'}),
+        (not _is_mapping(spec), lambda: _fault("spec_invalid", "validate_export_spec: expected mapping spec")),
+        (is_fault(spec), lambda: spec),
+        ((not _is_nonempty_str(us)), lambda: _fault("unit_slug_missing", "validate_export_spec: unit_slug must be non-empty")),
+        ((not _is_nonempty_str(ss)), lambda: _fault("scope_slug_missing", "validate_export_spec: scope_slug must be non-empty")),
+        ((len(ds) != 8) or (not ds.isdigit()), lambda: _fault("date_stamp_invalid", f"validate_export_spec: date_stamp must be YYYYMMDD, received {ds!r}")),
+        ((fmt not in export_formats), lambda: _no_match_export_format(fmt)),
+        ((not _is_list_like(cols)) or (len(cols) == 0) or any(map(lambda c: (not _is_mapping(c)) or (not _is_nonempty_str(c.get("key"))) or (not _is_nonempty_str(c.get("header"))), cols)), lambda: _fault("columns_invalid", "validate_export_spec: columns must be non-empty list of {key: str, header: str}")),
     )
     failed = next(filter(lambda p: p[0], checks), None)
-    return {True: lambda: failed[1](), False: lambda: {'status': 'valid', 'unit_slug': unit_slug, 'scope_slug': scope_slug, 'date_stamp': date_stamp, 'fmt': fmt, 'filename': f'{unit_slug}-{scope_slug}-{date_stamp}.{fmt}', 'columns': list(map(lambda c: {'key': str(c.get("key") or "").strip(), 'header': str(c.get("header") or "").strip()}, columns))}}[failed is not None]()
+    return {
+        True: lambda: failed[1](),
+        False: lambda: {"status": "valid", "unit_slug": us, "scope_slug": ss, "date_stamp": ds, "fmt": fmt, "filename": f"{us}-{ss}-{ds}.{fmt}", "columns": list(map(lambda c: {"key": c["key"].strip(), "header": c["header"].strip()}, cols))},
+    }[failed is not None]()
 
-def escape_csv_cell(text: str) -> str:
-    contains_special = any(map(lambda c: c in ',\n\r"', text))
-    return {True: lambda: '"' + text.replace('"', '""') + '"', False: lambda: text}[contains_special]()
+def escape_csv_cell(text: any) -> str:
+    raw = {True: lambda: "", False: lambda: str(text)}[text is None]()
+    special = any(map(lambda ch: ch in ',\n\r"', raw))
+    return {True: lambda: '"' + raw.replace('"', '""') + '"', False: lambda: raw}[special]()
 
-def serialize_csv_rows(columns: list[dict], rows: list[dict]) -> dict:
-    checked_columns = list(filter(lambda c: bool(str(c.get('header') or '')), columns))
-    header_line = ','.join(list(map(lambda c: escape_csv_cell(str(c['header'])), checked_columns)))
-    data_lines = list(map(lambda r: ','.join(list(map(lambda c: escape_csv_cell(str(r.get(c.get('key') or '')) or ''), checked_columns))), rows))
-    csv_text = '\n'.join([header_line] + data_lines)
-    return {True: lambda: {'code': 'columns_invalid', 'message': 'serialize_csv_rows: expected non-empty columns'}, False: lambda: {'csv_text': csv_text, 'row_count': len(rows), 'column_count': len(checked_columns)}}[not checked_columns]()
+def serialize_csv_rows(columns: any, rows: any) -> dict:
+    checks = (
+        ((not _is_list_like(columns)) or (len(columns) == 0) or any(map(lambda c: (not _is_mapping(c)) or (not _is_nonempty_str(c.get("header"))), columns)), lambda: _fault("columns_invalid", "serialize_csv_rows: expected non-empty list of {header: str}")),
+        ((not _is_list_like(rows)) or any(map(lambda r: not _is_mapping(r), rows)), lambda: _fault("rows_invalid", "serialize_csv_rows: expected list of row mappings")),
+    )
+    failed = next(filter(lambda p: p[0], checks), None)
+    return {
+        True: lambda: failed[1](),
+        False: lambda: {
+            "csv_text": "\n".join(
+                [
+                    ",".join(map(lambda c: escape_csv_cell(c["header"]), columns)),
+                    *list(map(lambda r: ",".join(map(lambda c: escape_csv_cell(r.get(c.get("key") or "")), columns)), rows)),
+                ]
+            ),
+            "row_count": len(rows),
+            "column_count": len(columns),
+        },
+    }[failed is not None]()
 
-def build_export_package(spec: dict, rows: list[dict], total_filtered_count: int) -> dict:
+def _package_csv(validated: dict, rows: list[dict], total_filtered_count: int) -> dict:
+    csv_res = serialize_csv_rows(validated["columns"], rows)
+    return {True: lambda: csv_res, False: lambda: {"fmt": "csv", "media_type": "text/csv; charset=utf-8", "filename": validated["filename"], "row_count": len(rows), "total_filtered_count": total_filtered_count, "payload": csv_res["csv_text"]}}[is_fault(csv_res)]()
+
+def _package_format(validated: dict, rows: list[dict], total_filtered_count: int) -> dict:
+    HANDLERS = {"csv": lambda: _package_csv(validated, rows, total_filtered_count), "pdf": lambda: {"fmt": "pdf", "media_type": "application/pdf", "filename": validated["filename"], "row_count": len(rows), "total_filtered_count": total_filtered_count, "columns": validated["columns"], "rows": list(rows), "renderer": "pdf-renderer"}}
+    return {True: lambda: HANDLERS[validated["fmt"]](), False: lambda: _no_match_export_format(validated["fmt"])()}[validated["fmt"] in HANDLERS]()
+
+def build_export_package(spec: any, rows: any, total_filtered_count: any) -> dict:
     validated = validate_export_spec(spec)
+    safe_rows = {True: lambda: list(rows), False: lambda: []}[_is_list_like(rows)]()
     checks = (
         (is_fault(validated), lambda: validated),
-        (total_filtered_count != len(rows), lambda: {'code': 'export_row_count_mismatch', 'message': f"build_export_package: expected total_filtered_count {total_filtered_count} to equal row count {len(rows)}"}),
+        (not _is_list_like(rows), lambda: _fault("rows_invalid", "build_export_package: expected list rows")),
+        (_is_list_like(rows) and (not _is_int(total_filtered_count) or total_filtered_count != len(safe_rows)), lambda: _fault("export_row_count_mismatch", "build_export_package: total_filtered_count mismatch")),
     )
     failed = next(filter(lambda p: p[0], checks), None)
-    fmt = str(validated.get('fmt') or '')
-    columns = list(validated.get('columns') or [])
-    csv_res = serialize_csv_rows(columns, rows)
-    handlers = {
-        'csv': lambda: ({True: lambda: csv_res, False: lambda: {'fmt': fmt, 'media_type': 'text/csv; charset=utf-8', 'filename': validated['filename'], 'row_count': len(rows), 'total_filtered_count': total_filtered_count, 'payload': csv_res['csv_text']}})[is_fault(csv_res)](),
-        'pdf': lambda: {'fmt': fmt, 'media_type': 'application/pdf', 'filename': validated['filename'], 'row_count': len(rows), 'total_filtered_count': total_filtered_count, 'columns': columns, 'rows': list(rows), 'renderer': 'pdf-renderer'},
-    }
-    return {True: lambda: failed[1](), False: lambda: handlers[fmt]()}[failed is not None]()
+    return {True: lambda: failed[1](), False: lambda: _package_format(validated, safe_rows, total_filtered_count)}[failed is not None]()

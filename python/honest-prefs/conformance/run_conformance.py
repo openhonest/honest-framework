@@ -1,28 +1,37 @@
-"""Conformance runner for honest-prefs."""
+"""Deterministic conformance runner for honest-prefs (generated from tests/test_honest_prefs.py)."""
+
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+for p in (ROOT / 'src', ROOT / 'tests'):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from test_honest_prefs import (
+    test__fault,
+    test__no_match_appearance,
+    test__no_match_setting_kind,
+    test_validate_user_prefs,
+    test__validate_integer_setting,
+    test__validate_kind_value,
+    test_validate_org_setting,
+    test_apply_setting_change,
+)
 
 
-def run(_suite_path=None) -> int:
-    mod_root = pathlib.Path(__file__).resolve().parents[1]
-    tests_dir = mod_root / "tests"
-    ran = 0
-    for tf in sorted(tests_dir.glob("test_*.py")):
-        spec = importlib.util.spec_from_file_location(tf.stem, tf)
-        assert spec and spec.loader
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-        for name in sorted(dir(m)):
-            if name.startswith("test_"):
-                fn = getattr(m, name)
-                if callable(fn):
-                    fn()
-                    ran += 1
-    assert ran > 0, f"No tests executed for honest-prefs"
-    print(f"honest-prefs: {ran} conformance cases passed")
+def run() -> int:
+    test__fault()
+    test__no_match_appearance()
+    test__no_match_setting_kind()
+    test_validate_user_prefs()
+    test__validate_integer_setting()
+    test__validate_kind_value()
+    test_validate_org_setting()
+    test_apply_setting_change()
+    print("honest-prefs conformance: 8 tests passed.")
     return 0
 
 

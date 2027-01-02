@@ -1,0 +1,172 @@
+{
+  "work": [
+    {
+      "fn": "filter_accessible_routes",
+      "args": [
+        [
+          {
+            "path": "/v",
+            "side": "primary",
+            "required_permission": "view"
+          }
+        ],
+        [
+          "view"
+        ],
+        "primary"
+      ]
+    },
+    {
+      "fn": "filter_accessible_routes",
+      "args": [
+        [
+          {
+            "path": "/v",
+            "side": "primary",
+            "required_permission": "view"
+          }
+        ],
+        "preview-only",
+        "primary"
+      ]
+    },
+    {
+      "fn": "evaluate_staleness",
+      "args": [
+        1,
+        3
+      ]
+    },
+    {
+      "fn": "evaluate_staleness",
+      "args": [
+        null,
+        3
+      ]
+    },
+    {
+      "fn": "resolve_view_shell",
+      "args": [
+        "ready",
+        ""
+      ]
+    },
+    {
+      "fn": "is_menu_entry_allowed",
+      "args": [
+        {
+          "label": "Home",
+          "route": "/home"
+        },
+        [
+          "view"
+        ],
+        {
+          "/home": "view"
+        }
+      ]
+    },
+    {
+      "fn": "filter_single_menu_entry",
+      "args": [
+        {
+          "label": "Home",
+          "route": "/home"
+        },
+        [
+          "view"
+        ],
+        {
+          "/home": "view"
+        }
+      ]
+    },
+    {
+      "fn": "filter_menu_entries",
+      "args": [
+        [
+          {
+            "label": "Home",
+            "route": "/home"
+          }
+        ],
+        [
+          "view"
+        ],
+        {
+          "/home": "view"
+        }
+      ]
+    },
+    {
+      "fn": "build_shell_context",
+      "args": [
+        {
+          "routes": [],
+          "granted_permissions": [
+            "view"
+          ],
+          "active_side": "primary",
+          "view_state": "ready"
+        }
+      ]
+    }
+  ],
+  "expected": [
+    {
+      "active_side": "primary",
+      "routes": [
+        {
+          "path": "/v",
+          "side": "primary",
+          "required_permission": "view"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "is_err": true,
+      "code": "permissions_invalid"
+    },
+    {
+      "stale": true,
+      "delta": 2,
+      "banner": "New updates. Refresh to see them."
+    },
+    {
+      "is_err": true,
+      "code": "invalid_version"
+    },
+    {
+      "state": "ready",
+      "show_content": true,
+      "can_retry": false,
+      "error_code": ""
+    },
+    true,
+    {
+      "label": "Home",
+      "route": "/home"
+    },
+    [
+      {
+        "label": "Home",
+        "route": "/home"
+      }
+    ],
+    {
+      "active_side": "primary",
+      "routes": [],
+      "route_count": 0,
+      "menus": [],
+      "stale": false,
+      "banner": "",
+      "view": {
+        "state": "ready",
+        "show_content": true,
+        "can_retry": false,
+        "error_code": ""
+      }
+    }
+  ]
+}

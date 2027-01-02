@@ -1,139 +1,63 @@
-from honest_connectors.domain import _no_match_feed_origin, _no_match_quarantine_reason, evaluate_feed_freshness, classify_field_presence, route_uncovered_records, process_feed_snapshot
+from honest_connectors.domain import _fault, _no_match_feed_origin, _no_match_quarantine_reason, _build_freshness_result, evaluate_feed_freshness, classify_field_presence, route_uncovered_records, _route_snapshot_after_freshness, process_feed_snapshot
 
 
-def test_no_match_feed_origin_invalid_suffix():
-    bad = 'analytics-bad-suffix'
-    res = _no_match_feed_origin(bad)
-    assert res['code'] == 'feed_origin_invalid'
-    assert 'evaluate_feed_freshness' in res['message']
-    assert bad in res['message']
+def test__fault():
+    assert _fault('c', 'm') == {'is_err': True, 'code': 'c', 'message': 'm'}
 
-def test_no_match_feed_origin_empty():
-    res = _no_match_feed_origin('')
-    assert res['code'] == 'feed_origin_invalid'
-    assert 'evaluate_feed_freshness' in res['message']
-    assert '' in res['message']
 
-def test_no_match_quarantine_reason_unknown_reason():
-    res = _no_match_quarantine_reason("mystery_reason")
-    assert res["code"] == "quarantine_reason_invalid"
-    assert "route_uncovered_records" in res["message"]
-    assert "mystery_reason" in res["message"]
+def test__no_match_feed_origin():
+    res = _no_match_feed_origin('ftp')
+    assert res['is_err'] is True and res['code'] == 'feed_origin_invalid'
 
-def test_no_match_quarantine_reason_blank():
-    res = _no_match_quarantine_reason("")
-    assert res["code"] == "quarantine_reason_invalid"
-    assert "route_uncovered_records" in res["message"]
-    assert "" in res["message"]
 
-def test_evaluate_feed_freshness_happy():
-    ok = evaluate_feed_freshness({"origin": 'master', "as_of_epoch": 20, "max_age_seconds": 7}, 20)
-    assert ok["status"] in ('fresh', 'stale')
-    assert ok["age_seconds"] >= 0
+def test__no_match_quarantine_reason():
+    res = _no_match_quarantine_reason('bad')
+    assert res['is_err'] is True and res['code'] == 'quarantine_reason_invalid'
 
-def test_evaluate_feed_freshness_fault():
-    bad = evaluate_feed_freshness({"origin": "invalid", "as_of_epoch": 20, "max_age_seconds": 7}, 20)
-    assert bad["code"] == "feed_origin_invalid"
-    assert "evaluate_feed_freshness" in bad["message"]
-    assert "invalid" in bad["message"]
 
-def test_classify_field_presence_happy():
-    row = {'id': 'E-1', 'metric': 12, 'note': None}
-    by = ['id', 'metric', 'note', 'tag']
-    ok = classify_field_presence(row, by)
-    assert sorted(ok['present']) == ['id', 'metric']
-    assert sorted(ok['missing']) == ['note', 'tag']
-    assert ok['missing_count'] == 2
-    assert ok['complete'] is False
+def test__build_freshness_result():
+    assert _build_freshness_result('master', 100, 60, 150) == {'origin': 'master', 'age_seconds': 50, 'status': 'fresh'}
+    assert _build_freshness_result('master', 100, 60, 161)['status'] == 'stale'
 
-def test_classify_field_presence_fault():
-    bad = classify_field_presence({'id': 'E-1'}, [])
-    assert bad['code'] == 'required_fields_empty'
-    assert 'required_fields' in bad['message']
 
-def test_route_uncovered_records_happy():
-    recs = [{'id': 'a', 'value': 1}, {'id': 'z', 'value': 2}]
-    mids = ['a']
-    res = route_uncovered_records(recs, mids, 'missing_from_master')
-    assert res['matched'] == [{'id': 'a', 'value': 1}]
-    assert len(res['quarantined']) == 1
-    assert res['quarantined'][0]['id'] == 'z'
-    assert res['quarantined'][0]['quarantine_reason'] == 'missing_from_master'
-    assert res['matched_count'] == 1
-    assert res['quarantined_count'] == 1
+def test_evaluate_feed_freshness():
+    assert evaluate_feed_freshness({'origin': 'master', 'as_of_epoch': 100, 'max_age_seconds': 60}, 150) == {'origin': 'master', 'age_seconds': 50, 'status': 'fresh'}
+    assert evaluate_feed_freshness({'origin': 'master', 'as_of_epoch': 100, 'max_age_seconds': 60}, 161)['status'] == 'stale'
+    assert evaluate_feed_freshness({'origin': 'master', 'max_age_seconds': 60}, 150)['code'] == 'as_of_epoch_missing'
+    assert evaluate_feed_freshness({'origin': 'bad', 'as_of_epoch': 100, 'max_age_seconds': 60}, 150)['code'] == 'feed_origin_invalid'
+    assert evaluate_feed_freshness({'origin': 'master', 'as_of_epoch': 100, 'max_age_seconds': 0}, 150)['code'] == 'max_age_invalid'
+    assert evaluate_feed_freshness({'origin': 'master', 'as_of_epoch': 200, 'max_age_seconds': 60}, 150)['code'] == 'future_timestamp'
+    assert evaluate_feed_freshness(None, 150)['code'] == 'feed_meta_invalid'
+    assert evaluate_feed_freshness({'is_err': True, 'code': 'up', 'message': 'm'}, 150)['code'] == 'up'
+    assert evaluate_feed_freshness({'origin': 'master', 'as_of_epoch': 100, 'max_age_seconds': 60}, None)['code'] == 'invalid_clock'
 
-def test_route_uncovered_records_fault():
-    bad = route_uncovered_records([], [], 'mystery_reason')
-    assert bad['code'] == 'quarantine_reason_invalid'
-    assert 'route_uncovered_records' in bad['message']
-    assert 'mystery_reason' in bad['message']
 
-def test_process_feed_snapshot_happy():
-    ok = process_feed_snapshot({
-        'feed_meta': {'origin': 'master', 'as_of_epoch': 10, 'max_age_seconds': 5},
-        'now_epoch': 15,
-        'records': [{'id': "A", 'value': 9}],
-        'master_ids': ["A"],
-        'default_reason': 'missing_from_master',
-    })
-    assert ok['origin'] == 'master'
-    assert ok['freshness_status'] in ('fresh', 'stale')
-    assert ok['matched_count'] == 1
-    assert ok['quarantined_count'] >= 0
+def test_classify_field_presence():
+    assert classify_field_presence({'a': 1}, ['a', 'a', 'b']) == {'present': ['a'], 'missing': ['b'], 'missing_count': 1, 'complete': False}
+    assert classify_field_presence({'a': 1}, ['a'])['complete'] is True
+    assert classify_field_presence(None, ['a'])['code'] == 'record_invalid'
+    assert classify_field_presence({'is_err': True, 'code': 'up', 'message': 'm'}, ['a'])['code'] == 'up'
+    assert classify_field_presence({'a': 1}, [])['code'] == 'required_fields_empty'
 
-def test_process_feed_snapshot_fault():
-    bad = process_feed_snapshot({'feed_meta': {'origin': "invalid-origin", 'as_of_epoch': 1, 'max_age_seconds': -1}})
-    assert bad['code'] in ('feed_origin_invalid', 'max_age_invalid')
-    assert 'message' in bad and bool(bad['message'])
 
-def test_classify_field_presence_mut_r1_missing_required():
-    rec = {"feed_id": "E-1", "item_tag": "A-1", "origin": "vault"}
-    res = classify_field_presence(rec, ["feed_id", "item_tag", "origin", "priority"])
-    assert res["present"] == sorted(["feed_id", "item_tag", "origin"])
-    assert res["missing"] == sorted(["priority"])
-    assert res["missing_count"] == 1
-    assert res["complete"] is False
+def test_route_uncovered_records():
+    assert route_uncovered_records([{'id': '456'}, {'id': '999'}], [456], 'missing_from_master') == {'matched': [{'id': '456'}], 'quarantined': [{'id': '999', 'quarantine_reason': 'missing_from_master'}], 'matched_count': 1, 'quarantined_count': 1}
+    assert route_uncovered_records(None, [1], 'missing_from_master')['code'] == 'records_invalid'
+    assert route_uncovered_records([], None, 'missing_from_master')['code'] == 'master_ids_invalid'
+    assert route_uncovered_records([], [], 'bad')['code'] == 'quarantine_reason_invalid'
 
-def test_classify_field_presence_mut_r1_all_fields():
-    rec = {"feed_id": "E-1", "item_tag": "A-1", "origin": "vault", "priority": 'high'}
-    res = classify_field_presence(rec, ["feed_id", "item_tag", "origin", "priority"])
-    assert res["present"] == sorted(["feed_id", "item_tag", "origin", "priority"])
-    assert res["missing"] == []
-    assert res["missing_count"] == 0
-    assert res["complete"] is True
 
-def test_route_uncovered_records_mut_r2_1():
-    records = [{"id": "1"}, {"id": "2"}]
-    master_ids = ["1"]
-    default_reason = "unmapped_identifier"
-    res = route_uncovered_records(records, master_ids, default_reason)
-    assert res == {
-        "matched": [{"id": "1"}],
-        "quarantined": [{"id": "2", "quarantine_reason": "unmapped_identifier"}],
-        "matched_count": 1,
-        "quarantined_count": 1,
-    }
+def test__route_snapshot_after_freshness():
+    fr = {'origin': 'master', 'status': 'fresh', 'age_seconds': 20}
+    assert _route_snapshot_after_freshness(fr, {'records': [{'id': '1'}], 'master_ids': [1], 'default_reason': 'missing_from_master'})['matched_count'] == 1
+    assert _route_snapshot_after_freshness(fr, {'records': [], 'master_ids': [], 'default_reason': 'bad'})['code'] == 'quarantine_reason_invalid'
 
-def test_route_uncovered_records_mut_r2_2():
-    records = [{"id": "1"}, {"id": "2"}]
-    master_ids = ["1"]
-    default_reason = "stale_feed"
-    res = route_uncovered_records(records, master_ids, default_reason)
-    assert res == {
-        "matched": [{"id": "1"}],
-        "quarantined": [{"id": "2", "quarantine_reason": "stale_feed"}],
-        "matched_count": 1,
-        "quarantined_count": 1,
-    }
 
-def test_route_uncovered_records_mut_r2_3():
-    records = [{"id": "1"}, {"id": "2"}]
-    master_ids = ["1", "2"]
-    default_reason = "unmapped_identifier"
-    res = route_uncovered_records(records, master_ids, default_reason)
-    assert res == {
-        "matched": [{"id": "1"}, {"id": "2"}],
-        "quarantined": [],
-        "matched_count": 2,
-        "quarantined_count": 0,
-    }
+def test_process_feed_snapshot():
+    req = {'feed_meta': {'origin': 'master', 'as_of_epoch': 100, 'max_age_seconds': 60}, 'now_epoch': 120, 'records': [{'id': '1'}], 'master_ids': [1], 'default_reason': 'missing_from_master'}
+    assert process_feed_snapshot(req)['matched_count'] == 1
+    assert process_feed_snapshot(None)['code'] == 'request_invalid'
+    assert process_feed_snapshot({'is_err': True, 'code': 'up', 'message': 'm'})['code'] == 'up'
+    assert process_feed_snapshot({**req, 'now_epoch': None})['code'] == 'invalid_clock'
+    assert process_feed_snapshot({**req, 'default_reason': 'bad'})['code'] == 'quarantine_reason_invalid'
+

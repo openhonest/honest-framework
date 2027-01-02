@@ -1,0 +1,156 @@
+{
+  "work": [
+    {
+      "fn": "validate_series_points",
+      "args": [
+        [
+          {
+            "label": "Q1",
+            "value": 10
+          },
+          {
+            "label": "Q2",
+            "value": null
+          },
+          {
+            "label": "Q3",
+            "value": 20
+          }
+        ]
+      ]
+    },
+    {
+      "fn": "select_period_series",
+      "args": [
+        {
+          "annual": [
+            {
+              "label": "2025",
+              "value": 100
+            }
+          ]
+        },
+        "annual"
+      ]
+    },
+    {
+      "fn": "select_period_series",
+      "args": [
+        {
+          "annual": [
+            {
+              "label": "2025",
+              "value": 100
+            }
+          ]
+        },
+        "weekly"
+      ]
+    },
+    {
+      "fn": "render_svg_chart",
+      "args": [
+        {
+          "chart_type": "bar",
+          "width": 300,
+          "height": 120,
+          "title": "Revenue",
+          "points": [
+            {
+              "label": "Q1",
+              "value": 10
+            },
+            {
+              "label": "Q2",
+              "value": 25
+            },
+            {
+              "label": "Q3",
+              "value": 15
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "fn": "render_svg_chart",
+      "args": [
+        {
+          "chart_type": "pie",
+          "width": 300,
+          "height": 120,
+          "title": "Bad",
+          "points": [
+            {
+              "label": "Q1",
+              "value": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "fn": "build_period_chart",
+      "args": [
+        {
+          "dataset": {
+            "quarterly_ttm": [
+              {
+                "label": "Q1",
+                "value": 10
+              },
+              {
+                "label": "Q2",
+                "value": 20
+              }
+            ]
+          },
+          "period_mode": "quarterly_ttm",
+          "chart_type": "line",
+          "width": 300,
+          "height": 120,
+          "title": "Trend"
+        }
+      ]
+    }
+  ],
+  "expected": [
+    {
+      "valid": true,
+      "total_count": 3,
+      "missing_count": 1,
+      "finite_count": 2,
+      "min_val": 10.0,
+      "max_val": 20.0
+    },
+    {
+      "period_mode": "annual",
+      "points": [
+        {
+          "label": "2025",
+          "value": 100
+        }
+      ]
+    },
+    {
+      "is_err": true,
+      "code": "period_mode_invalid"
+    },
+    {
+      "chart_type": "bar",
+      "width": 300,
+      "height": 120,
+      "missing_count": 0
+    },
+    {
+      "is_err": true,
+      "code": "chart_type_invalid"
+    },
+    {
+      "chart_type": "line",
+      "width": 300,
+      "height": 120,
+      "missing_count": 0
+    }
+  ]
+}

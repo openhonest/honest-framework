@@ -1,0 +1,59 @@
+module honest-charts
+  layer domain
+  note "Domain-neutral declarative data-to-SVG chart rendering with real scaled geometry, XML escaping, explicit missing-figure handling, and Python 3.11 compatibility."
+
+  set chart_types = { "bar", "stacked_bar", "line", "sparkline" }
+  set period_modes = { "annual", "quarterly_ttm" }
+
+  type Fault = { is_err: bool code: str message: str }
+
+  fn _fault : (code: str, message: str) -> Fault
+    note "Return canonical Fault dict with is_err=True, code, and message."
+
+  fn _no_match_chart_type : (chart_type: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault chart_type_invalid naming render_svg_chart and received chart_type."
+
+  fn _no_match_period_mode : (period_mode: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault period_mode_invalid naming select_period_series and received period_mode."
+
+  fn _is_valid_point : (point: any) -> bool
+    note "Return True iff point is a mapping with str label and value that is None or a finite int/float (not bool)."
+
+  fn validate_series_points : (points: any) -> dict<str, any> | Fault
+    invokes _fault, _is_valid_point
+    note "Validate non-empty list of valid chart points and compute total_count, missing_count, finite_count, min_val, max_val."
+
+  fn select_period_series : (dataset: any, period_mode: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_period_mode
+    note "Validate dataset mapping and closed period_mode, returning non-empty points list or Fault."
+
+  fn _render_one_bar : (idx: int, point: dict<str, any>, step: float, bw: float, height: int, scale: float) -> str
+    note "Render one XML-escaped <rect .../> or <g data-missing='true'/> for a single bar point."
+
+  fn _render_bar_marks : (points: list<dict<str, any>>, width: int, height: int, max_val: float) -> str
+    invokes _render_one_bar
+    note "Join rendered bar marks across all points."
+
+  fn _line_coord : (idx: int, point: dict<str, any>, denom: int, width: int, height: int, scale: float) -> str
+    note "Return 'x,y' coordinate string for a finite point or '' for None."
+
+  fn _render_one_line_point : (idx: int, point: dict<str, any>, denom: int, width: int, height: int, scale: float) -> str
+    note "Render one XML-escaped <circle .../> or <g data-missing='true'/> for a single line point."
+
+  fn _render_line_marks : (points: list<dict<str, any>>, width: int, height: int, max_val: float) -> str
+    invokes _line_coord, _render_one_line_point
+    note "Render <polyline .../> plus circle/missing marks across all points."
+
+  fn _render_svg_body : (ctype: str, points: list<dict<str, any>>, width: int, height: int, title: str, stats: dict<str, any>) -> dict<str, any>
+    invokes _render_bar_marks, _render_line_marks
+    note "Escape title, dispatch bar/line marks, and wrap in well-formed <svg> dict."
+
+  fn render_svg_chart : (spec: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_chart_type, validate_series_points, _render_svg_body
+    note "Validate chart spec and points, then delegate to _render_svg_body."
+
+  fn build_period_chart : (request: any) -> dict<str, any> | Fault
+    invokes _fault, select_period_series, render_svg_chart
+    note "Select period series from dataset and render well-formed SVG chart."

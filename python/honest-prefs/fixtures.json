@@ -1,0 +1,106 @@
+{
+  "work": [
+    {
+      "fn": "validate_user_prefs",
+      "args": [
+        {
+          "user_id": "u1",
+          "appearance": "dark",
+          "density": "compact"
+        }
+      ]
+    },
+    {
+      "fn": "validate_org_setting",
+      "args": [
+        {
+          "key": "flag",
+          "kind": "boolean",
+          "value": true
+        }
+      ]
+    },
+    {
+      "fn": "validate_org_setting",
+      "args": [
+        {
+          "key": "flag",
+          "kind": "boolean",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "fn": "validate_org_setting",
+      "args": [
+        {
+          "key": "limit",
+          "kind": "integer",
+          "value": 2.5,
+          "min_val": 1,
+          "max_val": 10
+        }
+      ]
+    },
+    {
+      "fn": "apply_setting_change",
+      "args": [
+        {},
+        {
+          "key": "flag",
+          "kind": "boolean",
+          "value": true,
+          "actor_id": "u1"
+        }
+      ]
+    },
+    {
+      "fn": "apply_setting_change",
+      "args": [
+        {},
+        {
+          "key": "limit",
+          "kind": "integer",
+          "value": null
+        }
+      ]
+    }
+  ],
+  "expected": [
+    {
+      "status": "valid",
+      "user_id": "u1",
+      "appearance": "dark",
+      "density": "compact"
+    },
+    {
+      "status": "valid",
+      "key": "flag",
+      "kind": "boolean",
+      "value": true
+    },
+    {
+      "is_err": true,
+      "code": "setting_value_invalid"
+    },
+    {
+      "is_err": true,
+      "code": "setting_value_invalid"
+    },
+    {
+      "settings": {
+        "flag": true
+      },
+      "receipt": {
+        "actor_id": "u1",
+        "key": "flag",
+        "value": true,
+        "kind": "boolean"
+      }
+    },
+    {
+      "is_err": true,
+      "code": "actor_missing"
+    }
+  ]
+}

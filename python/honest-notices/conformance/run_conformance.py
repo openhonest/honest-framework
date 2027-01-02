@@ -1,28 +1,41 @@
-"""Conformance runner for honest-notices."""
+"""Deterministic conformance runner for honest-notices (generated from tests/test_honest_notices.py)."""
+
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+for p in (ROOT / 'src', ROOT / 'tests'):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from test_honest_notices import (
+    test__fault,
+    test__no_match_notice_severity,
+    test__no_match_closure_reason,
+    test__classify_window_status,
+    test__build_notice_result,
+    test_evaluate_notice_window,
+    test_dismiss_notice,
+    test__select_active_visible,
+    test_filter_visible_notices,
+    test_record_exception_closure,
+)
 
 
-def run(_suite_path=None) -> int:
-    mod_root = pathlib.Path(__file__).resolve().parents[1]
-    tests_dir = mod_root / "tests"
-    ran = 0
-    for tf in sorted(tests_dir.glob("test_*.py")):
-        spec = importlib.util.spec_from_file_location(tf.stem, tf)
-        assert spec and spec.loader
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-        for name in sorted(dir(m)):
-            if name.startswith("test_"):
-                fn = getattr(m, name)
-                if callable(fn):
-                    fn()
-                    ran += 1
-    assert ran > 0, f"No tests executed for honest-notices"
-    print(f"honest-notices: {ran} conformance cases passed")
+def run() -> int:
+    test__fault()
+    test__no_match_notice_severity()
+    test__no_match_closure_reason()
+    test__classify_window_status()
+    test__build_notice_result()
+    test_evaluate_notice_window()
+    test_dismiss_notice()
+    test__select_active_visible()
+    test_filter_visible_notices()
+    test_record_exception_closure()
+    print("honest-notices conformance: 10 tests passed.")
     return 0
 
 

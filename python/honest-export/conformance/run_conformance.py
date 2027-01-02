@@ -1,28 +1,37 @@
-"""Conformance runner for honest-export."""
+"""Deterministic conformance runner for honest-export (generated from tests/test_honest_export.py)."""
+
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+for p in (ROOT / 'src', ROOT / 'tests'):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from test_honest_export import (
+    test__fault,
+    test__no_match_export_format,
+    test_validate_export_spec,
+    test_escape_csv_cell,
+    test_serialize_csv_rows,
+    test__package_csv,
+    test__package_format,
+    test_build_export_package,
+)
 
 
-def run(_suite_path=None) -> int:
-    mod_root = pathlib.Path(__file__).resolve().parents[1]
-    tests_dir = mod_root / "tests"
-    ran = 0
-    for tf in sorted(tests_dir.glob("test_*.py")):
-        spec = importlib.util.spec_from_file_location(tf.stem, tf)
-        assert spec and spec.loader
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-        for name in sorted(dir(m)):
-            if name.startswith("test_"):
-                fn = getattr(m, name)
-                if callable(fn):
-                    fn()
-                    ran += 1
-    assert ran > 0, f"No tests executed for honest-export"
-    print(f"honest-export: {ran} conformance cases passed")
+def run() -> int:
+    test__fault()
+    test__no_match_export_format()
+    test_validate_export_spec()
+    test_escape_csv_cell()
+    test_serialize_csv_rows()
+    test__package_csv()
+    test__package_format()
+    test_build_export_package()
+    print("honest-export conformance: 8 tests passed.")
     return 0
 
 

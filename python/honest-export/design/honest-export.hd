@@ -1,0 +1,37 @@
+module honest-export
+  layer domain
+  note "Domain-neutral deterministic server-side RFC-4180 CSV serialization and PDF export packaging with canonical Faults and malformed-input safety."
+
+  set export_formats = { "csv", "pdf" }
+
+  type Fault = { is_err: bool code: str message: str }
+
+  fn _fault : (code: str, message: str) -> Fault
+    note "Return canonical Fault dict with is_err=True, code, and message."
+
+  fn _no_match_export_format : (fmt: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault export_format_invalid naming build_export_package and received fmt."
+
+  fn validate_export_spec : (spec: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_export_format
+    note "Validate export spec mapping, slugs, YYYYMMDD date_stamp, closed fmt, and non-empty columns list."
+
+  fn escape_csv_cell : (text: any) -> str
+    note "Apply RFC-4180 CSV escaping; convert None to empty string and safely stringify non-str values."
+
+  fn serialize_csv_rows : (columns: any, rows: any) -> dict<str, any> | Fault
+    invokes _fault, escape_csv_cell
+    note "Validate columns and rows lists and serialize RFC-4180 CSV with None cells rendered as empty string."
+
+  fn _package_csv : (validated: dict<str, any>, rows: list<dict<str, any>>, total_filtered_count: int) -> dict<str, any> | Fault
+    invokes serialize_csv_rows
+    note "Serialize rows via serialize_csv_rows and wrap CSV export package."
+
+  fn _package_format : (validated: dict<str, any>, rows: list<dict<str, any>>, total_filtered_count: int) -> dict<str, any> | Fault
+    invokes _package_csv
+    note "Dispatch validated csv or pdf export packaging."
+
+  fn build_export_package : (spec: any, rows: any, total_filtered_count: any) -> dict<str, any> | Fault
+    invokes _fault, validate_export_spec, _package_format
+    note "Validate export spec, rows list, and total_filtered_count == len(rows); delegate to _package_format."

@@ -1,0 +1,169 @@
+{
+  "work": [
+    {
+      "fn": "sniff_magic_bytes",
+      "args": [
+        "255044462d"
+      ]
+    },
+    {
+      "fn": "sniff_magic_bytes",
+      "args": [
+        "deadbeef"
+      ]
+    },
+    {
+      "fn": "validate_upload_intake",
+      "args": [
+        {
+          "filename": "report.pdf",
+          "size_bytes": 512,
+          "max_bytes": 1024,
+          "header_hex": "255044462d",
+          "allowed_mimes": [
+            "application/pdf"
+          ]
+        }
+      ]
+    },
+    {
+      "fn": "validate_upload_intake",
+      "args": [
+        {
+          "filename": "../../etc/passwd.pdf",
+          "size_bytes": 512,
+          "max_bytes": 1024,
+          "header_hex": "255044462d",
+          "allowed_mimes": [
+            "application/pdf"
+          ]
+        }
+      ]
+    },
+    {
+      "fn": "evaluate_scan_transition",
+      "args": [
+        {
+          "status": "quarantined",
+          "filename": "report.pdf",
+          "mime_type": "application/pdf"
+        },
+        "clean"
+      ]
+    },
+    {
+      "fn": "evaluate_scan_transition",
+      "args": [
+        {
+          "status": "active",
+          "filename": "report.pdf"
+        },
+        "clean"
+      ]
+    },
+    {
+      "fn": "issue_signed_access",
+      "args": [
+        {
+          "status": "active",
+          "filename": "report.pdf",
+          "mime_type": "application/pdf"
+        },
+        {
+          "has_reach": true,
+          "ttl_seconds": 300,
+          "max_ttl_seconds": 3600,
+          "signing_key": "secret-key",
+          "now_epoch": 1700000000
+        }
+      ]
+    },
+    {
+      "fn": "issue_signed_access",
+      "args": [
+        {
+          "status": "active",
+          "filename": "report.pdf",
+          "mime_type": "application/pdf"
+        },
+        {
+          "has_reach": "false",
+          "ttl_seconds": 300,
+          "max_ttl_seconds": 3600,
+          "signing_key": "secret-key",
+          "now_epoch": 1700000000
+        }
+      ]
+    },
+    {
+      "fn": "process_file_lifecycle",
+      "args": [
+        {
+          "filename": "report.pdf",
+          "size_bytes": 512,
+          "max_bytes": 1024,
+          "header_hex": "255044462d",
+          "allowed_mimes": [
+            "application/pdf"
+          ],
+          "verdict": "clean",
+          "has_reach": true,
+          "ttl_seconds": 300,
+          "max_ttl_seconds": 3600,
+          "signing_key": "secret-key",
+          "now_epoch": 1700000000
+        }
+      ]
+    }
+  ],
+  "expected": [
+    {
+      "mime_type": "application/pdf",
+      "detected": true
+    },
+    {
+      "is_err": true,
+      "code": "file_type_invalid"
+    },
+    {
+      "status": "quarantined",
+      "filename": "report.pdf",
+      "size_bytes": 512,
+      "mime_type": "application/pdf"
+    },
+    {
+      "is_err": true,
+      "code": "filename_invalid"
+    },
+    {
+      "status": "active",
+      "filename": "report.pdf",
+      "mime_type": "application/pdf",
+      "scan_verdict": "clean"
+    },
+    {
+      "is_err": true,
+      "code": "invalid_scan_state"
+    },
+    {
+      "allowed": true,
+      "filename": "report.pdf",
+      "mime_type": "application/pdf",
+      "ttl_seconds": 300,
+      "expires_at": 1700000300,
+      "signed_token": "v1.1700000300.ed2f5db67852942ef912339f33a332f1c07f1d89e457f25f704e5b468ebb7c6a"
+    },
+    {
+      "is_err": true,
+      "code": "access_denied"
+    },
+    {
+      "allowed": true,
+      "filename": "report.pdf",
+      "mime_type": "application/pdf",
+      "ttl_seconds": 300,
+      "expires_at": 1700000300,
+      "signed_token": "v1.1700000300.ed2f5db67852942ef912339f33a332f1c07f1d89e457f25f704e5b468ebb7c6a"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+module honest-prefs
+  layer domain
+  note "Domain-neutral user display preferences and strictly typed org setting validation and audited change application."
+
+  set appearances = { "system", "light", "dark" }
+  set densities = { "compact", "comfortable" }
+  set setting_kinds = { "boolean", "integer", "enum" }
+
+  type Fault = { is_err: bool code: str message: str }
+
+  fn _fault : (code: str, message: str) -> Fault
+    note "Return canonical Fault dict with is_err=True, code, and message."
+
+  fn _no_match_appearance : (appearance: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault appearance_invalid naming validate_user_prefs and received appearance."
+
+  fn _no_match_setting_kind : (kind: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault setting_kind_invalid naming validate_org_setting and received kind."
+
+  fn validate_user_prefs : (prefs: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_appearance
+    note "Validate user preferences mapping, non-empty str user_id, closed appearance and density sets."
+
+  fn _validate_integer_setting : (key: str, setting: dict<str, any>) -> dict<str, any> | Fault
+    invokes _fault
+    note "Validate strict int value (not bool/float/None/str) and int min_val/max_val bounds."
+
+  fn _validate_kind_value : (key: str, kind: str, setting: dict<str, any>) -> dict<str, any> | Fault
+    invokes _fault, _validate_integer_setting
+    note "Dispatch closed setting kind (boolean, integer, enum) validation."
+
+  fn validate_org_setting : (setting: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_setting_kind, _validate_kind_value
+    note "Validate setting mapping, key, closed kind, and delegate to _validate_kind_value."
+
+  fn apply_setting_change : (current_settings: any, change: any) -> dict<str, any> | Fault
+    invokes _fault, validate_org_setting
+    note "Validate mappings and non-empty actor_id BEFORE calling validate_org_setting; return updated settings copy and receipt."

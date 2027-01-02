@@ -1,82 +1,69 @@
-from honest_fingerprint.domain import _no_match_hash_algo, _no_match_visit_outcome, canonicalize_record, compute_fingerprint, verify_fingerprint, record_visit_entry
+from honest_fingerprint.domain import _fault, _no_match_hash_algo, _no_match_visit_outcome, _is_json_safe, canonicalize_record, compute_fingerprint, verify_fingerprint, _is_utc_timestamp, record_visit_entry
 
 
-def test_no_match_hash_algo_unlisted():
-    bad = 'md5'
-    res = _no_match_hash_algo(bad)
-    assert res['code'] == 'hash_algo_invalid'
-    assert 'compute_fingerprint' in res['message']
-    assert bad in res['message']
+def test__fault():
+    assert _fault('c', 'm') == {'is_err': True, 'code': 'c', 'message': 'm'}
 
-def test_no_match_hash_algo_blank():
-    bad = ''
-    res = _no_match_hash_algo(bad)
-    assert res['code'] == 'hash_algo_invalid'
-    assert 'compute_fingerprint' in res['message']
-    assert bad in res['message']
 
-def test_no_match_visit_outcome_invalid_tag():
-    bad = 'mystery'
-    res = _no_match_visit_outcome(bad)
-    assert res['code'] == 'visit_outcome_invalid'
-    assert 'record_visit_entry' in res['message']
-    assert bad in res['message']
+def test__no_match_hash_algo():
+    res = _no_match_hash_algo('md5')
+    assert res['is_err'] is True and res['code'] == 'hash_algo_invalid'
 
-def test_canonicalize_record_happy():
-    payload = {'tag': 'v1', 'series_ref': 'R-1', 'stage': 'receipt'}
-    required = ['tag', 'series_ref']
-    res = canonicalize_record(payload, required)
-    assert res["canonical_json"] == '{"series_ref":"R-1","stage":"receipt","tag":"v1"}'
-    assert res["field_count"] == 3
 
-def test_canonicalize_record_fault():
-    res = canonicalize_record({}, ['tag'])
-    assert res['code'] == 'payload_empty'
-    assert 'message' in res and bool(res['message'])
-    bad = canonicalize_record({'tag': None, 'series_ref': 'R-1'}, ['tag', 'series_ref'])
-    assert bad['code'] == 'missing_required_key'
-    assert 'tag' in bad['message']
+def test__no_match_visit_outcome():
+    res = _no_match_visit_outcome('bad')
+    assert res['is_err'] is True and res['code'] == 'visit_outcome_invalid'
 
-def test_compute_fingerprint_happy():
-    payload = {"tag": "v1", "item": "A-7"}
-    required = ["tag", "item"]
-    res = compute_fingerprint(payload, required, 'sha256')
-    assert res['algo'] == 'sha256'
-    assert res['field_count'] == 2
-    assert len(res['digest']) == 64
 
-def test_compute_fingerprint_fault():
-    bad = compute_fingerprint({}, ["tag"], 'sha256')
-    assert bad['code'] == 'payload_empty'
-    assert 'message' in bad and bool(bad['message'])
+def test__is_json_safe():
+    assert _is_json_safe({'a': [1, 2.5, True, None, 'x']}) is True
+    assert _is_json_safe({'x': float('nan')}) is False
+    assert _is_json_safe({'s': {1, 2}}) is False
+    assert _is_json_safe({1: 'bad_key'}) is False
 
-def test_verify_fingerprint_happy():
-    payload = {'record_ref': 'A-1', 'status': 'active', 'tag': 'v1'}
-    required = ['record_ref', 'status']
-    valid = compute_fingerprint(payload, required, 'sha256')['digest']
-    ok = verify_fingerprint(payload, required, valid, 'sha256')
-    assert ok['verified'] is True
-    assert ok['algo'] == 'sha256'
-    assert ok['digest'] == valid
 
-def test_verify_fingerprint_fault():
-    bad = verify_fingerprint({'record_ref': 'A-1', 'status': None}, ['record_ref', 'status'], 'X', 'sha256')
-    assert bad['code'] == 'missing_required_key'
-    assert 'status' in bad['message']
+def test_canonicalize_record():
+    assert canonicalize_record({'b': 2, 'a': 1}, ['a']) == {'canonical_json': '{"a":1,"b":2}', 'field_count': 2}
+    assert canonicalize_record({}, [])['code'] == 'payload_empty'
+    assert canonicalize_record(None, ['a'])['code'] == 'payload_empty'
+    assert canonicalize_record({'is_err': True, 'code': 'up', 'message': 'm'}, [])['code'] == 'up'
+    assert canonicalize_record({'a': 1}, 'a')['code'] == 'required_keys_invalid'
+    assert canonicalize_record({'a': 1}, ['missing'])['code'] == 'missing_required_key'
+    assert canonicalize_record({'x': float('nan')}, [])['code'] == 'payload_value_invalid'
+    assert canonicalize_record({'s': {1, 2}}, [])['code'] == 'payload_value_invalid'
 
-def test_record_visit_entry_happy():
-    ledger = [{'actor_id': 'u-1', 'timestamp_utc': '2023-09-01T00:00:00Z', 'outcome': 'success'}]
-    event = {'actor_id': 'u-2', 'timestamp_utc': '2023-09-02T00:00:00Z', 'outcome': 'denied'}
-    res = record_visit_entry(ledger, event)
-    assert res['count'] == 2
-    assert len(res['entries']) == 2
-    assert res['entries'][0]['actor_id'] == 'u-1'
-    assert res['entries'][1]['actor_id'] == 'u-2'
-    assert res['entries'][1]['outcome'] == 'denied'
 
-def test_record_visit_entry_fault():
-    ledger = []
-    bad_event = {'actor_id': '', 'timestamp_utc': '2023-09-01T00:00:00Z', 'outcome': 'mystery'}
-    res = record_visit_entry(ledger, bad_event)
-    assert res['code'] == 'actor_missing'
-    assert 'message' in res and bool(res['message'])
+def test_compute_fingerprint():
+    ok = compute_fingerprint({'id': 'rec-1', 'value': 42}, ['id'], 'sha256')
+    assert ok['algo'] == 'sha256' and len(ok['digest']) == 64
+    ok512 = compute_fingerprint({'id': 'rec-1', 'value': 42}, ['id'], 'sha512')
+    assert ok512['algo'] == 'sha512' and len(ok512['digest']) == 128
+    assert compute_fingerprint({'a': 1}, [], 'md5')['code'] == 'hash_algo_invalid'
+    assert compute_fingerprint({'a': 1}, [], {})['code'] == 'hash_algo_invalid'
+    assert compute_fingerprint(None, [], 'sha256')['code'] == 'payload_empty'
+
+
+def test_verify_fingerprint():
+    fp = compute_fingerprint({'id': 'rec-1'}, ['id'], 'sha256')
+    assert verify_fingerprint({'id': 'rec-1'}, ['id'], fp['digest'], 'sha256') == {'verified': True, 'algo': 'sha256', 'digest': fp['digest']}
+    assert verify_fingerprint({'id': 'rec-1'}, ['id'], '0' * 64, 'sha256')['code'] == 'fingerprint_mismatch'
+    assert verify_fingerprint({'id': 'rec-1'}, ['id'], '', 'sha256')['code'] == 'digest_invalid'
+    assert verify_fingerprint(None, ['id'], fp['digest'], 'sha256')['code'] == 'payload_empty'
+
+
+def test__is_utc_timestamp():
+    assert _is_utc_timestamp('2027-01-01T12:00:00Z') is True
+    assert _is_utc_timestamp('yesterday') is False
+    assert _is_utc_timestamp(None) is False
+
+
+def test_record_visit_entry():
+    ok = record_visit_entry([], {'actor_id': 'u1', 'timestamp_utc': '2027-01-01T12:00:00Z', 'outcome': 'success'})
+    assert ok == {'count': 1, 'entries': [{'actor_id': 'u1', 'timestamp_utc': '2027-01-01T12:00:00Z', 'outcome': 'success'}]}
+    assert record_visit_entry(None, {})['code'] == 'ledger_invalid'
+    assert record_visit_entry([], None)['code'] == 'event_invalid'
+    assert record_visit_entry([], {'is_err': True, 'code': 'up', 'message': 'm'})['code'] == 'up'
+    assert record_visit_entry([], {'actor_id': '', 'timestamp_utc': '2027-01-01T12:00:00Z', 'outcome': 'success'})['code'] == 'actor_missing'
+    assert record_visit_entry([], {'actor_id': 'u1', 'timestamp_utc': 'yesterday', 'outcome': 'success'})['code'] == 'timestamp_invalid'
+    assert record_visit_entry([], {'actor_id': 'u1', 'timestamp_utc': '2027-01-01T12:00:00Z', 'outcome': 'bad'})['code'] == 'visit_outcome_invalid'
+

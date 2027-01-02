@@ -1,0 +1,110 @@
+{
+  "work": [
+    {
+      "fn": "evaluate_feed_freshness",
+      "args": [
+        {
+          "origin": "master",
+          "as_of_epoch": 1700000000,
+          "max_age_seconds": 3600
+        },
+        1700000100
+      ]
+    },
+    {
+      "fn": "evaluate_feed_freshness",
+      "args": [
+        {
+          "origin": "master",
+          "max_age_seconds": 3600
+        },
+        1700000100
+      ]
+    },
+    {
+      "fn": "classify_field_presence",
+      "args": [
+        {
+          "a": 1
+        },
+        [
+          "a",
+          "a"
+        ]
+      ]
+    },
+    {
+      "fn": "route_uncovered_records",
+      "args": [
+        [
+          {
+            "id": "456"
+          }
+        ],
+        [
+          456
+        ],
+        "missing_from_master"
+      ]
+    },
+    {
+      "fn": "process_feed_snapshot",
+      "args": [
+        {
+          "feed_meta": {
+            "origin": "master",
+            "as_of_epoch": 100,
+            "max_age_seconds": 60
+          },
+          "now_epoch": 120,
+          "records": [
+            {
+              "id": "1"
+            }
+          ],
+          "master_ids": [
+            1
+          ],
+          "default_reason": "missing_from_master"
+        }
+      ]
+    }
+  ],
+  "expected": [
+    {
+      "origin": "master",
+      "age_seconds": 100,
+      "status": "fresh"
+    },
+    {
+      "is_err": true,
+      "code": "as_of_epoch_missing"
+    },
+    {
+      "present": [
+        "a"
+      ],
+      "missing": [],
+      "missing_count": 0,
+      "complete": true
+    },
+    {
+      "matched": [
+        {
+          "id": "456"
+        }
+      ],
+      "quarantined": [],
+      "matched_count": 1,
+      "quarantined_count": 0
+    },
+    {
+      "origin": "master",
+      "freshness_status": "fresh",
+      "age_seconds": 20,
+      "matched_count": 1,
+      "quarantined_count": 0,
+      "quarantined": []
+    }
+  ]
+}

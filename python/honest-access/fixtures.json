@@ -1,0 +1,215 @@
+{
+  "work": [
+    {
+      "fn": "check_user_status",
+      "args": [
+        "active"
+      ]
+    },
+    {
+      "fn": "resolve_start_route",
+      "args": [
+        {
+          "startRoute": "/dashboard"
+        },
+        "/"
+      ]
+    },
+    {
+      "fn": "expand_org_descendants",
+      "args": [
+        [
+          "r1"
+        ],
+        [
+          {
+            "id": "r1",
+            "parent_id": ""
+          },
+          {
+            "id": "c1",
+            "parent_id": "r1"
+          }
+        ]
+      ]
+    },
+    {
+      "fn": "resolve_principal_permissions",
+      "args": [
+        "u1",
+        [
+          {
+            "user": "u1",
+            "role": "admin"
+          }
+        ],
+        [
+          {
+            "id": "admin",
+            "permissions": [
+              "p1",
+              "p2"
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "fn": "resolve_grant_resources",
+      "args": [
+        "u1",
+        {
+          "user": "u1",
+          "reach": {
+            "type": "root"
+          }
+        },
+        [
+          {
+            "id": "b1"
+          }
+        ],
+        []
+      ]
+    },
+    {
+      "fn": "resolve_reachable_resources",
+      "args": [
+        "u1",
+        [
+          {
+            "user": "u1",
+            "role": "admin",
+            "reach": {
+              "type": "root"
+            }
+          }
+        ],
+        [
+          {
+            "id": "admin",
+            "permissions": [
+              "p1"
+            ]
+          }
+        ],
+        [
+          {
+            "id": "b1"
+          }
+        ],
+        [],
+        "p1"
+      ]
+    },
+    {
+      "fn": "guard_route",
+      "args": [
+        {
+          "status": "active"
+        },
+        [
+          "p1"
+        ],
+        "p1",
+        "redirect_home"
+      ]
+    },
+    {
+      "fn": "guard_mutation",
+      "args": [
+        {
+          "status": "active"
+        },
+        {
+          "reach": {
+            "type": "owned"
+          }
+        },
+        [
+          "p1"
+        ],
+        "p1",
+        "mutate_owned"
+      ]
+    },
+    {
+      "fn": "verify_live_grants",
+      "args": [
+        2,
+        {
+          "status": "active",
+          "grants_version": 2
+        }
+      ]
+    },
+    {
+      "fn": "filter_records_by_resources",
+      "args": [
+        [
+          {
+            "id": "1",
+            "resourceId": "b1"
+          },
+          {
+            "id": "2",
+            "resourceId": "b2"
+          }
+        ],
+        [
+          "b1"
+        ],
+        "",
+        "resourceId"
+      ]
+    }
+  ],
+  "expected": [
+    {
+      "ok": true,
+      "status": "active"
+    },
+    "/dashboard",
+    [
+      "c1",
+      "r1"
+    ],
+    [
+      "p1",
+      "p2"
+    ],
+    [
+      "b1"
+    ],
+    {
+      "ok": true,
+      "user_id": "u1",
+      "resource_ids": [
+        "b1"
+      ]
+    },
+    {
+      "ok": true,
+      "allowed": true,
+      "action": "allow",
+      "required_permission": "p1"
+    },
+    {
+      "ok": true,
+      "allowed": true,
+      "access_mode": "mutate_owned",
+      "reach_type": "owned"
+    },
+    {
+      "ok": true,
+      "valid": true,
+      "grants_version": 2
+    },
+    [
+      {
+        "id": "1",
+        "resourceId": "b1"
+      }
+    ]
+  ]
+}

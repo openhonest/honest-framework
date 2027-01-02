@@ -1,89 +1,75 @@
-from honest_notices.domain import _no_match_notice_severity, _no_match_closure_reason, evaluate_notice_window, dismiss_notice, filter_visible_notices, record_exception_closure
+from honest_notices.domain import _fault, _no_match_notice_severity, _no_match_closure_reason, _classify_window_status, _build_notice_result, evaluate_notice_window, dismiss_notice, _select_active_visible, filter_visible_notices, record_exception_closure
 
 
-def test_no_match_notice_severity_invalid_tag():
-    bad = 'mystery'
-    res = _no_match_notice_severity(bad)
-    assert res['code'] == 'notice_severity_invalid'
-    assert 'evaluate_notice_window' in res['message']
-    assert bad in res['message']
+def test__fault():
+    assert _fault('c', 'm') == {'is_err': True, 'code': 'c', 'message': 'm'}
 
-def test_no_match_notice_severity_empty():
-    res = _no_match_notice_severity('')
-    assert res['code'] == 'notice_severity_invalid'
-    assert 'evaluate_notice_window' in res['message']
-    assert '' in res['message']
 
-def test_no_match_closure_reason_unknown_tag():
-    bad = 'mystery_tag'
-    res = _no_match_closure_reason(bad)
-    assert res['code'] == 'closure_reason_invalid'
-    assert 'record_exception_closure' in res['message']
-    assert bad in res['message']
+def test__no_match_notice_severity():
+    res = _no_match_notice_severity('urgent')
+    assert res['is_err'] is True and res['code'] == 'notice_severity_invalid'
 
-def test_evaluate_notice_window_happy():
-    notice = {'notice_id': "N-1", 'severity': 'critical', 'start_epoch': 39_000_000, 'end_epoch': 41_000_000}
-    assert evaluate_notice_window(notice, 39_000_000)['status'] == 'active'
-    assert evaluate_notice_window(notice, 38_000_000)['status'] == 'scheduled'
-    assert evaluate_notice_window(notice, 42_000_000)['status'] == 'expired'
-    assert evaluate_notice_window({'notice_id': "N-2", 'severity': 'info', 'start_epoch': 38_000_000, 'end_epoch': 41_000_000}, 41_000_000)['priority'] == 2
 
-def test_evaluate_notice_window_fault():
-    assert evaluate_notice_window({'notice_id': "", 'severity': 'critical', 'start_epoch': 39_000_000, 'end_epoch': 41_000_000}, 39_000_000)['code'] == 'notice_id_missing'
-    bad = evaluate_notice_window({'notice_id': "N-3", 'severity': "mystery", 'start_epoch': 39_000_000, 'end_epoch': 41_000_000}, 39_000_000)
-    assert bad['code'] == 'notice_severity_invalid'
-    assert 'evaluate_notice_window' in bad['message']
-    assert "mystery" in bad['message']
-    assert evaluate_notice_window({'notice_id': "N-4", 'severity': 'critical', 'start_epoch': 41_000_000, 'end_epoch': 39_000_000}, 39_000_000)['code'] == 'invalid_window'
+def test__no_match_closure_reason():
+    res = _no_match_closure_reason('other')
+    assert res['is_err'] is True and res['code'] == 'closure_reason_invalid'
 
-def test_dismiss_notice_happy():
-    res = dismiss_notice(['n-2'], ' n-1 ')
-    assert res['dismissed_ids'] == ['n-1', 'n-2']
-    assert res['count'] == 2
 
-def test_dismiss_notice_fault():
-    res = dismiss_notice([], '')
-    assert res['code'] == 'notice_id_missing'
-    assert 'notice_id' in res['message']
+def test__classify_window_status():
+    assert _classify_window_status(99, 100, 200) == 'scheduled'
+    assert _classify_window_status(100, 100, 200) == 'active'
+    assert _classify_window_status(201, 100, 200) == 'expired'
 
-def test_filter_visible_notices_happy():
-    notices = [
-        {'notice_id': 'n-1', 'severity': 'critical', 'start_epoch': 1, 'end_epoch': 3},
-        {'notice_id': 'n-2', 'severity': 'warning', 'start_epoch': 2, 'end_epoch': 4},
-        {'notice_id': 'n-3', 'severity': 'info', 'start_epoch': 3, 'end_epoch': 5},
+
+def test__build_notice_result():
+    assert _build_notice_result('n1', 'critical', 100, 200, 150) == {'notice_id': 'n1', 'severity': 'critical', 'priority': 0, 'status': 'active', 'start_epoch': 100, 'end_epoch': 200}
+
+
+def test_evaluate_notice_window():
+    n = {'notice_id': 'n1', 'severity': 'critical', 'start_epoch': 100, 'end_epoch': 200}
+    assert evaluate_notice_window(n, 100) == {'notice_id': 'n1', 'severity': 'critical', 'priority': 0, 'status': 'active', 'start_epoch': 100, 'end_epoch': 200}
+    assert evaluate_notice_window(n, 99)['status'] == 'scheduled'
+    assert evaluate_notice_window(n, 201)['status'] == 'expired'
+    assert evaluate_notice_window(None, 100)['code'] == 'notice_invalid'
+    assert evaluate_notice_window({'is_err': True, 'code': 'up', 'message': 'm'}, 100)['code'] == 'up'
+    assert evaluate_notice_window(n, '100')['code'] == 'invalid_clock'
+    assert evaluate_notice_window({**n, 'notice_id': None}, 100)['code'] == 'notice_id_missing'
+    assert evaluate_notice_window({**n, 'severity': 'bad'}, 100)['code'] == 'notice_severity_invalid'
+    assert evaluate_notice_window({**n, 'start_epoch': '100'}, 100)['code'] == 'invalid_window'
+    assert evaluate_notice_window({**n, 'start_epoch': 300}, 100)['code'] == 'invalid_window'
+
+
+def test_dismiss_notice():
+    assert dismiss_notice(['n1'], 'n1') == {'dismissed_ids': ['n1'], 'count': 1}
+    assert dismiss_notice(['a', 'a'], 'b') == {'dismissed_ids': ['a', 'b'], 'count': 2}
+    assert dismiss_notice([], None)['code'] == 'notice_id_missing'
+    assert dismiss_notice([], '')['code'] == 'notice_id_missing'
+    assert dismiss_notice(None, 'n1')['code'] == 'dismissed_ids_invalid'
+
+
+def test__select_active_visible():
+    ev = [{'notice_id': 'n1', 'priority': 0, 'start_epoch': 100, 'status': 'active'}, {'notice_id': 'n2', 'priority': 1, 'start_epoch': 100, 'status': 'expired'}]
+    assert _select_active_visible(ev, []) == {'visible': [ev[0]], 'count': 1}
+
+
+def test_filter_visible_notices():
+    ns = [
+        {'notice_id': 'n2', 'severity': 'info', 'start_epoch': 100, 'end_epoch': 200},
+        {'notice_id': 'n1', 'severity': 'critical', 'start_epoch': 100, 'end_epoch': 200},
     ]
-    dismissed = ['n-2']
-    res = filter_visible_notices(notices, dismissed, 2)
-    assert res['visible'] == [{'notice_id': 'n-1', 'severity': 'critical', 'priority': 0, 'status': 'active', 'start_epoch': 1, 'end_epoch': 3}]
-    assert res['count'] == 1
+    res = filter_visible_notices(ns, ['n2'], 150)
+    assert res['count'] == 1 and res['visible'][0]['notice_id'] == 'n1'
+    assert filter_visible_notices(None, [], 150)['code'] == 'invalid_input'
+    assert filter_visible_notices([{'notice_id': ''}], [], 150)['code'] == 'notice_id_missing'
 
-def test_filter_visible_notices_fault():
-    res = filter_visible_notices([{'notice_id': '', 'severity': 'critical', 'start_epoch': 2, 'end_epoch': 3}], [], 2)
-    assert res['code'] == 'notice_id_missing'
-    assert 'message' in res and bool(res['message'])
 
-def test_record_exception_closure_happy():
-    ok = record_exception_closure('I-1', {'reason': 'approved_exception', 'justification': "user reported", 'actor_id': "u-7"})
-    assert ok['status'] == 'closed'
-    assert record_exception_closure('', {'reason': 'approved_exception', 'justification': "user reported", 'actor_id': "u-7"})['code'] == 'item_id_missing'
+def test_record_exception_closure():
+    req = {'reason': 'remediated', 'justification': 'Fixed', 'actor_id': 'u1'}
+    assert record_exception_closure('i1', req) == {'item_id': 'i1', 'status': 'closed', 'reason': 'remediated', 'justification': 'Fixed', 'actor_id': 'u1'}
+    assert record_exception_closure(None, req)['code'] == 'item_id_missing'
+    assert record_exception_closure('i1', None)['code'] == 'request_invalid'
+    assert record_exception_closure('i1', {'is_err': True, 'code': 'up', 'message': 'm'})['code'] == 'up'
+    assert record_exception_closure('i1', {**req, 'reason': 'bad'})['code'] == 'closure_reason_invalid'
+    assert record_exception_closure('i1', {**req, 'justification': ''})['code'] == 'justification_missing'
+    assert record_exception_closure('i1', {**req, 'actor_id': ''})['code'] == 'actor_missing'
 
-def test_record_exception_closure_fault():
-    bad = record_exception_closure('I-1', {'reason': "mystery", 'justification': "user reported", 'actor_id': "u-7"})
-    assert bad['code'] == 'closure_reason_invalid'
-    assert 'record_exception_closure' in bad['message']
-    assert "mystery" in bad['message']
-
-def test_record_exception_closure_mut_r1_invalid_reason_and_faults():
-    ok = record_exception_closure("I-1", {"reason": "mystery", "justification": "bad", "actor_id": "U-9"})
-    assert ok["code"] == "closure_reason_invalid"
-    assert "mystery" in ok["message"]
-    assert record_exception_closure("", {"reason": 'approved_exception', "justification": "bad", "actor_id": "U-9"})["code"] == "item_id_missing"
-    assert record_exception_closure("I-1", {"reason": 'approved_exception', "justification": "", "actor_id": "U-9"})["code"] == "justification_missing"
-    assert record_exception_closure("I-1", {"reason": 'approved_exception', "justification": "bad", "actor_id": ""})["code"] == "actor_missing"
-
-def test_record_exception_closure_mut_r1_boundaries():
-    res = record_exception_closure(" I-1 ", {"reason": 'approved_exception', "justification": "valid", "actor_id": " U-9 "})
-    assert res["item_id"] == "I-1"
-    assert res["reason"] == 'approved_exception'
-    assert res["justification"] == "valid"
-    assert res["actor_id"] == "U-9"

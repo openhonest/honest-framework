@@ -1,27 +1,45 @@
-"""Conformance runner for honest-shell."""
+"""Deterministic conformance runner for honest-shell (generated from tests/test_honest_shell.py)."""
+
 from __future__ import annotations
 
-import importlib.util
-import pathlib
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+for p in (ROOT / 'src', ROOT / 'tests'):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from test_honest_shell import (
+    test__fault,
+    test__no_match_workspace_side,
+    test__no_match_view_state,
+    test_filter_accessible_routes,
+    test_evaluate_staleness,
+    test_resolve_view_shell,
+    test_is_menu_entry_allowed,
+    test__keep_menu_group,
+    test_filter_single_menu_entry,
+    test_filter_menu_entries,
+    test__resolve_shell_staleness,
+    test_build_shell_context,
+)
 
 
-def run(_suite_path=None) -> int:
-    mod_root = pathlib.Path(__file__).resolve().parents[1]
-    tests_dir = mod_root / "tests"
-    ran = 0
-    for tf in sorted(tests_dir.glob("test_*.py")):
-        spec = importlib.util.spec_from_file_location(tf.stem, tf)
-        assert spec and spec.loader
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-        for name in sorted(dir(m)):
-            if name.startswith("test_"):
-                fn = getattr(m, name)
-                if callable(fn):
-                    fn()
-                    ran += 1
-    assert ran > 0, "No tests executed for honest-shell"
-    print(f"honest-shell: {ran} conformance cases passed")
+def run() -> int:
+    test__fault()
+    test__no_match_workspace_side()
+    test__no_match_view_state()
+    test_filter_accessible_routes()
+    test_evaluate_staleness()
+    test_resolve_view_shell()
+    test_is_menu_entry_allowed()
+    test__keep_menu_group()
+    test_filter_single_menu_entry()
+    test_filter_menu_entries()
+    test__resolve_shell_staleness()
+    test_build_shell_context()
+    print("honest-shell conformance: 12 tests passed.")
     return 0
 
 

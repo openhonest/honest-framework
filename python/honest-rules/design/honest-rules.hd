@@ -1,0 +1,46 @@
+module honest-rules
+  layer domain
+  note "Domain-neutral declarative threshold rule validation, observation evaluation without missing-metric zero coercion, and trailing firing-window rollup."
+
+  set operators = { "gt", "gte", "lt", "lte", "eq" }
+  set severities = { "sev1", "sev2", "sev3" }
+
+  type Fault = { is_err: bool code: str message: str }
+
+  fn _fault : (code: str, message: str) -> Fault
+    note "Return canonical Fault dict with is_err=True, code, and message."
+
+  fn _no_match_operator : (operator: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault operator_invalid naming validate_rule_def and received operator."
+
+  fn _no_match_severity : (severity: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault severity_invalid naming validate_rule_def and received severity."
+
+  fn validate_rule_def : (rule: any, allowed_metrics: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_operator, _no_match_severity
+    note "Validate rule mapping, allowed_metrics list, closed operator and severity sets, and finite numeric threshold."
+
+  fn _apply_operator : (operator: str, val: float, threshold: float) -> bool
+    note "Evaluate closed comparison operator (gt, gte, lt, lte, eq) on float val and threshold."
+
+  fn _evaluate_checked_rule : (checked: dict<str, any>, observation: any) -> dict<str, any> | Fault
+    invokes _fault, _apply_operator
+    note "Validate observation mapping and required metric presence/finiteness, then evaluate rule."
+
+  fn evaluate_rule : (rule: any, allowed_metrics: any, observation: any) -> dict<str, any> | Fault
+    invokes validate_rule_def, _evaluate_checked_rule
+    note "Validate rule via validate_rule_def and delegate to _evaluate_checked_rule."
+
+  fn summarize_firing_window : (firings: any, now_epoch: any) -> dict<str, any> | Fault
+    invokes _fault
+    note "Validate non-negative int now_epoch and firings list where every firing has int fired_epoch; return 90d, 365d, and total counts."
+
+  fn _assemble_rule_batch : (evals: list<dict<str, any>>, firings: any, now_epoch: any) -> dict<str, any> | Fault
+    invokes summarize_firing_window
+    note "Call summarize_firing_window, propagate any Fault, else return batch summary dict."
+
+  fn run_rule_batch : (rules: any, allowed_metrics: any, observation: any, firings: any, now_epoch: any) -> dict<str, any> | Fault
+    invokes _fault, evaluate_rule, _assemble_rule_batch
+    note "Evaluate every rule in batch, propagate first Fault, else delegate to _assemble_rule_batch."

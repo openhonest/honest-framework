@@ -1,0 +1,42 @@
+module honest-connectors
+  layer domain
+  note "Domain-neutral feed freshness evaluation without silent epoch defaults, deduplicated field presence checks, and type-safe uncovered record quarantine routing."
+
+  set feed_origins = { "master", "analytics", "external", "app" }
+  set quarantine_reasons = { "missing_from_master", "unmapped_identifier", "stale_feed" }
+
+  type Fault = { is_err: bool code: str message: str }
+
+  fn _fault : (code: str, message: str) -> Fault
+    note "Return canonical Fault dict with is_err=True, code, and message."
+
+  fn _no_match_feed_origin : (origin: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault feed_origin_invalid naming evaluate_feed_freshness and received origin."
+
+  fn _no_match_quarantine_reason : (reason: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault quarantine_reason_invalid naming route_uncovered_records and received reason."
+
+  fn _build_freshness_result : (origin: str, as_of: int, max_age: int, now_epoch: int) -> dict<str, any>
+    note "Compute age_seconds and fresh/stale status from validated origin and epochs."
+
+  fn evaluate_feed_freshness : (feed_meta: any, now_epoch: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_feed_origin, _build_freshness_result
+    note "Validate feed_meta mapping, closed origin, required int as_of_epoch (NO 0 default), positive int max_age_seconds, and int now_epoch."
+
+  fn classify_field_presence : (record: any, required_fields: any) -> dict<str, any> | Fault
+    invokes _fault
+    note "Validate record mapping and non-empty str list required_fields, deduplicating fields before reporting present and missing."
+
+  fn route_uncovered_records : (records: any, master_ids: any, default_reason: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_quarantine_reason
+    note "Validate records list, master_ids list, and closed quarantine_reason; compare stringified IDs on both sides."
+
+  fn _route_snapshot_after_freshness : (fresh: dict<str, any>, req: dict<str, any>) -> dict<str, any> | Fault
+    invokes route_uncovered_records
+    note "Route uncovered records from req and combine with fresh result, propagating any routing Fault."
+
+  fn process_feed_snapshot : (request: any) -> dict<str, any> | Fault
+    invokes _fault, evaluate_feed_freshness, _route_snapshot_after_freshness
+    note "Validate request mapping, evaluate freshness, and delegate routing to _route_snapshot_after_freshness."

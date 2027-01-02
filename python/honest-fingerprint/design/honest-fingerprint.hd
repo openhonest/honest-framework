@@ -1,0 +1,41 @@
+module honest-fingerprint
+  layer domain
+  note "Domain-neutral deterministic canonical-JSON cryptographic record fingerprinting, tamper verification, and ISO-8601 UTC visit ledger recording."
+
+  set hash_algos = { "sha256", "sha512" }
+  set visit_outcomes = { "success", "denied", "expired" }
+
+  type Fault = { is_err: bool code: str message: str }
+
+  fn _fault : (code: str, message: str) -> Fault
+    note "Return canonical Fault dict with is_err=True, code, and message."
+
+  fn _no_match_hash_algo : (algo: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault hash_algo_invalid naming compute_fingerprint and received algo."
+
+  fn _no_match_visit_outcome : (outcome: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault visit_outcome_invalid naming record_visit_entry and received outcome."
+
+  fn _is_json_safe : (value: any) -> bool
+    note "Return True iff value is strictly JSON-serializable with finite numbers (no NaN/Inf, no set/object, str keys in mappings)."
+
+  fn canonicalize_record : (payload: any, required_keys: any) -> dict<str, any> | Fault
+    invokes _fault, _is_json_safe
+    note "Validate non-empty JSON-safe mapping payload and required_keys list; return canonical JSON string and field_count."
+
+  fn compute_fingerprint : (payload: any, required_keys: any, algo: any) -> dict<str, any> | Fault
+    invokes _no_match_hash_algo, canonicalize_record
+    note "Validate closed hash algo and compute deterministic sha256 or sha512 hex digest over canonical JSON."
+
+  fn verify_fingerprint : (payload: any, required_keys: any, expected_digest: any, algo: any) -> dict<str, any> | Fault
+    invokes _fault, compute_fingerprint
+    note "Validate non-empty str expected_digest and compare against computed fingerprint digest."
+
+  fn _is_utc_timestamp : (ts: any) -> bool
+    note "Return True iff ts is a non-empty str matching ISO-8601 UTC format YYYY-MM-DDTHH:MM:SS(.frac)Z."
+
+  fn record_visit_entry : (ledger: any, event: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_visit_outcome, _is_utc_timestamp
+    note "Validate ledger list, non-empty str actor_id, ISO-8601 UTC timestamp_utc, and closed visit outcome; return new immutable ledger copy."

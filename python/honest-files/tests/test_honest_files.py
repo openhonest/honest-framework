@@ -1,200 +1,98 @@
-from honest_files.domain import _no_match_scan_verdict, _no_match_mime_type, sniff_magic_bytes, validate_upload_intake, evaluate_scan_transition, issue_signed_access, process_file_lifecycle
+from honest_files.domain import _fault, _no_match_scan_verdict, _no_match_mime_type, _is_safe_filename, sniff_magic_bytes, validate_upload_intake, evaluate_scan_transition, _sign_access_token, issue_signed_access, process_file_lifecycle
 
 
-def test_no_match_scan_verdict_unknown():
-    res = _no_match_scan_verdict('mystery')
-    assert res['code'] == 'scan_verdict_invalid'
-    assert 'evaluate_scan_transition' in res['message']
-    assert 'mystery' in res['message']
+def test__fault():
+    res = _fault('err_x', 'msg')
+    assert res == {'is_err': True, 'code': 'err_x', 'message': 'msg'}
 
-def test_no_match_scan_verdict_blank():
-    res = _no_match_scan_verdict('')
-    assert res['code'] == 'scan_verdict_invalid'
-    assert 'evaluate_scan_transition' in res['message']
-    assert '' in res['message']
 
-def test_no_match_mime_type_unknown():
-    bad = 'text/plain'
-    res = _no_match_mime_type(bad)
-    assert res['code'] == 'mime_type_unsupported'
-    assert 'validate_upload_intake' in res['message']
-    assert bad in res['message']
+def test__no_match_scan_verdict():
+    res = _no_match_scan_verdict('weird')
+    assert res['is_err'] is True and res['code'] == 'scan_verdict_invalid' and 'weird' in res['message']
 
-def test_no_match_mime_type_empty():
-    res = _no_match_mime_type('')
-    assert res['code'] == 'mime_type_unsupported'
-    assert 'validate_upload_intake' in res['message']
-    assert '' in res['message']
 
-def test_sniff_magic_bytes_happy():
-    assert sniff_magic_bytes('255044462d')['mime_type'] == 'application/pdf'
-    assert sniff_magic_bytes('89504e470d0a1a0a')['mime_type'] == 'image/png'
-    assert sniff_magic_bytes('ffd8ff')['mime_type'] == 'image/jpeg'
-    assert sniff_magic_bytes('504b0304')['mime_type'] == 'application/zip'
+def test__no_match_mime_type():
+    res = _no_match_mime_type('image/png')
+    assert res['is_err'] is True and res['code'] == 'mime_type_unsupported' and 'image/png' in res['message']
 
-def test_sniff_magic_bytes_fault():
+
+def test__is_safe_filename():
+    assert _is_safe_filename('report.pdf') is True
+    assert _is_safe_filename('../../etc/passwd.pdf') is False
+    assert _is_safe_filename('a/b.pdf') is False
+    assert _is_safe_filename('a\\b.pdf') is False
+    assert _is_safe_filename('bad\x00.pdf') is False
+    assert _is_safe_filename('') is False
+    assert _is_safe_filename(None) is False
+
+
+def test_sniff_magic_bytes():
+    assert sniff_magic_bytes('255044462d312e34') == {'mime_type': 'application/pdf', 'detected': True}
+    assert sniff_magic_bytes('89504e470d0a1a0a00') == {'mime_type': 'image/png', 'detected': True}
+    assert sniff_magic_bytes('ffd8ffe0') == {'mime_type': 'image/jpeg', 'detected': True}
+    assert sniff_magic_bytes('504b030414') == {'mime_type': 'application/zip', 'detected': True}
     bad = sniff_magic_bytes('deadbeef')
-    assert bad['code'] == 'file_type_invalid'
-    assert 'sniff_magic_bytes' in bad['message']
-    assert 'deadbeef' in bad['message']
+    assert bad['is_err'] is True and bad['code'] == 'file_type_invalid'
+    bad2 = sniff_magic_bytes(None)
+    assert bad2['is_err'] is True and bad2['code'] == 'header_invalid'
 
-def test_validate_upload_intake_happy():
-    req = {
-        'filename': 'sample.pdf',
-        'size_bytes': 123,
-        'max_bytes': 1024,
-        'header_hex': '255044462d',
-        'allowed_mimes': ['application/pdf'],
-    }
-    res = validate_upload_intake(req)
-    assert res['status'] == 'quarantined'
-    assert res['filename'] == 'sample.pdf'
-    assert res['size_bytes'] == 123
-    assert res['mime_type'] == 'application/pdf'
 
-def test_validate_upload_intake_fault():
-    req = {
-        'filename': '',
-        'size_bytes': -1,
-        'max_bytes': 1024,
-        'header_hex': 'badhex',
-        'allowed_mimes': ['application/pdf'],
-    }
-    assert validate_upload_intake(req)['code'] == 'filename_missing'
-    bad = validate_upload_intake({'filename': 'x', 'size_bytes': 2048, 'max_bytes': 1024, 'header_hex': '255044462d', 'allowed_mimes': ['application/pdf'],})
-    assert bad['code'] == 'file_too_large'
-    unknown = validate_upload_intake({'filename': 'x', 'size_bytes': 1, 'max_bytes': 1024, 'header_hex': 'deadbeef', 'allowed_mimes': ['application/pdf'],})
-    assert unknown['code'] == 'file_type_invalid'
-    mime = validate_upload_intake({'filename': 'x', 'size_bytes': 1, 'max_bytes': 1024, 'header_hex': '255044462d', 'allowed_mimes': ['image/png'],})
-    assert mime['code'] == 'mime_type_unsupported'
+def test_validate_upload_intake():
+    ok = validate_upload_intake({'filename': 'report.pdf', 'size_bytes': 100, 'max_bytes': 100, 'header_hex': '255044462d', 'allowed_mimes': ['application/pdf']})
+    assert ok == {'status': 'quarantined', 'filename': 'report.pdf', 'size_bytes': 100, 'mime_type': 'application/pdf'}
+    assert validate_upload_intake(None)['code'] == 'request_invalid'
+    assert validate_upload_intake({'is_err': True, 'code': 'up', 'message': 'm'})['code'] == 'up'
+    assert validate_upload_intake({'filename': '../../etc/passwd.pdf', 'size_bytes': 10, 'max_bytes': 100, 'header_hex': '255044462d', 'allowed_mimes': ['application/pdf']})['code'] == 'filename_invalid'
+    assert validate_upload_intake({'filename': 'a.pdf', 'size_bytes': 0, 'max_bytes': 100, 'header_hex': '255044462d', 'allowed_mimes': ['application/pdf']})['code'] == 'file_empty'
+    assert validate_upload_intake({'filename': 'a.pdf', 'size_bytes': '1k', 'max_bytes': 100, 'header_hex': '255044462d', 'allowed_mimes': ['application/pdf']})['code'] == 'file_empty'
+    assert validate_upload_intake({'filename': 'a.pdf', 'size_bytes': 10, 'header_hex': '255044462d', 'allowed_mimes': ['application/pdf']})['code'] == 'max_bytes_missing'
+    assert validate_upload_intake({'filename': 'a.pdf', 'size_bytes': 101, 'max_bytes': 100, 'header_hex': '255044462d', 'allowed_mimes': ['application/pdf']})['code'] == 'file_too_large'
+    assert validate_upload_intake({'filename': 'a.pdf', 'size_bytes': 10, 'max_bytes': 100, 'header_hex': '255044462d', 'allowed_mimes': 'application/pdf'})['code'] == 'allowed_mimes_invalid'
+    assert validate_upload_intake({'filename': 'a.pdf', 'size_bytes': 10, 'max_bytes': 100, 'header_hex': 'dead', 'allowed_mimes': ['application/pdf']})['code'] == 'file_type_invalid'
+    assert validate_upload_intake({'filename': 'a.png', 'size_bytes': 10, 'max_bytes': 100, 'header_hex': '89504e470d0a1a0a', 'allowed_mimes': ['application/pdf']})['code'] == 'mime_type_unsupported'
 
-def test_evaluate_scan_transition_happy():
-    before = {'status': 'quarantined', 'filename': 'delta-7.pdf', 'size_bytes': 123, 'mime_type': 'application/pdf'}
-    assert evaluate_scan_transition(before, 'clean')['status'] == 'active'
-    bad = evaluate_scan_transition(before, 'mystery')
-    assert bad['code'] == 'scan_verdict_invalid'
-    assert 'evaluate_scan_transition' in bad['message']
-    assert 'mystery' in bad['message']
 
-def test_evaluate_scan_transition_fault():
-    before = {'status': 'quarantined', 'filename': 'delta-7.pdf', 'size_bytes': 123, 'mime_type': 'application/pdf'}
-    assert evaluate_scan_transition(before, 'infected')['code'] == 'file_malware_detected'
-    assert evaluate_scan_transition(before, 'scan_error')['code'] == 'scan_failed'
+def test_evaluate_scan_transition():
+    q = {'status': 'quarantined', 'filename': 'a.pdf', 'mime_type': 'application/pdf'}
+    assert evaluate_scan_transition(q, 'clean') == {'status': 'active', 'filename': 'a.pdf', 'mime_type': 'application/pdf', 'scan_verdict': 'clean'}
+    assert evaluate_scan_transition(q, 'infected')['code'] == 'file_malware_detected'
+    assert evaluate_scan_transition(q, 'scan_error')['code'] == 'scan_failed'
+    assert evaluate_scan_transition(q, 'unknown')['code'] == 'scan_verdict_invalid'
+    assert evaluate_scan_transition(q, None)['code'] == 'scan_verdict_invalid'
+    assert evaluate_scan_transition({'status': 'active', 'filename': 'a.pdf'}, 'clean')['code'] == 'invalid_scan_state'
+    assert evaluate_scan_transition({'is_err': True, 'code': 'up', 'message': 'm'}, 'clean') == {'is_err': True, 'code': 'up', 'message': 'm'}
+    assert evaluate_scan_transition(None, 'clean')['code'] == 'record_invalid'
 
-def test_issue_signed_access_happy():
-    record = {'status': 'active', 'filename': 'delta.pdf', 'mime_type': 'application/pdf'}
-    request = {'has_reach': True, 'ttl_seconds': 3600, 'max_ttl_seconds': 86400}
-    ok = issue_signed_access(record, request)
-    assert ok['allowed'] is True
-    assert ok['filename'] == 'delta.pdf'
-    assert ok['mime_type'] == 'application/pdf'
-    assert ok['ttl_seconds'] == 3600
-    assert ok['signed_token'].startswith('signed:delta.pdf:')
 
-def test_issue_signed_access_fault():
-    record = {'status': 'quarantined', 'filename': 'echo.pdf', 'mime_type': 'application/pdf'}
-    request = {'has_reach': True, 'ttl_seconds': -1}
-    bad_status = issue_signed_access(record, request)
-    assert bad_status['code'] == 'file_not_active'
-    assert 'message' in bad_status and bool(bad_status['message'])
+def test__sign_access_token():
+    res = _sign_access_token({'filename': 'a:b.pdf', 'mime_type': 'application/pdf'}, {'ttl_seconds': 300, 'now_epoch': 1700000000, 'signing_key': 'secret-key'})
+    assert res['allowed'] is True and res['expires_at'] == 1700000300 and res['signed_token'].startswith('v1.1700000300.') and 'a:b.pdf' not in res['signed_token']
 
-def test_process_file_lifecycle_happy():
-    request = {
-        'filename': 'test.pdf',
-        'size_bytes': 1024,
-        'max_bytes': 10240,
-        'header_hex': '255044462d',
-        'allowed_mimes': ['application/pdf'],
-        'verdict': 'clean',
-        'has_reach': True,
-        'ttl_seconds': 3600,
-        'max_ttl_seconds': 3600
-    }
-    res = process_file_lifecycle(request)
-    assert res == {
-        'allowed': True,
-        'filename': 'test.pdf',
-        'mime_type': 'application/pdf',
-        'ttl_seconds': 3600,
-        'signed_token': 'signed:test.pdf:3600'
-    }
 
-def test_process_file_lifecycle_fault():
-    request = {
-        'filename': '',
-        'size_bytes': 1024,
-        'max_bytes': 10240,
-        'header_hex': '255044462d',
-        'allowed_mimes': ['application/pdf'],
-        'verdict': 'clean',
-        'has_reach': True,
-        'ttl_seconds': 3600,
-        'max_ttl_seconds': 3600
-    }
-    res = process_file_lifecycle(request)
-    assert res['code'] == 'filename_missing'
-    assert 'message' in res and bool(res['message'])
+def test_issue_signed_access():
+    rec = {'status': 'active', 'filename': 'a:b.pdf', 'mime_type': 'application/pdf'}
+    req = {'has_reach': True, 'ttl_seconds': 300, 'max_ttl_seconds': 3600, 'signing_key': 'secret-key', 'now_epoch': 1700000000}
+    ok = issue_signed_access(rec, req)
+    assert ok['allowed'] is True and ok['expires_at'] == 1700000300 and ok['signed_token'].startswith('v1.1700000300.') and 'a:b.pdf' not in ok['signed_token']
+    assert issue_signed_access(rec, {**req, 'has_reach': 'false'})['code'] == 'access_denied'
+    assert issue_signed_access(rec, {**req, 'has_reach': 1})['code'] == 'access_denied'
+    assert issue_signed_access(rec, {**req, 'signing_key': ''})['code'] == 'signing_key_missing'
+    assert issue_signed_access(rec, {**req, 'now_epoch': None})['code'] == 'clock_missing'
+    assert issue_signed_access(rec, {**req, 'max_ttl_seconds': 0})['code'] == 'max_ttl_missing'
+    assert issue_signed_access(rec, {**req, 'ttl_seconds': 3601})['code'] == 'ttl_invalid'
+    assert issue_signed_access(rec, {**req, 'ttl_seconds': 0})['code'] == 'ttl_invalid'
+    assert issue_signed_access({'status': 'quarantined'}, req)['code'] == 'file_not_active'
+    assert issue_signed_access({'is_err': True, 'code': 'up', 'message': 'm'}, req)['code'] == 'up'
+    assert issue_signed_access(None, req)['code'] == 'file_not_active'
+    assert issue_signed_access(rec, None)['code'] == 'request_invalid'
 
-    request['filename'] = 'test.pdf'
-    request['size_bytes'] = 0
-    res = process_file_lifecycle(request)
-    assert res['code'] == 'file_empty'
-    assert 'message' in res and bool(res['message'])
 
-    request['size_bytes'] = 102400
-    res = process_file_lifecycle(request)
-    assert res['code'] == 'file_too_large'
-    assert 'message' in res and bool(res['message'])
+def test_process_file_lifecycle():
+    req = {'filename': 'report.pdf', 'size_bytes': 128, 'max_bytes': 1024, 'header_hex': '255044462d', 'allowed_mimes': ['application/pdf'], 'verdict': 'clean', 'has_reach': True, 'ttl_seconds': 60, 'max_ttl_seconds': 3600, 'signing_key': 'k', 'now_epoch': 100}
+    ok = process_file_lifecycle(req)
+    assert ok['allowed'] is True and ok['expires_at'] == 160
+    assert process_file_lifecycle(None)['code'] == 'request_invalid'
+    assert process_file_lifecycle({**req, 'filename': '../x.pdf'})['code'] == 'filename_invalid'
+    assert process_file_lifecycle({**req, 'verdict': 'infected'})['code'] == 'file_malware_detected'
+    assert process_file_lifecycle({**req, 'has_reach': 'false'})['code'] == 'access_denied'
 
-    request['size_bytes'] = 1024
-    request['header_hex'] = 'invalid'
-    res = process_file_lifecycle(request)
-    assert res['code'] == 'file_type_invalid'
-    assert 'message' in res and bool(res['message'])
-
-    request['header_hex'] = '255044462d'
-    request['allowed_mimes'] = ['image/png']
-    res = process_file_lifecycle(request)
-    assert res['code'] == 'mime_type_unsupported'
-    assert 'message' in res and bool(res['message'])
-
-    request['allowed_mimes'] = ['application/pdf']
-    request['verdict'] = 'infected'
-    res = process_file_lifecycle(request)
-    assert res['code'] == 'file_malware_detected'
-    assert 'message' in res and bool(res['message'])
-
-    request['verdict'] = 'scan_error'
-    res = process_file_lifecycle(request)
-    assert res['code'] == 'scan_failed'
-    assert 'message' in res and bool(res['message'])
-
-    request['verdict'] = 'unknown'
-    res = process_file_lifecycle(request)
-    assert res['code'] == 'scan_verdict_invalid'
-    assert 'message' in res and bool(res['message'])
-
-    request['verdict'] = 'clean'
-    request['has_reach'] = False
-    res = process_file_lifecycle(request)
-    assert res['code'] == 'access_denied'
-    assert 'message' in res and bool(res['message'])
-
-    request['has_reach'] = True
-    request['ttl_seconds'] = 0
-    res = process_file_lifecycle(request)
-    assert res['code'] == 'ttl_invalid'
-    assert 'message' in res and bool(res['message'])
-
-    request['ttl_seconds'] = 3601
-    res = process_file_lifecycle(request)
-    assert res['code'] == 'ttl_invalid'
-    assert 'message' in res and bool(res['message'])
-
-def test_issue_signed_access_mut_r1_boundaries_and_faults():
-    record = {'status': 'active', 'filename': 'delta.png', 'mime_type': 'image/png'}
-    assert issue_signed_access(record, {'has_reach': True, 'ttl_seconds': 0, 'max_ttl_seconds': 3600})['code'] == 'ttl_invalid'
-    assert issue_signed_access(record, {'has_reach': True, 'ttl_seconds': 3601, 'max_ttl_seconds': 3600})['code'] == 'ttl_invalid'
-    bad = issue_signed_access({'status': '', 'filename': '', 'mime_type': ''}, {'has_reach': False, 'ttl_seconds': -1, 'max_ttl_seconds': -1})
-    assert bad['code'] == 'file_not_active'
-    assert 'issue_signed_access' in bad['message']

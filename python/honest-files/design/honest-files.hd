@@ -1,0 +1,44 @@
+module honest-files
+  layer domain
+  note "Domain-neutral pure file upload validation, magic-byte sniffing, malware scan state machine, and keyed HMAC-SHA256 signed-access contract evaluation."
+
+  set scan_verdicts = { "clean", "infected", "scan_error" }
+
+  type Fault = { is_err: bool code: str message: str }
+
+  fn _fault : (code: str, message: str) -> Fault
+    note "Return canonical Fault dict with is_err=True, code, and message."
+
+  fn _no_match_scan_verdict : (verdict: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault with code scan_verdict_invalid naming evaluate_scan_transition and received verdict."
+
+  fn _no_match_mime_type : (mime_type: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault with code mime_type_unsupported naming validate_upload_intake and received mime_type."
+
+  fn _is_safe_filename : (filename: any) -> bool
+    note "Return True iff filename is a non-empty string <= 255 chars containing no path separators, '..' traversal, or ASCII control chars."
+
+  fn sniff_magic_bytes : (header_hex: any) -> dict<str, any> | Fault
+    invokes _fault
+    note "Validate header_hex is str and match closed magic-byte prefix table (pdf, png, jpeg, zip); else Fault file_type_invalid or header_invalid."
+
+  fn validate_upload_intake : (request: any) -> dict<str, any> | Fault
+    invokes _fault, _is_safe_filename, sniff_magic_bytes, _no_match_mime_type
+    note "Validate upload request shape, safe filename, strict positive int size_bytes and max_bytes, allowed_mimes list, and magic bytes; return quarantined record or Fault."
+
+  fn evaluate_scan_transition : (record: any, verdict: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_scan_verdict
+    note "Propagate upstream Faults; require quarantined record status; transition clean->active, infected/scan_error->Fault, unknown->_no_match_scan_verdict."
+
+  fn _sign_access_token : (record: dict<str, any>, request: dict<str, any>) -> dict<str, any>
+    note "Compute expires_at = now_epoch + ttl_seconds and keyed HMAC-SHA256 token v1.<expires_at>.<sig_hex>."
+
+  fn issue_signed_access : (record: any, request: any) -> dict<str, any> | Fault
+    invokes _fault, _sign_access_token
+    note "Validate active non-Fault record, strict True has_reach, signing_key, now_epoch, max_ttl_seconds, ttl_seconds, then call _sign_access_token."
+
+  fn process_file_lifecycle : (request: any) -> dict<str, any> | Fault
+    invokes _fault, validate_upload_intake, evaluate_scan_transition, issue_signed_access
+    note "Run intake -> scan transition -> HMAC signed access sequentially, propagating any Fault."

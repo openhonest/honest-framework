@@ -1,0 +1,45 @@
+module honest-notices
+  layer domain
+  note "Domain-neutral scheduled announcement window evaluation, deduplicated dismissal tracking, and structured exception-closure records."
+
+  set notice_severities = { "info", "warning", "critical" }
+  set closure_reasons = { "approved_exception", "false_positive", "remediated", "superseded" }
+
+  type Fault = { is_err: bool code: str message: str }
+
+  fn _fault : (code: str, message: str) -> Fault
+    note "Return canonical Fault dict with is_err=True, code, and message."
+
+  fn _no_match_notice_severity : (severity: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault notice_severity_invalid naming evaluate_notice_window and received severity."
+
+  fn _no_match_closure_reason : (reason: any) -> Fault
+    invokes _fault
+    note "Return canonical Fault closure_reason_invalid naming record_exception_closure and received reason."
+
+  fn _classify_window_status : (now_epoch: int, start_epoch: int, end_epoch: int) -> str
+    note "Return 'scheduled' if now_epoch < start_epoch, 'expired' if now_epoch > end_epoch, else 'active'."
+
+  fn _build_notice_result : (nid: str, sev: str, start_epoch: int, end_epoch: int, now_epoch: int) -> dict<str, any>
+    invokes _classify_window_status
+    note "Build evaluated notice window dict with priority rank (critical=0, warning=1, info=2) and status."
+
+  fn evaluate_notice_window : (notice: any, now_epoch: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_notice_severity, _build_notice_result
+    note "Validate notice mapping and strict int epochs; delegate to _build_notice_result."
+
+  fn dismiss_notice : (dismissed_ids: any, notice_id: any) -> dict<str, any> | Fault
+    invokes _fault
+    note "Validate dismissed_ids list of str and non-empty str notice_id (rejecting None); return deduplicated sorted list and exact matching count."
+
+  fn _select_active_visible : (evaluated: list<dict<str, any>>, dismissed_ids: list<str>) -> dict<str, any>
+    note "Filter active undismissed evaluated notices and sort by (priority, start_epoch, notice_id)."
+
+  fn filter_visible_notices : (notices: any, dismissed_ids: any, now_epoch: any) -> dict<str, any> | Fault
+    invokes _fault, evaluate_notice_window, _select_active_visible
+    note "Evaluate all notices, propagate first Fault, else delegate to _select_active_visible."
+
+  fn record_exception_closure : (item_id: any, request: any) -> dict<str, any> | Fault
+    invokes _fault, _no_match_closure_reason
+    note "Validate non-empty str item_id (rejecting None), closed closure reason, non-empty justification and actor_id."

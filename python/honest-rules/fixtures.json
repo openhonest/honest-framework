@@ -1,0 +1,134 @@
+{
+  "work": [
+    {
+      "fn": "validate_rule_def",
+      "args": [
+        {
+          "rule_id": "r1",
+          "metric": "score",
+          "operator": "lt",
+          "severity": "sev1",
+          "threshold": 50
+        },
+        [
+          "score"
+        ]
+      ]
+    },
+    {
+      "fn": "validate_rule_def",
+      "args": [
+        {
+          "rule_id": "r1",
+          "metric": "score",
+          "operator": "lt",
+          "severity": "sev1",
+          "threshold": "high"
+        },
+        [
+          "score"
+        ]
+      ]
+    },
+    {
+      "fn": "evaluate_rule",
+      "args": [
+        {
+          "rule_id": "r1",
+          "metric": "score",
+          "operator": "lt",
+          "severity": "sev1",
+          "threshold": 50
+        },
+        [
+          "score"
+        ],
+        {
+          "score": 40
+        }
+      ]
+    },
+    {
+      "fn": "evaluate_rule",
+      "args": [
+        {
+          "rule_id": "r1",
+          "metric": "score",
+          "operator": "lt",
+          "severity": "sev1",
+          "threshold": 50
+        },
+        [
+          "score"
+        ],
+        {}
+      ]
+    },
+    {
+      "fn": "summarize_firing_window",
+      "args": [
+        [
+          {
+            "fired_epoch": 1700000000
+          }
+        ],
+        1700000100
+      ]
+    },
+    {
+      "fn": "run_rule_batch",
+      "args": [
+        [
+          {
+            "rule_id": "r1",
+            "metric": "score",
+            "operator": "lt",
+            "severity": "sev1",
+            "threshold": 50
+          }
+        ],
+        [
+          "score"
+        ],
+        {
+          "score": 40
+        },
+        [],
+        -1
+      ]
+    }
+  ],
+  "expected": [
+    {
+      "status": "valid",
+      "rule_id": "r1",
+      "metric": "score",
+      "operator": "lt",
+      "severity": "sev1",
+      "threshold": 50.0
+    },
+    {
+      "is_err": true,
+      "code": "threshold_invalid"
+    },
+    {
+      "rule_id": "r1",
+      "fired": true,
+      "status": "evaluated",
+      "severity": "sev1"
+    },
+    {
+      "is_err": true,
+      "code": "metric_missing"
+    },
+    {
+      "count_90d": 1,
+      "count_365d": 1,
+      "total": 1
+    },
+    {
+      "is_err": true,
+      "code": "invalid_clock"
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+{
+  "work": [
+    {
+      "fn": "validate_export_spec",
+      "args": [
+        {
+          "unit_slug": "book",
+          "scope_slug": "all",
+          "date_stamp": "20270101",
+          "fmt": "csv",
+          "columns": [
+            {
+              "key": "name",
+              "header": "Name"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "fn": "escape_csv_cell",
+      "args": [
+        "a,\"b\""
+      ]
+    },
+    {
+      "fn": "escape_csv_cell",
+      "args": [
+        null
+      ]
+    },
+    {
+      "fn": "serialize_csv_rows",
+      "args": [
+        [
+          {
+            "key": "a",
+            "header": "A"
+          },
+          {
+            "key": "b",
+            "header": "B"
+          }
+        ],
+        [
+          {
+            "a": "x"
+          }
+        ]
+      ]
+    },
+    {
+      "fn": "build_export_package",
+      "args": [
+        {
+          "unit_slug": "book",
+          "scope_slug": "all",
+          "date_stamp": "20270101",
+          "fmt": "csv",
+          "columns": [
+            {
+              "key": "a",
+              "header": "A"
+            }
+          ]
+        },
+        [
+          {
+            "a": "x"
+          }
+        ],
+        1
+      ]
+    },
+    {
+      "fn": "build_export_package",
+      "args": [
+        {
+          "unit_slug": "book",
+          "scope_slug": "all",
+          "date_stamp": "20270101",
+          "fmt": "xlsx",
+          "columns": [
+            {
+              "key": "a",
+              "header": "A"
+            }
+          ]
+        },
+        [],
+        0
+      ]
+    }
+  ],
+  "expected": [
+    {
+      "status": "valid",
+      "unit_slug": "book",
+      "scope_slug": "all",
+      "date_stamp": "20270101",
+      "fmt": "csv",
+      "filename": "book-all-20270101.csv",
+      "columns": [
+        {
+          "key": "name",
+          "header": "Name"
+        }
+      ]
+    },
+    "\"a,\"\"b\"\"\"",
+    "",
+    {
+      "csv_text": "A,B\nx,",
+      "row_count": 1,
+      "column_count": 2
+    },
+    {
+      "fmt": "csv",
+      "media_type": "text/csv; charset=utf-8",
+      "filename": "book-all-20270101.csv",
+      "row_count": 1,
+      "total_filtered_count": 1,
+      "payload": "A\nx"
+    },
+    {
+      "is_err": true,
+      "code": "export_format_invalid"
+    }
+  ]
+}
